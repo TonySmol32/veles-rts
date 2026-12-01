@@ -1,0 +1,132 @@
+import * as THREE from 'three';
+import { BDEFS, UDEFS, PROFS, type BDef, type ProfId, type Res, type UDef } from './defs';
+import { makeAnimal, makeLeshy, makeSoldierModel, makeVillagerModel, pose, setCarry, type Parts, boxG } from './models';
+import { makeBuildingModel, makeScaffold } from './buildings';
+import { CS } from './world';
+
+export type Team = 'player' | 'enemy' | 'wild';
+export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number }
+
+let uid = 1;
+const hpBg = new THREE.MeshBasicMaterial({ color: 0x120a0a, depthTest: false, transparent: true, opacity: 0.8 });
+const hpGreen = new THREE.MeshBasicMaterial({ color: 0x5ee05e, depthTest: false });
+const hpRed = new THREE.MeshBasicMaterial({ color: 0xe05e4e, depthTest: false });
+const hpBlue = new THREE.MeshBasicMaterial({ color: 0xf0c050, depthTest: false });
+
+export function makeBar(w = 1.1) {
+  const g = new THREE.Group();
+  const bg = new THREE.Mesh(boxG(w + 0.1, 0.16, 0.02), hpBg); bg.renderOrder = 20;
+  const fg = new THREE.Mesh(boxG(1, 0.1, 0.02), hpGreen); fg.renderOrder = 21;
+  g.add(bg, fg);
+  g.userData = { fg, w };
+  g.visible = false;
+  return g;
+}
+export function setBar(bar: THREE.Group, frac: number, kind: 'hp' | 'prog' = 'hp') {
+  const fg = bar.userData.fg as THREE.Mesh, w = bar.userData.w as number;
+  frac = Math.max(0.001, Math.min(1, frac));
+  fg.scale.x = w * frac; fg.position.x = -w / 2 + (w * frac) / 2;
+  fg.material = kind === 'prog' ? hpBlue : frac > 0.5 ? hpGreen : hpRed;
+}
+
+export class Unit {
+  id = uid++;
+  kind: string; def: UDef; team: Team;
+  x = 0; z = 0; y = 0; rot = 0;
+  hp: number; maxHp: number;
+  group = new THREE.Group();
+  parts!: Parts;
+  bar = makeBar();
+  prof: ProfId = 'free';
+  job: Building | null = null;
+  path: { x: number; z: number }[] = [];
+  pi = 0; repath = 0;
+  order: Order = { type: 'none' };
+  target: Unit | Building | null = null;
+  cd = 0; stance: 'aggr' | 'hold' = 'aggr';
+  ws = 'seek'; wt = 0; carry: { res: Res; amt: number; extra?: Partial<Record<Res, number>> } | null = null; site: any = null;
+  home = { x: 0, z: 0 }; wanderT = 0; zone = 0;
+  state = 'idle'; deadT = 0; dead = false; ph = Math.random() * 6;
+  selected = false; seed = Math.floor(Math.random() * 1000);
+  provoked: Unit | null = null; fleeT = 0; lastHit = 99; carcass = false; loot = 0;
+  attackPh = 0; swing = 0; speedMul = 1; zoneT = 0;
+  flags: Record<string, any> = {};
+  killedBy: Unit | null = null;
+  constructor(kind: string, team: Team, x: number, z: number) {
+    this.kind = kind; this.def = UDEFS[kind]; this.team = team;
+    this.x = x; this.z = z;
+    this.hp = this.maxHp = this.def.hp;
+    this.home = { x, z };
+    this.buildModel();
+    this.group.add(this.bar);
+    this.group.userData.unit = this;
+  }
+  buildModel() {
+    if (this.parts) this.group.remove(this.parts.root);
+    const k = this.kind;
+    if (k === 'villager') this.parts = makeVillagerModel(this.prof, this.seed);
+    else if (k === 'leshy') this.parts = makeLeshy();
+    else if (['wolf', 'bear', 'deer', 'boar'].includes(k)) this.parts = makeAnimal(k);
+    else this.parts = makeSoldierModel(k);
+    const sc = (this.def.scale ?? 1) * (k === 'leshy' ? 1 : 1.4);
+    this.parts.root.scale.multiplyScalar(sc);
+    this.group.add(this.parts.root);
+    this.bar.position.y = (k === 'leshy' ? 4.4 : k === 'bear' ? 1.4 * sc + 0.6 : ['wolf', 'deer', 'boar'].includes(k) ? 1.1 * sc + 0.4 : 1.75 * sc + 0.3);
+    if (this.carry) setCarry(this.parts, this.carry.res);
+  }
+  setKind(kind: string) {
+    this.kind = kind; this.def = UDEFS[kind];
+    const frac = this.hp / this.maxHp;
+    this.maxHp = this.def.hp; this.hp = this.maxHp * Math.max(0.5, frac);
+    this.buildModel();
+  }
+  setProf(p: ProfId) { if (this.prof === p) return; this.prof = p; if (this.kind === 'villager') this.buildModel(); }
+  get isSoldier() { return this.team === 'player' && this.kind !== 'villager'; }
+  animate(dt: number, mode: string) {
+    this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 10 : 8) : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);
+    pose(this.parts, mode, this.ph, undefined);
+  }
+}
+
+export class Building {
+  id = uid++;
+  type: string; def: BDef;
+  cx: number; cz: number; w: number; h: number;
+  x: number; z: number;
+  done = false; progress = 0; hp: number; maxHp: number; level = 1;
+  workers: Unit[] = []; builders: Unit[] = [];
+  group = new THREE.Group();
+  model!: THREE.Group; scaffold: THREE.Group;
+  bar = makeBar(2.4);
+  zone = 0; dead = false;
+  queue: { kind: string; t: number; total: number }[] = [];
+  research: { id: string; t: number; total: number } | null = null;
+  cd = 0; growT = 0; spot: { x: number; z: number } | null = null; door = { x: 0, z: 0 };
+  smokeT = 0; smokeAt: number[][] = []; selected = false; stallMsg = '';
+  buff = 0; ritualT = 0;
+  constructor(type: string, cx: number, cz: number, preDone = false) {
+    this.type = type; this.def = BDEFS[type];
+    this.cx = cx; this.cz = cz; this.w = this.def.size[0]; this.h = this.def.size[1];
+    this.x = (cx + this.w / 2) * CS; this.z = (cz + this.h / 2) * CS;
+    this.maxHp = this.hp = this.def.hp;
+    this.door = { x: this.x, z: this.z + (this.h * CS) / 2 + 1.1 };
+    this.model = makeBuildingModel(type);
+    this.group.add(this.model);
+    this.scaffold = makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, 3.2);
+    this.group.add(this.scaffold);
+    this.group.add(this.bar);
+    this.bar.position.set(0, 4.6, 0);
+    this.smokeAt = this.model.userData.smoke ?? [];
+    this.group.userData.building = this;
+    this.setProgress(preDone ? 1 : 0);
+    if (preDone) { this.done = true; this.progress = 1; }
+  }
+  get slots() { return this.def.slots > 0 ? this.def.slots + (this.level - 1) : 0; }
+  setProgress(p: number) {
+    this.progress = p;
+    const done = p >= 1;
+    this.model.scale.set(1, done ? 1 : 0.08 + 0.92 * p, 1);
+    this.scaffold.visible = !done;
+    this.model.visible = true;
+  }
+}

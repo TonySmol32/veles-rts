@@ -1,0 +1,969 @@
+import * as THREE from 'three';
+import {
+  BASE_CAP, BDEFS, DAY_LEN, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  type BDef, type Cost, type ProfId, type Res, type ZoneDef,
+} from './defs';
+import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
+import { Building, Unit, setBar, type Team } from './entities';
+import { clamp, dist, lerp, MinHeap, rng, smooth } from './util';
+import { M, add, cm, boxG, cylG, sphG } from './models';
+import { makeBuildingModel } from './buildings';
+import { updateUnit, orderMove } from './ai';
+import { Input } from './input';
+import { initStory, updateStory, type GameEvent } from './story';
+
+export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
+export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number }
+export interface Projectile { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; target: Unit | Building; dmg: number; attacker: Unit | Building | null }
+interface Puff { m: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; a: number }
+
+export class Game {
+  container: HTMLElement;
+  renderer!: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(42, 1, 0.5, 400);
+  sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight;
+  world!: World;
+  input!: Input;
+  clock = new THREE.Clock();
+  raf = 0;
+  disposed = false;
+
+  time = 0; speed = 1; paused = true; over: null | 'win' | 'lose' = null; started = false;
+  res: Record<Res, number> = { ...START_RES };
+  cap: Record<Res, number> = { food: 200, wood: 200, stone: 200, iron: 200, silver: 999, honey: 100, fur: 100, spirit: 60, tools: 100 };
+  flow: Record<Res, number> = { food: 0, wood: 0, stone: 0, iron: 0, silver: 0, honey: 0, fur: 0, spirit: 0, tools: 0 };
+  rate: Record<Res, number> = { food: 0, wood: 0, stone: 0, iron: 0, silver: 0, honey: 0, fur: 0, spirit: 0, tools: 0 };
+  hist: Record<Res, number>[] = [];
+  housing = 6; pop = 0; free = 0; working = 0; military = 0; foodUse = 0;
+  growT = 0; starveT = 0; coldT = 0;
+  units: Unit[] = []; buildings: Building[] = [];
+  occ = new Int32Array(GW * GH);
+  zones: ZoneState[] = [];
+  techs = new Set<string>();
+  projectiles: Projectile[] = [];
+  notices: Notice[] = []; nid = 1;
+  events: GameEvent[] = [];
+  flags: Record<string, any> = { leshy: 'unmet' };
+  stats = { kills: {} as Record<string, number>, built: {} as Record<string, number>, trained: 0, lost: 0, starved: 0, remote: 0, captured: 0, peakPop: 0, produced: {} as Record<Res, number>, eventsDone: 0, builtRemote: 0 };
+  objectives: { stage: number; title: string; hint: string; items: { id: string; text: string; done: boolean }[] }[] = [];
+  stageIdx = 0;
+  icons: Record<string, string> = {};
+  version = 0;
+  listeners = new Set<() => void>();
+  townhall!: Building;
+  econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
+  wardUntil = 0; blessUntil = 0; curseWood = 1; pactWood = 1; recipeBonus = 1; badHarvestUntil = 0;
+  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.95, tp: 0.95, dist: 52, td: 52 };
+  puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
+  weather!: THREE.Points; wpos!: Float32Array; wvel!: Float32Array;
+  lightLevel = 1;
+  minimapBase!: HTMLCanvasElement;
+  lastCounts = 0;
+  floatLayer!: HTMLElement;
+  hourNow = 0;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    installFogPatch();
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.domElement.style.display = 'block';
+    container.appendChild(this.renderer.domElement);
+    this.floatLayer = document.createElement('div');
+    this.floatLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+    container.appendChild(this.floatLayer);
+    this.scene.background = new THREE.Color(0x070b10);
+
+    this.sun = new THREE.DirectionalLight(0xffffff, 2);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera; sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06;
+    this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 0.9);
+    this.scene.add(this.sun, this.sun.target, this.hemi);
+
+    this.icons = this.makeIcons();
+    this.world = new World(this.scene);
+    fogU.fogTex.value = this.world.fog.tex;
+    this.world.hiddenFn = t => this.treeHiddenCheck(t);
+    this.zones = ZONES.map(def => ({ def, owner: 0, explored: 0, hostile: 0, ownBlend: 0, capUnit: null, capT: 0, banner: null, buildCount: 0, seen: false }));
+    this.zones[0].owner = 1; this.zones[0].ownBlend = 1;
+    this.initWeather();
+    this.spawnWorld();
+    this.refreshCounts(); this.recalcCaps();
+    (window as any).__defs = { BDEFS, UDEFS };
+    this.minimapBase = this.makeMinimapBase();
+    this.input = new Input(this);
+    initStory(this);
+    this.world.setBorderColors(this.zones.map(z => z.ownBlend), this.zones.map(() => false));
+    this.updateFog(true);
+    this.resize();
+    window.addEventListener('resize', this.resize);
+    this.centerOn(this.townhall.x, this.townhall.z, true);
+    this.clock.start();
+    this.loop();
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('resize', this.resize);
+    this.input.dispose();
+    this.renderer.dispose();
+    this.container.innerHTML = '';
+  }
+  resize = () => {
+    const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+  };
+  subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
+  emit() { this.version++; this.listeners.forEach(f => f()); }
+
+  /* ---------- иконки зданий (рендер 3D-моделей) ---------- */
+  makeIcons() {
+    const out: Record<string, string> = {};
+    try {
+      const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      const S = 160; r.setSize(S, S); r.setPixelRatio(1);
+      r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = false;
+      const sc = new THREE.Scene();
+      sc.add(new THREE.HemisphereLight(0xdfeeff, 0x7a7a4a, 1.5));
+      const dl = new THREE.DirectionalLight(0xfff0d8, 2.6); dl.position.set(-6, 10, 8); sc.add(dl);
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.1, 24), new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1 }));
+      for (const id of Object.keys(BDEFS)) {
+        const m = makeBuildingModel(id);
+        const box = new THREE.Box3().setFromObject(m);
+        const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+        const R = Math.max(size.x, size.z) * 0.62 + 0.5;
+        disc.scale.set(R * 1.15, 1, R * 1.15); disc.position.set(0, -0.05, 0);
+        sc.add(m, disc);
+        const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+        const ext = Math.max(R * 1.15, size.y * 0.75) * 1.05;
+        cam.left = -ext; cam.right = ext; cam.top = ext * 0.95 + size.y * 0.1; cam.bottom = -ext * 1.05 + size.y * 0.1; cam.updateProjectionMatrix();
+        cam.position.set(ctr.x + 18, size.y * 0.5 + 20, ctr.z + 22); cam.lookAt(ctr.x, size.y * 0.35, ctr.z);
+        r.render(sc, cam);
+        out[id] = r.domElement.toDataURL('image/png');
+        sc.remove(m); sc.remove(disc);
+      }
+      r.dispose();
+    } catch (e) { console.warn('icons failed', e); }
+    return out;
+  }
+
+  /* ---------- мини-карта ---------- */
+  makeMinimapBase() {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d')!; const img = c.createImageData(W, H);
+    const w = this.world;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const h = w.heightAt(i + 0.5, j + 0.5), o = (j * W + i) * 4;
+      if (h < 0.05) { img.data[o] = 30; img.data[o + 1] = 80; img.data[o + 2] = 110; }
+      else {
+        const z = ZONES[w.zoneAt(i, j)].color; const sh = 0.75 + Math.min(1, h / 4) * 0.35;
+        img.data[o] = z[0] * 255 * sh; img.data[o + 1] = z[1] * 255 * sh; img.data[o + 2] = z[2] * 255 * sh;
+      }
+      img.data[o + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    return cv;
+  }
+
+  /* ---------- погода ---------- */
+  initWeather() {
+    const N = 1500;
+    this.wpos = new Float32Array(N * 3); this.wvel = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { this.wpos[i * 3] = (Math.random() - 0.5) * 100; this.wpos[i * 3 + 1] = Math.random() * 34; this.wpos[i * 3 + 2] = (Math.random() - 0.5) * 100; this.wvel[i * 3] = Math.random(); this.wvel[i * 3 + 1] = 0.6 + Math.random() * 0.8; this.wvel[i * 3 + 2] = Math.random(); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.wpos, 3));
+    this.weather = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.22, color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.weather.frustumCulled = false;
+    this.scene.add(this.weather);
+  }
+  updateWeather(dt: number, night: number) {
+    const s = this.season, m = this.weather.material as THREE.PointsMaterial;
+    let count = 0, size = 0.2, col = 0xffffff, fall = 2.4, op = 0.9;
+    if (s === 3) { count = 1500; col = 0xffffff; size = 0.22; fall = 2.6; }
+    else if (s === 2) { count = 260; col = 0xe8892a; size = 0.3; fall = 1.3; }
+    else if (s === 0) { count = 200; col = 0xffc8dc; size = 0.2; fall = 0.9; }
+    else { count = night > 0.3 ? 240 : 0; col = 0xd8ff6a; size = 0.26; fall = 0; op = Math.min(1, night * 1.3); }
+    m.color.set(col); m.size = size; m.opacity = op;
+    this.weather.geometry.setDrawRange(0, count);
+    this.weather.position.set(this.cam.x, 0, this.cam.z);
+    const p = this.wpos, v = this.wvel, t = this.time;
+    for (let i = 0; i < count; i++) {
+      if (s === 1) { p[i * 3] += Math.sin(t * 0.7 + i) * dt * 1.2; p[i * 3 + 1] += Math.cos(t * 0.5 + i * 2) * dt * 0.6; p[i * 3 + 2] += Math.cos(t * 0.6 + i) * dt * 1.2; if (p[i * 3 + 1] < 0.5) p[i * 3 + 1] = 0.5; if (p[i * 3 + 1] > 5) p[i * 3 + 1] = 5; }
+      else { p[i * 3 + 1] -= v[i * 3 + 1] * fall * dt; p[i * 3] += Math.sin(t * 0.8 + i) * dt * (s === 3 ? 0.6 : 1.4); p[i * 3 + 2] += Math.cos(t * 0.7 + i * 1.3) * dt * 0.6; }
+      if (p[i * 3 + 1] < 0 && s !== 1) { p[i * 3 + 1] = 30 + Math.random() * 4; }
+      if (p[i * 3] > 50) p[i * 3] -= 100; if (p[i * 3] < -50) p[i * 3] += 100; if (p[i * 3 + 2] > 50) p[i * 3 + 2] -= 100; if (p[i * 3 + 2] < -50) p[i * 3 + 2] += 100;
+    }
+    (this.weather.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  /* ---------- время, сезоны, свет ---------- */
+  get hour() { return (START_HOUR + (this.time / DAY_LEN) * 24) % 24; }
+  get seasonF() { return this.time / SEASON_LEN; }
+  get season() { return (Math.floor(this.seasonF) % 4) as 0 | 1 | 2 | 3; }
+  get year() { return Math.floor(this.seasonF / 4) + 1; }
+  seasonMul(kind: 'farm' | 'wood' | 'hunt' | 'fish' | 'eat' | 'grow' | 'move') {
+    const s = this.season;
+    switch (kind) {
+      case 'farm': return [1.0, 1.35, 1.0, 0.18][s];
+      case 'wood': return [1, 1.1, 1, 0.8][s];
+      case 'hunt': return [1, 1, 1.1, 0.9][s];
+      case 'fish': return [1, 1.1, 1, 0.7][s];
+      case 'eat': return [1, 0.95, 1, 1.5][s];
+      case 'grow': return [1.2, 1, 0.9, 0.45][s];
+      case 'move': return [1, 1, 1, 0.9][s];
+    }
+  }
+  updateLighting(dt: number) {
+    const h = this.hour; this.hourNow = h;
+    const d = h < 4 ? 0 : h < 6 ? smooth(4, 6, h) : h < 18 ? 1 : h < 20 ? 1 - smooth(18, 20, h) : 0;
+    const night = 1 - d; this.lightLevel = d;
+    const t = clamp((h - 5) / 14, 0, 1);
+    const elev = Math.sin(Math.PI * t) * 0.85 + 0.15;
+    const az = (t - 0.5) * Math.PI * 1.1;
+    const dayDir = new THREE.Vector3(Math.sin(az) * 0.9, elev * 1.1, -Math.cos(az) * 0.3 + 0.5).normalize();
+    const moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize();
+    const dir = dayDir.clone().lerp(moonDir, night).normalize();
+    const f = this.seasonF % 4; const sIdx = Math.floor(f); const nx = (sIdx + 1) % 4; const sf = smooth(0.8, 1, f - sIdx);
+    const tintArr = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
+    const tint = tintArr[sIdx].map((v, i) => lerp(v, tintArr[nx][i], sf));
+    const sunCol = new THREE.Color().setRGB(1, 0.62 + 0.38 * Math.min(1, elev * 1.4), 0.38 + 0.62 * Math.min(1, elev * 1.6));
+    const moonCol = new THREE.Color(0x8fb0ff);
+    const col = sunCol.clone().lerp(moonCol, night);
+    col.r *= tint[0]; col.g *= tint[1]; col.b *= tint[2];
+    this.sun.color.copy(col);
+    this.sun.intensity = lerp(1.0, 2.5 * (0.45 + 0.55 * Math.min(1, elev * 1.5)), d);
+    const tg = new THREE.Vector3(this.cam.x, 0, this.cam.z);
+    this.sun.target.position.copy(tg);
+    this.sun.position.copy(tg).addScaledVector(dir, 110);
+    this.hemi.color.setRGB(lerp(0.4, 0.78, d), lerp(0.5, 0.88, d), lerp(0.75, 1.0, d));
+    this.hemi.groundColor.setRGB(lerp(0.2, 0.42, d), lerp(0.24, 0.48, d), lerp(0.3, 0.3, d));
+    this.hemi.intensity = lerp(0.85, 0.95, d) * (this.season === 3 ? 1.08 : 1);
+    this.renderer.toneMappingExposure = lerp(1.15, 1.0, d);
+    M.win.emissiveIntensity = 0.25 + night * 1.9;
+    const li = this.townhall?.model.userData.light as THREE.PointLight | undefined;
+    if (li) li.userData.base = 1.0 + night * 3.2;
+    void dt;
+  }
+
+  /* ---------- сущности ---------- */
+  spawnUnit(kind: string, team: Team, x: number, z: number) {
+    const u = new Unit(kind, team, x, z);
+    u.y = this.world.heightAt(x, z);
+    u.group.position.set(x, u.y, z);
+    u.zone = this.world.zoneAt(x, z);
+    this.scene.add(u.group);
+    this.units.push(u);
+    if (team === 'player') this.applyTechsTo(u);
+    return u;
+  }
+  spawnBuilding(type: string, cx: number, cz: number, preDone = false) {
+    const b = new Building(type, cx, cz, preDone);
+    let hsum = 0, n = 0;
+    for (let i = 0; i <= 2; i++) for (let j = 0; j <= 2; j++) { hsum += this.world.heightAt(b.x + (i - 1) * b.w * 0.9, b.z + (j - 1) * b.h * 0.9); n++; }
+    b.group.position.set(b.x, Math.max(0, hsum / n - 0.05), b.z);
+    b.zone = this.world.zoneAt(b.x, b.z);
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const idx = (cz + j) * GW + cx + i; if (idx >= 0 && idx < GW * GH && !b.def.gate) this.occ[idx] = b.id; else if (b.def.gate) this.occ[idx] = b.id; }
+    // убрать деревья под зданием
+    for (const t of this.world.trees) if (t.amt > 0 && Math.abs(t.x - b.x) < b.w * CS / 2 + 0.8 && Math.abs(t.z - b.z) < b.h * CS / 2 + 0.8) { t.amt = 0; this.world.updateTree(t, this.seasonF % 4); }
+    this.scene.add(b.group);
+    this.buildings.push(b);
+    if (preDone) this.onBuilt(b, true);
+    return b;
+  }
+  buildingById(id: number) { return this.buildings.find(b => b.id === id); }
+  spawnWorld() {
+    const th = this.spawnBuilding('townhall', 18, 29, true);
+    this.townhall = th;
+    for (let i = 0; i < 5; i++) { const u = this.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2)); u.flags.born = true; }
+    const d = this.spawnUnit('druzhinnik', 'player', th.x + 2, th.z + 8); d.prof = 'warrior';
+    const r = rng(42);
+    const animals = (kind: string, n: number, cx: number, cz: number, rad: number, team: Team = 'wild') => {
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 20; k++) {
+          const a = r() * 6.28, rr = r() * rad; const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+          if (this.world.heightAt(x, z) < 0.3 || this.world.zoneAt(x, z) === 8) continue;
+          const u = this.spawnUnit(kind, team, x, z); u.home = { x: cx, z: cz }; break;
+        }
+      }
+    };
+    animals('deer', 4, 28, 70, 14); animals('deer', 2, 60, 52, 10);
+    animals('deer', 5, 74, 66, 16); animals('boar', 4, 68, 82, 12);
+    animals('wolf', 4, 92, 86, 5, 'enemy');
+    animals('bear', 1, 94, 16, 3);
+    animals('deer', 3, 108, 62, 12);
+    animals('bandit', 4, 116, 22, 5, 'enemy'); animals('banditarcher', 2, 116, 20, 4, 'enemy'); animals('ataman', 1, 117, 19, 1, 'enemy');
+    const le = this.spawnUnit('leshy', 'wild', 114, 56); le.home = { x: 114, z: 56 }; le.flags.leshy = true;
+    for (const u of this.units) if (u.team === 'enemy' && u.kind !== 'wolf') { u.order = { type: 'guard' }; }
+    for (const u of this.units) if (u.kind === 'wolf') u.order = { type: 'guard' };
+    // барьер капища
+    (this.world.specials.barrier as THREE.Object3D).visible = true;
+    this.setShrineBlock(true);
+  }
+  setShrineBlock(on: boolean) {
+    for (let cz = 0; cz < GH; cz++) for (let cx = 0; cx < GW; cx++) {
+      const x = (cx + 0.5) * CS, z = (cz + 0.5) * CS;
+      if (dist(x, z, 146, 62) < 13.5) { if (on) this.world.block[cz * GW + cx] |= 2; else this.world.block[cz * GW + cx] &= ~2; }
+    }
+  }
+  treeHiddenCheck(t: { x: number; z: number }) {
+    void t; return false;
+  }
+
+  /* ---------- ресурсы ---------- */
+  canAfford(c: Cost) { for (const k in c) if (this.res[k as Res] < (c[k as Res] ?? 0)) return false; return true; }
+  pay(c: Cost) { for (const k in c) this.addRes(k as Res, -(c[k as Res] ?? 0)); }
+  refund(c: Cost, f = 1) { for (const k in c) this.addRes(k as Res, Math.floor((c[k as Res] ?? 0) * f)); }
+  addRes(r: Res, amt: number, wx?: number, wz?: number) {
+    const before = this.res[r];
+    this.res[r] = clamp(before + amt, 0, this.cap[r]);
+    const real = this.res[r] - before;
+    this.flow[r] += real;
+    if (amt > 0) this.stats.produced[r] = (this.stats.produced[r] ?? 0) + real;
+    if (wx !== undefined && real >= 1) this.floatText(wx, wz!, `+${Math.round(real)}`, RES_LIST.find(x => x.id === r)!.color, r);
+    return real;
+  }
+  recalcCaps() {
+    let storage = 0, spirit = 0, housing = 0;
+    for (const b of this.buildings) {
+      if (!b.done || b.dead) continue;
+      const lv = 1 + (b.level - 1) * 0.5;
+      storage += (b.def.storage ?? 0) * (b.def.id === 'townhall' ? 1 + (b.level - 1) * 0.5 : 1);
+      spirit += b.def.spiritCap ?? 0;
+      housing += Math.floor((b.def.housing ?? 0) * (b.def.housing && b.def.id !== 'townhall' ? 1 + (b.level - 1) * 0.25 : lv));
+    }
+    const barns = this.techs.has('barns') ? 150 : 0;
+    const base = storage + barns;
+    this.cap.food = base; this.cap.wood = base; this.cap.stone = base; this.cap.iron = base;
+    this.cap.honey = 60 + base * 0.2; this.cap.fur = 60 + base * 0.2; this.cap.tools = 40 + base * 0.1;
+    this.cap.spirit = 40 + spirit + (this.techs.has('ancestors') ? 40 : 0);
+    this.cap.silver = 999;
+    this.housing = housing;
+  }
+  floatText(x: number, z: number, text: string, color: string, res?: string) {
+    const p = new THREE.Vector3(x, this.world.heightAt(x, z) + 2.4, z).project(this.camera);
+    if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) return;
+    if (this.floatLayer.childElementCount > 24) return;
+    const d = document.createElement('div');
+    d.className = 'floater';
+    d.style.left = `${(p.x * 0.5 + 0.5) * 100}%`; d.style.top = `${(-p.y * 0.5 + 0.5) * 100}%`; d.style.color = color;
+    d.textContent = text + (res ? ` ${({ food: '🍞', wood: '🪵', stone: '🪨', iron: '⛏', silver: '🪙', honey: '🍯', fur: '🦊', spirit: '✨', tools: '🔨' } as any)[res] ?? ''}` : '');
+    this.floatLayer.appendChild(d);
+    setTimeout(() => d.remove(), 1400);
+  }
+  notify(text: string, kind: Notice['kind'] = 'info') {
+    this.notices.push({ id: this.nid++, text, kind, t: performance.now() });
+    if (this.notices.length > 7) this.notices.shift();
+  }
+
+  /* ---------- навигация ---------- */
+  private gS = new Float32Array(GW * GH); private gP = new Int32Array(GW * GH); private gV = new Uint32Array(GW * GH); private gStamp = 1;
+  cellPassable(cx: number, cz: number, enemy: boolean) {
+    if (cx < 0 || cz < 0 || cx >= GW || cz >= GH) return false;
+    const i = cz * GW + cx;
+    if (this.world.block[i]) return false;
+    const o = this.occ[i];
+    if (o) { if (enemy) return true; const b = this.buildingById(o); return !!b && b.def.gate === true && b.done; }
+    return true;
+  }
+  cellCost(cx: number, cz: number, enemy: boolean) { return enemy && this.occ[cz * GW + cx] ? 14 : 1; }
+  blockedFor(x: number, z: number, enemy: boolean) { return !this.cellPassable(Math.floor(x / CS), Math.floor(z / CS), enemy); }
+  lineClear(ax: number, az: number, bx: number, bz: number, enemy: boolean) {
+    const d = dist(ax, az, bx, bz), n = Math.ceil(d / 0.9);
+    for (let i = 1; i < n; i++) { const t = i / n; if (this.blockedFor(lerp(ax, bx, t), lerp(az, bz, t), enemy)) return false; }
+    return true;
+  }
+  nearestPassable(cx: number, cz: number, enemy: boolean): [number, number] | null {
+    if (this.cellPassable(cx, cz, enemy)) return [cx, cz];
+    for (let r = 1; r < 9; r++) {
+      let best: [number, number] | null = null, bd = 1e9;
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        if (this.cellPassable(cx + i, cz + j, enemy)) { const d = i * i + j * j; if (d < bd) { bd = d; best = [cx + i, cz + j]; } }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  findPath(sx: number, sz: number, tx: number, tz: number, enemy = false): { x: number; z: number }[] | null {
+    let scx = clamp(Math.floor(sx / CS), 0, GW - 1), scz = clamp(Math.floor(sz / CS), 0, GH - 1);
+    const tt = this.nearestPassable(clamp(Math.floor(tx / CS), 0, GW - 1), clamp(Math.floor(tz / CS), 0, GH - 1), enemy);
+    if (!tt) return null;
+    const [tcx, tcz] = tt;
+    const stamp = ++this.gStamp, S = this.gS, P = this.gP, V = this.gV;
+    const heap = new MinHeap<number>();
+    const si = scz * GW + scx, ti = tcz * GW + tcx;
+    S[si] = 0; P[si] = -1; V[si] = stamp; heap.push(0, si);
+    const closed = new Uint32Array(0); void closed;
+    let iter = 0, found = false;
+    const done = new Uint8Array(GW * GH);
+    while (heap.size && iter++ < 7000) {
+      const cur = heap.pop()!;
+      if (done[cur]) continue; done[cur] = 1;
+      if (cur === ti) { found = true; break; }
+      const cx = cur % GW, cz = (cur / GW) | 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const nx = cx + dx, nz = cz + dz;
+        if (!this.cellPassable(nx, nz, enemy)) continue;
+        if (dx && dz && (!this.cellPassable(cx + dx, cz, enemy) || !this.cellPassable(cx, cz + dz, enemy))) continue;
+        const ni = nz * GW + nx;
+        const g = S[cur] + (dx && dz ? 1.414 : 1) * this.cellCost(nx, nz, enemy);
+        if (V[ni] !== stamp || g < S[ni]) {
+          V[ni] = stamp; S[ni] = g; P[ni] = cur;
+          const ddx = Math.abs(nx - tcx), ddz = Math.abs(nz - tcz);
+          heap.push(g + (ddx + ddz) + (1.414 - 2) * Math.min(ddx, ddz), ni);
+        }
+      }
+    }
+    if (!found) return null;
+    const pts: { x: number; z: number }[] = [];
+    for (let c = ti; c !== -1 && c !== si; c = P[c]) pts.push({ x: ((c % GW) + 0.5) * CS, z: (((c / GW) | 0) + 0.5) * CS });
+    pts.reverse();
+    // замена последней точки на точную цель, если цель проходима
+    if (pts.length && this.cellPassable(Math.floor(tx / CS), Math.floor(tz / CS), enemy)) pts[pts.length - 1] = { x: tx, z: tz };
+    // сглаживание
+    const res: { x: number; z: number }[] = [];
+    let cur = { x: sx, z: sz }, i = 0;
+    while (i < pts.length) {
+      let j = pts.length - 1;
+      while (j > i && !this.lineClear(cur.x, cur.z, pts[j].x, pts[j].z, enemy)) j--;
+      res.push(pts[j]); cur = pts[j]; i = j + 1;
+    }
+    return res;
+  }
+
+  /* ---------- применение технологий ---------- */
+  dmgMul(u: Unit) {
+    let m = 1;
+    if (u.team === 'player' && u.isSoldier) { if (this.techs.has('weapons')) m *= 1.2; if (this.res.silver <= 0) m *= 0.75; }
+    return m;
+  }
+  armorOf(u: Unit) { return u.def.armor + (u.team === 'player' && u.isSoldier && this.techs.has('armor') ? 2 : 0); }
+  applyTechsTo(u: Unit) {
+    if (u.team !== 'player') return;
+    const base = u.def.hp * (u.kind === 'villager' && u.prof === 'hunter' ? 1.6 : 1) * (u.isSoldier && this.techs.has('vigor') ? 1.25 : 1);
+    const frac = u.hp / u.maxHp; u.maxHp = base; u.hp = base * frac;
+    u.speedMul = (u.isSoldier && this.techs.has('drill') ? 1.1 : 1);
+  }
+  applyTechsAll() { for (const u of this.units) if (!u.dead) this.applyTechsTo(u); this.recalcCaps(); }
+
+  /* ---------- бой ---------- */
+  damage(attacker: Unit | Building | null, target: Unit | Building, dmg: number) {
+    if ((target as any).dead) return;
+    const isU = target instanceof Unit;
+    const armor = isU ? this.armorOf(target as Unit) : 0;
+    let d = Math.max(1, dmg - armor * 0.6);
+    if (attacker instanceof Unit) {
+      d *= this.dmgMul(attacker);
+      if (isU && (target as Unit).def.beast && attacker.kind === 'spearman') d *= 1.4;
+    }
+    target.hp -= d;
+    if (isU) {
+      const t = target as Unit; t.lastHit = 0;
+      if (attacker instanceof Unit) { t.provoked = attacker; }
+      this.puff(t.x, t.y + 1.2, t.z, 'spark', 3);
+      if (t.hp <= 0) this.killUnit(t, attacker instanceof Unit ? attacker : null);
+    } else {
+      const b = target as Building;
+      this.puff(b.x + (Math.random() - 0.5) * 2, b.group.position.y + 1.5, b.z + (Math.random() - 0.5) * 2, 'dust', 2);
+      if (b.hp <= 0) this.destroyBuilding(b);
+    }
+  }
+  killUnit(u: Unit, by: Unit | null) {
+    if (u.dead) return;
+    u.dead = true; u.state = 'dead'; u.deadT = 0; u.hp = 0; u.killedBy = by; u.target = null; u.path = [];
+    if (u.selected) { u.selected = false; this.input?.removeSel(u); }
+    this.unassign(u, true);
+    u.bar.visible = false;
+    if (u.team === 'player') {
+      this.stats.lost++;
+      this.notify(`${u.def.name} погиб${u.kind === 'villager' ? '' : ''}`, 'bad');
+      return;
+    }
+    this.stats.kills[u.kind] = (this.stats.kills[u.kind] ?? 0) + 1;
+    if (by && by.team === 'player') {
+      const k = u.kind;
+      const isHunter = by.job && by.job.type === 'lodge';
+      if (u.kind === 'deer' || u.kind === 'boar') {
+        if (isHunter) { u.carcass = true; u.loot = 1; }
+        else this.addRes('food', 5, u.x, u.z);
+      }
+      if (k === 'wolf') this.addRes('fur', 1, u.x, u.z);
+      if (k === 'bear') { this.addRes('fur', 3, u.x, u.z); this.addRes('food', 8); }
+      if (k === 'bandit' || k === 'banditarcher') this.addRes('silver', 4, u.x, u.z);
+      if (k === 'ataman') this.addRes('silver', 25, u.x, u.z);
+      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify('Леший повержен. Лес помнит это...', 'warn'); }
+    }
+  }
+  destroyBuilding(b: Building, voluntary = false) {
+    if (b.dead) return;
+    b.dead = true;
+    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const idx = (b.cz + j) * GW + b.cx + i; if (this.occ[idx] === b.id) this.occ[idx] = 0; }
+    for (const u of [...b.workers]) this.unassign(u);
+    for (const u of b.builders) { u.order = { type: 'none' }; }
+    this.puff(b.x, 1.5, b.z, 'dust', 16);
+    this.scene.remove(b.group);
+    this.buildings = this.buildings.filter(x => x !== b);
+    if (this.input.selBuilding === b) this.input.clearSel();
+    if (!voluntary) this.notify(`${b.def.name} разрушено`, 'bad');
+    this.recalcCaps();
+    if (b.type === 'townhall') this.finish('lose');
+  }
+  shoot(from: Unit | Building, target: Unit | Building, dmg: number, fx: number, fy: number, fz: number) {
+    const m = new THREE.Mesh(cylG(0.025, 0.025, 0.9, 3), cm(0xe8d9a0));
+    m.rotation.x = Math.PI / 2; m.castShadow = false;
+    const g = new THREE.Group(); g.add(m); this.scene.add(g);
+    const tx = target.x, tz = target.z;
+    const ty = target instanceof Unit ? target.y + 1.1 : (target as Building).group.position.y + 1.5;
+    const to = new THREE.Vector3(tx, ty, tz), fr = new THREE.Vector3(fx, fy, fz);
+    const d = fr.distanceTo(to);
+    this.projectiles.push({ m: g as any, from: fr, to, t: 0, dur: Math.max(0.2, d / 22), target, dmg, attacker: from });
+  }
+  updateProjectiles(dt: number) {
+    for (const p of this.projectiles) {
+      p.t += dt;
+      const k = Math.min(1, p.t / p.dur);
+      if (!(p.target as any).dead && p.target instanceof Unit) { p.to.set(p.target.x, p.target.y + 1.1, p.target.z); }
+      const pos = new THREE.Vector3().lerpVectors(p.from, p.to, k); pos.y += Math.sin(k * Math.PI) * 0.8;
+      const prev = p.m.position.clone();
+      p.m.position.copy(pos);
+      p.m.lookAt(pos.clone().add(pos.clone().sub(prev).add(new THREE.Vector3(0, -0.001, 0))));
+      if (k >= 1) {
+        if (!(p.target as any).dead) this.damage(p.attacker, p.target, p.dmg);
+        this.scene.remove(p.m); (p as any).done = true;
+      }
+    }
+    this.projectiles = this.projectiles.filter(p => !(p as any).done);
+  }
+
+  /* ---------- эффекты ---------- */
+  puff(x: number, y: number, z: number, kind: 'smoke' | 'dust' | 'spark' | 'heal' | 'gold', n = 1) {
+    for (let i = 0; i < n; i++) {
+      if (this.puffs.length > 140) return;
+      const col = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a }[kind];
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, depthWrite: false });
+      const m = new THREE.Mesh(sphG(kind === 'spark' ? 0.07 : 0.22, 0), mat);
+      m.position.set(x, y, z); this.scene.add(m);
+      const sp = kind === 'smoke' ? 0.3 : 1.4;
+      this.puffs.push({ m, vx: (Math.random() - 0.5) * sp, vy: kind === 'smoke' ? 0.9 : kind === 'spark' ? 1.5 + Math.random() : 0.8 + Math.random() * 0.8, vz: (Math.random() - 0.5) * sp, life: 0, max: kind === 'smoke' ? 3.2 : kind === 'spark' ? 0.5 : 1.0 + Math.random() * 0.6, grow: kind === 'smoke' ? 1.2 : kind === 'spark' ? 0 : 0.8, a: kind === 'smoke' ? 0.45 : 0.8 });
+    }
+  }
+  updatePuffs(dt: number) {
+    for (const p of this.puffs) {
+      p.life += dt; const k = p.life / p.max;
+      p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
+      p.m.scale.setScalar(1 + k * p.grow * 2.2);
+      (p.m.material as THREE.MeshBasicMaterial).opacity = p.a * (1 - k);
+    }
+    for (const p of this.puffs) if (p.life >= p.max) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); }
+    this.puffs = this.puffs.filter(p => p.life < p.max);
+    for (const w of this.waves) {
+      w.t += dt; const k = w.t / 2.6;
+      w.m.scale.setScalar(2 + k * w.max); (w.m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+    }
+    for (const w of this.waves) if (w.t >= 2.6) { this.scene.remove(w.m); }
+    this.waves = this.waves.filter(w => w.t < 2.6);
+  }
+
+  /* ---------- здания: готовность, обновление ---------- */
+  onBuilt(b: Building, silent = false) {
+    b.done = true; b.hp = b.maxHp; b.setProgress(1);
+    b.group.position.y = b.group.position.y; // без изменений
+    b.builders.forEach(u => { if (u.order.type === 'build') u.order = { type: 'none' }; u.flags.building = false; });
+    b.builders = [];
+    this.stats.built[b.type] = (this.stats.built[b.type] ?? 0) + 1;
+    if (b.zone !== 0 && b.def.cat === 'economy') this.stats.builtRemote++;
+    if (b.def.needs === 'water') b.spot = this.findFishSpot(b);
+    this.recalcCaps();
+    if (!silent) { this.notify(`${b.def.name} построено`, 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); }
+  }
+  findFishSpot(b: Building) {
+    let best: { x: number; z: number } | null = null, bd = 1e9;
+    for (let a = 0; a < 48; a++) for (let r = 2; r < 16; r += 0.7) {
+      const x = b.x + Math.cos(a / 48 * 6.283) * r, z = b.z + Math.sin(a / 48 * 6.283) * r;
+      if (this.world.heightAt(x, z) < 0.0) {
+        const px = lerp(x, b.x, 0.12), pz = lerp(z, b.z, 0.12);
+        // точка у кромки воды
+        for (let k = 0; k < 14; k++) { const qx = lerp(x, b.x, k / 14), qz = lerp(z, b.z, k / 14); if (this.world.heightAt(qx, qz) > 0.25) { if (r + k < bd && !this.blockedFor(qx, qz, false)) { bd = r; best = { x: qx, z: qz }; } break; } }
+        void px; void pz; break;
+      }
+    }
+    return best;
+  }
+  updateBuilding(b: Building, dt: number) {
+    if (b.dead) return;
+    b.builders = b.builders.filter(u => !u.dead && u.order.target === b);
+    if (!b.done) {
+      const active = b.builders.filter(u => u.flags.building).length;
+      if (active > 0) {
+        b.setProgress(Math.min(1, b.progress + (dt / b.def.time) * Math.pow(Math.min(active, 3), 0.85)));
+        if (Math.random() < dt * 2) this.puff(b.x + (Math.random() - 0.5) * b.w * CS * 0.8, 0.5, b.z + (Math.random() - 0.5) * b.h * CS * 0.8, 'dust', 1);
+        if (b.progress >= 1) this.onBuilt(b);
+      }
+      b.bar.visible = true; setBar(b.bar, b.progress, 'prog');
+      return;
+    }
+    if (b.queue.length) {
+      const q = b.queue[0];
+      q.t = Math.min(q.total, q.t + dt);
+      if (q.t >= q.total) {
+        const v = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => dist(a.x, a.z, b.x, b.z) - dist(c.x, c.z, b.x, b.z))[0];
+        if (v) {
+          v.setKind(q.kind); v.prof = 'warrior'; v.carry = null; this.applyTechsTo(v); v.hp = v.maxHp;
+          v.order = { type: 'none' }; v.ws = 'seek';
+          orderMove(this, v, b.door.x + (Math.random() - 0.5) * 3, b.door.z + 1 + Math.random() * 2);
+          this.stats.trained++; this.notify(`${UDEFS[q.kind].name} готов к бою`, 'good');
+          b.queue.shift(); this.puff(v.x, 1.5, v.z, 'gold', 6);
+        } else { b.stallMsg = 'Нет свободных жителей'; }
+      } else b.stallMsg = '';
+    }
+    if (b.research) {
+      b.research.t += dt;
+      if (b.research.t >= b.research.total) {
+        const t = TECHS.find(x => x.id === b.research!.id)!;
+        this.techs.add(t.id); this.notify(`Изучено: ${t.name}`, 'good'); b.research = null; this.applyTechsAll();
+        this.puff(b.x, 3, b.z, 'gold', 14);
+      }
+    }
+    if (b.def.tower) {
+      b.cd -= dt;
+      if (b.cd <= 0) {
+        let best: Unit | null = null, bd = 17 * 17;
+        for (const u of this.units) { if (u.dead || !(u.team === 'enemy' || (u.team === 'wild' && u.provoked && u.def.dmg > 0 && u.flags.hostile))) continue; const d = (u.x - b.x) ** 2 + (u.z - b.z) ** 2; if (d < bd) { bd = d; best = u; } }
+        if (best) { this.shoot(b, best, 9 * (this.techs.has('weapons') ? 1.2 : 1), b.x, b.group.position.y + 6, b.z); b.cd = 1.5; }
+        else b.cd = 0.4;
+      }
+    }
+    if (b.buff > 0) b.buff -= dt;
+    if (b.hp < b.maxHp && b.hp > 0) b.hp = Math.min(b.maxHp, b.hp + dt * 0.8);
+    b.smokeT -= dt;
+    if (b.smokeT <= 0 && b.smokeAt.length) {
+      const night = 1 - this.lightLevel, cold = this.season === 3 || night > 0.5;
+      b.smokeT = cold ? 0.7 : 1.9;
+      if (b.type === 'townhall' || b.workers.length > 0 || b.type === 'hut' || cold) for (const p of b.smokeAt) this.puff(b.x + p[0], b.group.position.y + p[1], b.z + p[2], 'smoke', 1);
+    }
+    b.bar.visible = b.selected || b.hp < b.maxHp * 0.99;
+    if (b.bar.visible) setBar(b.bar, b.hp / b.maxHp);
+  }
+
+  /* ---------- работники ---------- */
+  assign(u: Unit, b: Building) {
+    if (!b.done || b.dead || !b.def.prof || b.workers.length >= b.slots || u.kind !== 'villager' || u.dead) return false;
+    if (b.def.needs === 'water' && !b.spot) { this.notify('У этой пристани нет доступа к воде', 'warn'); return false; }
+    this.unassign(u);
+    u.job = b; b.workers.push(u); u.setProf(b.def.prof);
+    u.ws = 'seek'; u.wt = 0; u.carry = null; u.order = { type: 'none' }; u.target = null; u.path = [];
+    if (u.carry === null) { /* ok */ }
+    this.applyTechsTo(u);
+    this.puff(u.x, 1.6, u.z, 'gold', 4);
+    return true;
+  }
+  unassign(u: Unit, silent = false) {
+    if (u.job) { u.job.workers = u.job.workers.filter(w => w !== u); u.job = null; }
+    if (u.prof !== 'free' && u.kind === 'villager') { if (!silent) u.setProf('free'); }
+    u.carry = null; if (u.parts) { const c = u.parts.carry; if (c) c.children.forEach(x => (x.visible = false)); }
+    u.ws = 'seek';
+    if (u.kind === 'villager') this.applyTechsTo(u);
+  }
+  profBuilding(prof: ProfId): string[] { return Object.values(BDEFS).filter(b => b.prof === prof).map(b => b.id); }
+  setProfession(u: Unit, prof: ProfId) {
+    if (u.kind !== 'villager') return 'Это воин';
+    if (prof === 'free') { this.unassign(u); orderMove(this, u, this.townhall.door.x + Math.random() * 4 - 2, this.townhall.door.z + 2); return null; }
+    const cands = this.buildings.filter(b => b.done && b.def.prof === prof && b.workers.length < b.slots).sort((a, c) => dist(a.x, a.z, u.x, u.z) - dist(c.x, c.z, u.x, u.z));
+    if (!cands.length) {
+      const any = this.buildings.some(b => b.done && b.def.prof === prof);
+      return any ? 'Во всех зданиях нет свободных мест' : `Нужно построить: ${this.profBuilding(prof).map(id => BDEFS[id].name).join(' / ')}`;
+    }
+    return this.assign(u, cands[0]) ? null : 'Не удалось назначить';
+  }
+  depotFor(b: Building, u: Unit): { b: Building; full: boolean } {
+    let best: Building | null = null, bd = 1e9;
+    for (const d of this.buildings) {
+      if (!d.done || d.dead || !(d.type === 'townhall' || d.type === 'warehouse')) continue;
+      if (d.zone !== b.zone && d.type !== 'townhall') continue;
+      if (d.zone !== b.zone && d.type === 'townhall') continue;
+      const dd = dist(u.x, u.z, d.x, d.z);
+      if (dd < bd) { bd = dd; best = d; }
+    }
+    if (best) return { b: best, full: true };
+    return { b, full: false };
+  }
+
+  /* ---------- зоны ---------- */
+  zonesOwned() { return this.zones.filter(z => z.owner === 1).length; }
+  expansionLimit() { return 1 + Math.floor(this.pop / 3); }
+  captureCheck(zi: number): string | null {
+    const z = this.zones[zi];
+    if (z.owner === 1) return 'Уже ваша земля';
+    if (z.capUnit) return 'Захват уже идёт';
+    if (zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
+    const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
+    if (!adj) return 'Нет границы с вашими землями';
+    if (z.explored < 0.12) return 'Район не разведан — отправьте юнитов';
+    if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
+    if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
+    if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Леший не позволит: заключите договор или победите его';
+    if (this.res.silver < z.def.cost) return `Нужно серебра: ${z.def.cost}`;
+    if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free')) return 'Нужен свободный крестьянин (поселенец)';
+    return null;
+  }
+  zonePoint(zi: number) {
+    const d = ZONES[zi];
+    const c = this.world.zoneCells[zi]; let best = c[0], bd = 1e9;
+    for (const i of c) { const x = ((i % GW) + 0.5) * CS, z = (((i / GW) | 0) + 0.5) * CS; const dd = dist(x, z, d.cx, d.cz); if (dd < bd && this.cellPassable(i % GW, (i / GW) | 0, false)) { bd = dd; best = i; } }
+    return { x: ((best % GW) + 0.5) * CS, z: (((best / GW) | 0) + 0.5) * CS };
+  }
+  startCapture(zi: number) {
+    const err = this.captureCheck(zi);
+    if (err) { this.notify(err, 'warn'); return false; }
+    const z = this.zones[zi];
+    const p = this.zonePoint(zi);
+    const u = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => dist(a.x, a.z, p.x, p.z) - dist(c.x, c.z, p.x, p.z))[0];
+    this.addRes('silver', -z.def.cost);
+    z.capUnit = u; z.capT = 0;
+    u.order = { type: 'capture', zone: zi, x: p.x, z: p.z }; u.ws = 'go';
+    orderMove(this, u, p.x, p.z, true);
+    this.notify(`Поселенец отправлен занять «${z.def.name}»`, 'info');
+    return true;
+  }
+  finishCapture(zi: number) {
+    const z = this.zones[zi]; z.owner = 1; z.capUnit = null; z.ownBlend = 0.01;
+    this.stats.captured++;
+    const p = this.zonePoint(zi);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.9, depthWrite: false }));
+    ring.position.set(p.x, this.world.heightAt(p.x, p.z) + 0.5, p.z); this.scene.add(ring);
+    this.waves.push({ m: ring, t: 0, max: 24, z: zi });
+    const b = new THREE.Group(); add(b, cylG(0.1, 0.12, 6, 6), M.dark, 0, 3, 0); add(b, boxG(1.8, 1.2, 0.06), M.cloth, 1.0, 5.2, 0); add(b, cylG(0.34, 0.34, 0.07, 10), M.gold, 1.0, 5.2, 0.04).rotation.x = Math.PI / 2;
+    b.position.set(p.x, this.world.heightAt(p.x, p.z), p.z); b.scale.setScalar(0.01); this.scene.add(b); z.banner = b;
+    this.puff(p.x, 2, p.z, 'gold', 20);
+    this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good');
+  }
+
+  /* ---------- туман войны ---------- */
+  cellVisible(x: number, z: number) { return this.world.fog.visible[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
+  cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
+  updateFog(force = false) {
+    const f = this.world.fog; f.visible.fill(0);
+    const rev = (x: number, z: number, r: number) => {
+      const cx = Math.floor(x / CS), cz = Math.floor(z / CS), n = Math.ceil(r / CS);
+      for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+        const X = cx + i, Z = cz + j; if (X < 0 || Z < 0 || X >= GW || Z >= GH) continue;
+        if ((i * i + j * j) * CS * CS <= r * r) { const k = Z * GW + X; f.visible[k] = 1; f.explored[k] = 1; }
+      }
+    };
+    for (const u of this.units) if (!u.dead && u.team === 'player') rev(u.x, u.z, u.def.vision);
+    for (const b of this.buildings) if (!b.dead && b.def.vision && (b.done || true)) rev(b.x, b.z, b.def.vision! * (b.level > 1 ? 1.15 : 1));
+    for (const z of this.zones) if (z.owner === 1 && force) { /* территории не открываются сами */ }
+    f.refresh();
+    // доли разведки
+    const cnt = ZONES.map(() => 0);
+    for (let i = 0; i < GW * GH; i++) if (f.explored[i]) cnt[this.world.zoneGrid[i]]++;
+    this.zones.forEach((z, i) => { z.explored = cnt[i] / Math.max(1, this.world.zoneCells[i].length); });
+    // видимость нейтральных/вражеских юнитов
+    for (const u of this.units) {
+      if (u.team === 'player') { u.group.visible = true; continue; }
+      const vis = this.cellVisible(u.x, u.z);
+      u.group.visible = vis || u.dead && vis;
+      if (vis && !this.flags['seen_' + u.kind]) { this.flags['seen_' + u.kind] = true; }
+    }
+  }
+
+  /* ---------- центр камеры ---------- */
+  centerOn(x: number, z: number, instant = false) {
+    this.cam.tx = x; this.cam.tz = z;
+    if (instant) { this.cam.x = x; this.cam.z = z; }
+  }
+  updateCamera(dt: number) {
+    const c = this.cam;
+    const k = Math.min(1, dt * 9);
+    c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
+    c.dist += (c.td - c.dist) * k; c.yaw += (c.ty - c.yaw) * k; c.pitch += (c.tp - c.pitch) * k;
+    const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+    const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
+    this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
+    this.camera.lookAt(c.x, gy, c.z);
+  }
+
+  /* ---------- экономика (раз в секунду) ---------- */
+  refreshCounts() {
+    const units = this.units.filter(u => !u.dead && u.team === 'player');
+    this.pop = units.length;
+    this.military = units.filter(u => u.isSoldier).length;
+    this.free = units.filter(u => u.kind === 'villager' && u.prof === 'free').length;
+    this.working = units.filter(u => u.kind === 'villager' && u.prof !== 'free').length;
+    return units;
+  }
+  econTick() {
+    const units = this.refreshCounts();
+    this.stats.peakPop = Math.max(this.stats.peakPop, this.pop);
+    this.recalcCaps();
+    // питание
+    let use = 0;
+    for (const u of units) use += 0.055 * u.def.upkeep;
+    use *= this.seasonMul('eat') * (this.techs.has('thrift') ? 0.85 : 1);
+    this.foodUse = use;
+    this.addRes('food', -use);
+    if (this.res.food <= 0.01) {
+      this.starveT += 1;
+      if (this.starveT === 1) this.notify('Нет еды! Жители голодают!', 'bad');
+      if (this.starveT >= 14) {
+        this.starveT = 0;
+        const vs = units.filter(u => u.kind === 'villager'); const v = vs[Math.floor(Math.random() * vs.length)];
+        if (v && this.pop > 1) { this.stats.starved++; this.killUnit(v, null); this.notify('Крестьянин умер от голода', 'bad'); }
+      }
+    } else this.starveT = 0;
+    // серебро: содержание дружины
+    let su = 0; for (const u of units) su += u.def.silverUp * (this.techs.has('drill') && u.isSoldier ? 0.75 : 1);
+    if (su > 0) this.addRes('silver', -su);
+    // зима: дрова
+    if (this.season === 3) {
+      this.addRes('wood', -0.016 * this.pop);
+      this.coldT = this.res.wood <= 0.01 ? this.coldT + 1 : 0;
+      if (this.coldT === 1) this.notify('Нет дров! Люди мёрзнут, добыча падает', 'bad');
+    } else this.coldT = 0;
+    // рост населения
+    const canGrow = this.pop < this.housing && this.res.food >= 15;
+    if (canGrow) {
+      this.growT += this.seasonMul('grow');
+      if (this.growT >= 26) {
+        this.growT = 0;
+        const t = this.townhall;
+        const u = this.spawnUnit('villager', 'player', t.x + (Math.random() - 0.5) * 4, t.z + 6);
+        this.puff(u.x, 1.5, u.z, 'heal', 8);
+        this.notify('Родился новый житель', 'good');
+      }
+    }
+    // дичь восстанавливается
+    this.respawnT += 1;
+    if (this.respawnT >= 40) {
+      this.respawnT = 0;
+      for (const [zi, want] of [[0, 3], [2, 6], [6, 3]] as [number, number][]) {
+        const n = this.units.filter(u => !u.dead && (u.kind === 'deer' || u.kind === 'boar') && u.zone === zi).length;
+        if (n < want) {
+          const d = ZONES[zi];
+          for (let k = 0; k < 15; k++) {
+            const a = Math.random() * 6.28, r = 6 + Math.random() * 14; const x = d.cx + Math.cos(a) * r, z = d.cz + Math.sin(a) * r;
+            if (this.world.heightAt(x, z) < 0.3 || this.world.zoneAt(x, z) !== zi || this.cellVisible(x, z)) continue;
+            const u = this.spawnUnit(Math.random() < 0.7 ? 'deer' : 'boar', 'wild', x, z); u.home = { x: d.cx, z: d.cz }; break;
+          }
+        }
+      }
+    }
+    // враги в районах
+    for (const z of this.zones) z.hostile = 0;
+    for (const u of this.units) if (!u.dead && (u.team === 'enemy' || (u.kind === 'bear') || (u.kind === 'leshy' && ['hostile', 'wary'].includes(this.flags.leshy)))) this.zones[u.zone].hostile++;
+    // скорость производства (скользящее среднее за 20 с)
+    this.hist.push({ ...this.flow }); if (this.hist.length > 20) this.hist.shift();
+    for (const r of RES_LIST) { const first = this.hist[0][r.id]; void first; }
+    const tot: Record<string, number> = {};
+    for (const r of RES_LIST) tot[r.id] = this.hist.reduce((a, h) => a + h[r.id], 0) / this.hist.length * 60;
+    for (const r of RES_LIST) this.rate[r.id] = tot[r.id];
+    for (const r of RES_LIST) this.flow[r.id] = 0;
+    for (const r of RES_LIST) this.hist[this.hist.length - 1][r.id] = this.hist[this.hist.length - 1][r.id];
+  }
+
+  /* ---------- главный цикл ---------- */
+  finish(r: 'win' | 'lose') { if (this.over) return; this.over = r; this.paused = true; this.emit(); }
+  step(dt: number) {
+    this.time += dt;
+    this.econT += dt;
+    for (const u of this.units) updateUnit(this, u, dt);
+    // удаляем мёртвых после анимации
+    for (const u of this.units) if (u.dead && u.deadT > 4) { this.scene.remove(u.group); (u as any).gone = true; }
+    this.units = this.units.filter(u => !(u as any).gone);
+    for (const b of this.buildings) this.updateBuilding(b, dt);
+    this.updateProjectiles(dt);
+    while (this.econT >= 1) { this.econT -= 1; this.econTick(); }
+    // захват зон
+    for (const z of this.zones) {
+      if (z.capUnit) {
+        if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify('Поселенец погиб — захват сорван', 'bad'); }
+        else if (z.capUnit.flags.capturing) {
+          z.capT += dt / 8;
+          if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
+        }
+      }
+    }
+    // регенерация вне боя
+    for (const u of this.units) if (!u.dead && u.team === 'player' && u.hp < u.maxHp) {
+      const nearTown = dist(u.x, u.z, this.townhall.x, this.townhall.z) < 14;
+      if (u.lastHit > 6 && (u.state === 'idle' || nearTown)) u.hp = Math.min(u.maxHp, u.hp + dt * (nearTown ? 1.2 : 0.4));
+    }
+    this.fogT -= dt;
+    if (this.fogT <= 0) { this.fogT = 0.35; this.updateFog(); }
+    updateStory(this, dt);
+  }
+  lastSeason = -1;
+  loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const real = Math.min(0.1, this.clock.getDelta());
+    this.input.update(real);
+    if (!this.paused && !this.over) {
+      const steps = Math.max(1, Math.round(this.speed * 2));
+      const dt = (real * this.speed) / steps;
+      for (let i = 0; i < steps; i++) this.step(dt);
+    }
+    const sdt = this.paused ? 0 : real * this.speed;
+    this.visuals(real, sdt);
+    this.renderer.render(this.scene, this.camera);
+    this.uiT += real;
+    if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
+  };
+  visuals(real: number, sdt: number) {
+    this.updateCamera(real);
+    this.updateLighting(real);
+    const sf = this.seasonF % 4;
+    if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); }
+    this.world.update(this.time + performance.now() / 1000 * 0.0);
+    for (const b of this.buildings) {
+      const u = b.model.userData.update as ((t: number) => void) | undefined;
+      if (u && b.done) u(performance.now() / 1000);
+      b.bar.quaternion.copy(this.camera.quaternion);
+      if (b.model.userData.crops) for (const m of b.model.userData.crops as THREE.MeshStandardMaterial[]) {
+        const s = this.season; m.color.set([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][s]);
+      }
+    }
+    for (const z of this.zones) {
+      if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
+      if (z.banner) { const s = Math.min(1, z.banner.scale.x + real * 0.7); z.banner.scale.setScalar(Math.max(0.01, s)); z.banner.children[1].rotation.y = Math.sin(performance.now() / 400) * 0.15; }
+    }
+    for (const u of this.units) {
+      u.group.position.set(u.x, u.y, u.z);
+      u.group.rotation.y = u.rot;
+      u.bar.quaternion.copy(this.camera.quaternion);
+      u.bar.rotation.y -= u.rot; // компенсируем поворот группы
+      u.bar.quaternion.copy(this.camera.quaternion);
+      const parentQ = u.group.getWorldQuaternion(new THREE.Quaternion()).invert();
+      u.bar.quaternion.premultiply(parentQ);
+      if (u.dead) {
+        u.deadT += sdt;
+        const k = Math.min(1, u.deadT / 0.6);
+        u.parts.root.rotation.z = k * (Math.PI / 2) * (u.team === 'player' ? 1 : 0.95);
+        u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 + (k * 0.12);
+        u.parts.root.position.x = k * 0.3;
+        continue;
+      }
+      const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : 'idle';
+      if (sdt > 0) u.animate(sdt, mode);
+      const showBar = u.selected || u.hp < u.maxHp * 0.99;
+      u.bar.visible = showBar && u.group.visible; if (showBar) setBar(u.bar, u.hp / u.maxHp);
+      if (u.kind === 'leshy' && u.parts.glow) (u.parts.glow as THREE.PointLight).intensity = 0.5 + (1 - this.lightLevel) * 1.5;
+    }
+    // шторм ветра: покачивание знамён здесь не нужно
+    this.updatePuffs(sdt);
+    this.updateWeather(real, 1 - this.lightLevel);
+    this.input.updateOverlays();
+  }
+  /* ---------- сводки для интерфейса ---------- */
+  selectedUnitsByProf() { return null; }
+}
+export { PROFS };

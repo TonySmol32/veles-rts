@@ -1,0 +1,103 @@
+import { useSyncExternalStore, type ReactNode } from 'react';
+import { Wheat, TreePine, Mountain, Pickaxe, Coins, Hexagon, PawPrint, Sparkles, Hammer } from 'lucide-react';
+import type { Game } from '../game/game';
+import type { Unit } from '../game/entities';
+import { RES_LIST, type Cost, type Res } from '../game/defs';
+import woman from '../assets/woman.jpg';
+import woodcutter from '../assets/woodcutter.jpg';
+import hunter from '../assets/hunter.jpg';
+import druzhinnik from '../assets/druzhinnik.jpg';
+import volkhv from '../assets/volkhv.jpg';
+import bogatyr from '../assets/bogatyr.jpg';
+import leshy from '../assets/leshy.jpg';
+import wolf from '../assets/wolf.jpg';
+import bear from '../assets/bear.jpg';
+import bandit from '../assets/bandit.jpg';
+
+export function useGame(g: Game) {
+  useSyncExternalStore(g.subscribe, () => g.version);
+  return g;
+}
+
+const IMG: Record<string, string> = { woman, woodcutter, hunter, druzhinnik, volkhv, bogatyr, leshy, wolf, bear, bandit };
+export function portraitKey(kind: string, prof: string, seed = 0): string {
+  switch (kind) {
+    case 'villager':
+      if (['free', 'farmer', 'trader'].includes(prof) && seed % 2 === 0) return 'woman';
+      if (prof === 'hunter') return 'hunter';
+      if (prof === 'volkhv') return 'volkhv';
+      if (prof === 'warrior') return 'druzhinnik';
+      return 'woodcutter';
+    case 'militia': return 'woodcutter';
+    case 'spearman': case 'swordsman': case 'druzhinnik': return 'druzhinnik';
+    case 'archer': return 'hunter';
+    case 'bogatyr': return 'bogatyr';
+    case 'wolf': return 'wolf';
+    case 'bear': return 'bear';
+    case 'bandit': case 'banditarcher': case 'ataman': return 'bandit';
+    case 'leshy': return 'leshy';
+    default: return kind;
+  }
+}
+export function Portrait({ kind, prof = 'free', seed = 0, size = 64, gold = false, hp }: { kind: string; prof?: string; seed?: number; size?: number; gold?: boolean; hp?: number }) {
+  const k = portraitKey(kind, prof, seed);
+  const src = IMG[k];
+  return (
+    <div className={`wc-frame ${gold ? 'gold' : ''} shrink-0`} style={{ width: size, height: size }}>
+      {src ? <img src={src} alt={kind} draggable={false} /> : <div className="w-full h-full flex items-center justify-center" style={{ fontSize: size * 0.55 }}>{k === 'deer' ? '🦌' : k === 'boar' ? '🐗' : '❔'}</div>}
+      {hp !== undefined && <div className="absolute left-0 right-0 bottom-0 h-1.5 bg-black/70"><div className="h-full" style={{ width: `${Math.max(0, hp) * 100}%`, background: hp > 0.5 ? '#5ee05e' : hp > 0.25 ? '#e0c04e' : '#e05e4e' }} /></div>}
+    </div>
+  );
+}
+export function UnitPortrait({ u, size = 64, hp = false }: { u: Unit; size?: number; hp?: boolean }) {
+  return <Portrait kind={u.kind} prof={u.prof} seed={u.seed} size={size} hp={hp ? u.hp / u.maxHp : undefined} gold={u.isSoldier} />;
+}
+
+export function ResIcon({ r, size = 18 }: { r: Res; size?: number }) {
+  const color = RES_LIST.find(x => x.id === r)!.color;
+  const P = { size, color, strokeWidth: 2.2 };
+  switch (r) {
+    case 'food': return <Wheat {...P} />;
+    case 'wood': return <TreePine {...P} />;
+    case 'stone': return <Mountain {...P} />;
+    case 'iron': return <Pickaxe {...P} />;
+    case 'silver': return <Coins {...P} />;
+    case 'honey': return <Hexagon {...P} fill={color} fillOpacity={0.3} />;
+    case 'fur': return <PawPrint {...P} />;
+    case 'spirit': return <Sparkles {...P} />;
+    case 'tools': return <Hammer {...P} />;
+  }
+}
+
+export function CostRow({ cost, g, size = 14 }: { cost: Cost; g: Game; size?: number }) {
+  const ks = Object.keys(cost) as Res[];
+  if (!ks.length) return <span className="text-xs text-emerald-300">Бесплатно</span>;
+  return (
+    <span className="inline-flex flex-wrap gap-x-2 gap-y-0.5">
+      {ks.map(k => {
+        const lack = g.res[k] < (cost[k] ?? 0);
+        return <span key={k} className={`inline-flex items-center gap-0.5 text-xs font-semibold ${lack ? 'text-red-400' : 'text-amber-100'}`}><ResIcon r={k} size={size} />{cost[k]}</span>;
+      })}
+    </span>
+  );
+}
+
+export function Bar({ v, color = '#e8c26a', h = 8, label }: { v: number; color?: string; h?: number; label?: ReactNode }) {
+  return (
+    <div className="relative w-full rounded-full overflow-hidden bg-black/60 border border-white/10" style={{ height: h }}>
+      <div className="h-full bar-fill rounded-full transition-[width] duration-200" style={{ width: `${Math.max(0, Math.min(1, v)) * 100}%`, backgroundColor: color }} />
+      {label && <div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white drop-shadow">{label}</div>}
+    </div>
+  );
+}
+
+export function Tip({ children, tip, side = 'top' }: { children: ReactNode; tip: ReactNode; side?: 'top' | 'bottom' | 'left' }) {
+  return (
+    <div className="relative group">
+      {children}
+      <div className={`pointer-events-none absolute z-50 hidden group-hover:block w-64 panel panel-gold p-3 text-xs leading-snug ${side === 'top' ? 'bottom-full mb-2 left-1/2 -translate-x-1/2' : side === 'bottom' ? 'top-full mt-2 left-1/2 -translate-x-1/2' : 'right-full mr-2 top-0'}`}>{tip}</div>
+    </div>
+  );
+}
+
+export const PROF_EMOJI: Record<string, string> = { free: '🏠', farmer: '🌾', lumberjack: '🪓', hunter: '🏹', fisher: '🎣', mason: '🧱', miner: '⛏️', craftsman: '⚒️', trader: '💰', volkhv: '🔮', warrior: '⚔️' };

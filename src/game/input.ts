@@ -1,0 +1,412 @@
+import * as THREE from 'three';
+import type { Game } from './game';
+import { Building, Unit } from './entities';
+import { BDEFS, NEED_TEXT, ZONES, type BDef } from './defs';
+import { CS, GW, GH, W, H } from './world';
+import { clamp, dist } from './util';
+import { makeBuildingModel } from './buildings';
+import { orderAttack, orderMove } from './ai';
+
+const ghostOk = new THREE.MeshStandardMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.55, emissive: 0x2a8a3a, emissiveIntensity: 0.6, depthWrite: false });
+const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.55, emissive: 0x8a2a1a, emissiveIntensity: 0.6, depthWrite: false });
+const ringGeo = new THREE.RingGeometry(0.62, 0.78, 28).rotateX(-Math.PI / 2);
+
+export class Input {
+  g: Game; el: HTMLCanvasElement;
+  keys = new Set<string>();
+  mouse = { x: 0, y: 0, inside: false };
+  lmb = { down: false, x: 0, y: 0, box: false };
+  rmb = { down: false, x: 0, y: 0, moved: false, lx: 0, ly: 0 };
+  mmb = { down: false, lx: 0, ly: 0 };
+  selUnits: Unit[] = []; selBuilding: Building | null = null; selZone: number | null = null; selOther: Unit | null = null;
+  placing: BDef | null = null; placeMsg = ''; placeOk = false;
+  attackMode = false;
+  ghost: THREE.Group | null = null; ghostPlane: THREE.Mesh | null = null; ghostCell = { cx: 0, cz: 0 };
+  rings: THREE.Mesh[] = []; frame: THREE.Group; zoneRing: THREE.Mesh;
+  boxEl: HTMLDivElement;
+  raycaster = new THREE.Raycaster();
+
+  constructor(g: Game) {
+    this.g = g; this.el = g.renderer.domElement;
+    const el = this.el;
+    el.addEventListener('mousedown', this.onDown);
+    window.addEventListener('mouseup', this.onUp);
+    el.addEventListener('mousemove', this.onMove);
+    window.addEventListener('mousemove', this.onWinMove);
+    el.addEventListener('mouseleave', () => { this.mouse.inside = false; });
+    el.addEventListener('mouseenter', () => { this.mouse.inside = true; });
+    el.addEventListener('wheel', this.onWheel, { passive: false });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keyup', this.onKeyUp);
+    this.boxEl = document.createElement('div');
+    this.boxEl.style.cssText = 'position:absolute;border:1px solid #7dff9a;background:rgba(125,255,154,.12);display:none;pointer-events:none;z-index:5';
+    g.container.appendChild(this.boxEl);
+    this.frame = new THREE.Group(); this.frame.visible = false; g.scene.add(this.frame);
+    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.12, 0.2), new THREE.MeshBasicMaterial({ color: 0x7dff9a, depthTest: false, transparent: true, opacity: 0.9 })); m.renderOrder = 10; this.frame.add(m); }
+    this.zoneRing = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.zoneRing.visible = false; g.scene.add(this.zoneRing);
+  }
+  dispose() {
+    window.removeEventListener('mouseup', this.onUp); window.removeEventListener('mousemove', this.onWinMove);
+    window.removeEventListener('keydown', this.onKey); window.removeEventListener('keyup', this.onKeyUp);
+  }
+
+  /* ---------- проекция и выбор ---------- */
+  rect() { return this.el.getBoundingClientRect(); }
+  ndc(sx: number, sy: number) { const r = this.rect(); return new THREE.Vector2(((sx - r.left) / r.width) * 2 - 1, -((sy - r.top) / r.height) * 2 + 1); }
+  groundAt(sx: number, sy: number): THREE.Vector3 | null {
+    this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
+    const ray = this.raycaster.ray; if (Math.abs(ray.direction.y) < 1e-4) return null;
+    let y = 1, p = new THREE.Vector3();
+    for (let i = 0; i < 5; i++) { const t = (y - ray.origin.y) / ray.direction.y; p = ray.origin.clone().addScaledVector(ray.direction, t); y = this.g.world.heightAt(p.x, p.z); }
+    return p;
+  }
+  project(x: number, y: number, z: number) {
+    const v = new THREE.Vector3(x, y, z).project(this.g.camera); const r = this.rect();
+    return { x: (v.x * 0.5 + 0.5) * r.width + r.left, y: (-v.y * 0.5 + 0.5) * r.height + r.top, z: v.z };
+  }
+  pickUnit(sx: number, sy: number, only?: (u: Unit) => boolean): Unit | null {
+    let best: Unit | null = null, bd = 1e9;
+    const camDist = this.g.cam.dist;
+    for (const u of this.g.units) {
+      if (u.dead || !u.group.visible) continue;
+      if (only && !only(u)) continue;
+      const sc = u.def.scale ?? 1;
+      const p = this.project(u.x, u.y + 0.9 * sc, u.z);
+      if (p.z > 1) continue;
+      const d = Math.hypot(p.x - sx, p.y - sy);
+      const rad = Math.max(13, (22 * sc * 46) / camDist + 4);
+      if (d < rad && d < bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+  pickBuilding(sx: number, sy: number): Building | null {
+    this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
+    const hits = this.raycaster.intersectObjects(this.g.buildings.map(b => b.group), true);
+    for (const h of hits) { let o: THREE.Object3D | null = h.object; while (o) { if (o.userData.building) return o.userData.building as Building; o = o.parent; } }
+    return null;
+  }
+
+  /* ---------- выделение ---------- */
+  clearSel() {
+    this.selUnits.forEach(u => (u.selected = false)); this.selUnits = [];
+    if (this.selBuilding) this.selBuilding.selected = false; this.selBuilding = null; this.selZone = null; this.selOther = null;
+    this.g.emit();
+  }
+  removeSel(u: Unit) { this.selUnits = this.selUnits.filter(x => x !== u); if (this.selOther === u) this.selOther = null; }
+  selectUnits(list: Unit[], add = false) {
+    if (!add) this.clearSel(); else { if (this.selBuilding) { this.selBuilding.selected = false; this.selBuilding = null; } this.selZone = null; this.selOther = null; }
+    for (const u of list) if (!this.selUnits.includes(u)) { this.selUnits.push(u); u.selected = true; }
+    this.g.emit();
+  }
+  selectBuilding(b: Building) { this.clearSel(); this.selBuilding = b; b.selected = true; this.g.emit(); }
+  selectZone(z: number) { this.clearSel(); this.selZone = z; this.g.emit(); }
+  selectOther(u: Unit) { this.clearSel(); this.selOther = u; this.g.emit(); }
+
+  /* ---------- строительство ---------- */
+  startPlacing(id: string) {
+    this.cancelPlacing();
+    const def = BDEFS[id]; if (!def) return;
+    this.placing = def; this.attackMode = false;
+    const grp = makeBuildingModel(id);
+    grp.traverse(o => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = ghostOk; o.castShadow = false; o.receiveShadow = false; } });
+    grp.traverse(o => { if ((o as THREE.Light).isLight) (o as THREE.Light).intensity = 0; });
+    this.ghost = grp; this.g.scene.add(grp);
+    this.ghostPlane = new THREE.Mesh(new THREE.PlaneGeometry(def.size[0] * CS, def.size[1] * CS).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.g.scene.add(this.ghostPlane);
+    this.updateGhost();
+    this.g.emit();
+  }
+  cancelPlacing() {
+    if (this.ghost) this.g.scene.remove(this.ghost); if (this.ghostPlane) this.g.scene.remove(this.ghostPlane);
+    this.ghost = null; this.ghostPlane = null; this.placing = null; this.placeMsg = ''; this.g.emit();
+  }
+  check(def: BDef, cx: number, cz: number): string | null {
+    const g = this.g, w = def.size[0], h = def.size[1];
+    if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return 'За пределами карты';
+    let zone = -1, hmin = 99, hmax = -99;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const idx = (cz + j) * GW + cx + i;
+      if (!g.world.landGrid[idx]) return 'Здесь вода';
+      if (g.world.block[idx]) return 'Здесь нельзя строить (скалы, преграда)';
+      if (g.occ[idx]) return 'Место занято';
+      const zi = g.world.zoneGrid[idx];
+      if (zone < 0) zone = zi; else if (zone !== zi) return 'Нельзя строить через границу района';
+      const hh = g.world.heightAt((cx + i + 0.5) * CS, (cz + j + 0.5) * CS); hmin = Math.min(hmin, hh); hmax = Math.max(hmax, hh);
+    }
+    if (hmax - hmin > 2.4) return 'Слишком крутой склон';
+    if (g.zones[zone].owner !== 1) return 'Район не ваш — сначала захватите его';
+    if (!def.wall && !def.gate) {
+      const n = g.buildings.filter(b => b.zone === zone && !b.def.wall && !b.def.gate && !b.dead && b.type !== 'townhall').length + (zone === 0 ? 0 : 0);
+      if (n >= ZONES[zone].slots) return `В районе нет свободных мест (${ZONES[zone].slots})`;
+    }
+    const x = (cx + w / 2) * CS, z = (cz + h / 2) * CS;
+    if (def.needs) {
+      let ok = false;
+      switch (def.needs) {
+        case 'tree': ok = !!g.world.nearestTree(x, z, 16, t => g.zones[t.zone].owner === 1); break;
+        case 'iron': case 'stone': ok = g.world.nodes.some(n => n.kind === def.needs && n.amt > 0 && g.zones[n.zone].owner === 1 && dist(n.x, n.z, x, z) < 15); break;
+        case 'water': for (let a = 0; a < 16 && !ok; a++) for (let r = 3; r <= 8; r += 1.5) if (g.world.heightAt(x + Math.cos(a * 0.39) * r, z + Math.sin(a * 0.39) * r) < 0.0) { ok = true; break; } break;
+        case 'game': ok = ZONES[zone].game; break;
+        case 'fertile': ok = ZONES[zone].fertility > 0; break;
+        case 'flowers': ok = ZONES[zone].flowers; break;
+        default: ok = true;
+      }
+      if (!ok) return `${NEED_TEXT[def.needs]} (район «${ZONES[zone].name}»)`;
+    }
+    if (!g.canAfford(def.cost)) return 'Не хватает ресурсов';
+    return null;
+  }
+  updateGhost() {
+    if (!this.placing || !this.ghost) return;
+    const def = this.placing;
+    const p = this.groundAt(this.mouse.x, this.mouse.y);
+    if (!p) return;
+    const cx = Math.round(p.x / CS - def.size[0] / 2), cz = Math.round(p.z / CS - def.size[1] / 2);
+    this.ghostCell = { cx, cz };
+    const x = (cx + def.size[0] / 2) * CS, z = (cz + def.size[1] / 2) * CS, y = this.g.world.heightAt(x, z);
+    this.ghost.position.set(x, y, z);
+    this.ghostPlane!.position.set(x, y + 0.25, z);
+    const err = this.check(def, cx, cz);
+    this.placeOk = !err; this.placeMsg = err ?? '';
+    const mat = err ? ghostBad : ghostOk;
+    this.ghost.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mat; });
+    (this.ghostPlane!.material as THREE.MeshBasicMaterial).color.set(err ? 0xff5a4a : 0x7dff9a);
+  }
+  tryPlace() {
+    if (!this.placing) return;
+    this.updateGhost();
+    const def = this.placing;
+    if (!this.placeOk) { this.g.notify(this.placeMsg, 'warn'); return; }
+    const { cx, cz } = this.ghostCell;
+    this.g.pay(def.cost);
+    const b = this.g.spawnBuilding(def.id, cx, cz);
+    this.g.puff(b.x, 0.5, b.z, 'dust', 8);
+    if (!(def.wall || def.gate) && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.cancelPlacing();
+    else this.updateGhost();
+    this.g.emit();
+  }
+
+  /* ---------- команды ---------- */
+  commandAt(sx: number, sy: number) {
+    const g = this.g;
+    const sel = this.selUnits.filter(u => !u.dead && u.team === 'player');
+    if (!sel.length) return;
+    const vill = sel.filter(u => u.kind === 'villager'), sold = sel.filter(u => u.kind !== 'villager');
+    const target = this.pickUnit(sx, sy, u => u.team !== 'player');
+    if (target && sold.length) {
+      if (target.kind === 'leshy' && g.flags.leshy !== 'hostile' && g.flags.leshy !== 'dead') {
+        g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; target.flags.hostile = true; g.notify('Вы напали на Лешего! Лес гневается!', 'bad');
+      }
+      sold.forEach(u => orderAttack(g, u, target));
+      vill.forEach(u => { u.ws = 'seek'; });
+      this.pulse(target.x, target.z, 0xff5a4a);
+      return;
+    }
+    const b = this.pickBuilding(sx, sy);
+    if (b) {
+      if (!b.done && vill.length) {
+        vill.forEach(u => { if (u.job) { g.unassign(u); } u.order = { type: 'build', target: b }; u.path = []; if (!b.builders.includes(u)) b.builders.push(u); });
+        sold.forEach(u => orderMove(g, u, b.door.x + Math.random() * 3, b.door.z + 1));
+        this.pulse(b.x, b.z, 0xffd24a); return;
+      }
+      if (b.type === 'townhall' && vill.some(u => u.job)) {
+        vill.forEach(u => { g.unassign(u); orderMove(g, u, b.door.x + (Math.random() - 0.5) * 4, b.door.z + 1 + Math.random() * 2); });
+        g.notify('Жители вернулись к зодчеству и снова свободны', 'info'); return;
+      }
+      if (b.done && b.def.prof && vill.length) {
+        let ok = 0, full = 0;
+        for (const u of vill) {
+          if (u.job === b) continue;
+          if (g.assign(u, b)) ok++; else full++;
+        }
+        if (ok) { g.notify(`${ok} жител${ok === 1 ? 'ь' : 'ей'} теперь работает: ${b.def.name}`, 'good'); this.pulse(b.x, b.z, 0x7dff9a); }
+        else if (full) g.notify(`${b.def.name}: нет свободных мест (${b.workers.length}/${b.slots})`, 'warn');
+        sold.forEach(u => orderMove(g, u, b.door.x + Math.random() * 3, b.door.z + 1));
+        return;
+      }
+      sel.forEach(u => orderMove(g, u, b.door.x + (Math.random() - 0.5) * 3, b.door.z + 1 + Math.random()));
+      return;
+    }
+    const p = this.groundAt(sx, sy); if (!p) return;
+    this.moveGroup(sel, p.x, p.z);
+    this.pulse(p.x, p.z, 0x7dff9a);
+  }
+  moveGroup(sel: Unit[], x: number, z: number, attack = false) {
+    const n = sel.length, cols = Math.ceil(Math.sqrt(n));
+    sel.forEach((u, i) => {
+      const ox = ((i % cols) - (cols - 1) / 2) * 1.6, oz = (Math.floor(i / cols) - (Math.ceil(n / cols) - 1) / 2) * 1.6;
+      let tx = x + ox, tz = z + oz;
+      if (this.g.blockedFor(tx, tz, false)) { tx = x; tz = z; }
+      if (attack && u.kind !== 'villager') { u.order = { type: 'attackmove', x: tx, z: tz }; u.path = []; u.target = null; }
+      else { orderMove(this.g, u, tx, tz); u.ws = 'seek'; u.flags.fleeing = false; }
+      u.stance = 'aggr';
+    });
+  }
+  pulse(x: number, z: number, color: number) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.55, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
+    m.position.set(x, this.g.world.heightAt(x, z) + 0.3, z); this.g.scene.add(m);
+    this.g.waves.push({ m, t: 1.9, max: 1.2, z: -1 });
+  }
+  stop() { for (const u of this.selUnits) if (u.team === 'player') { u.path = []; u.order = { type: 'none' }; u.target = null; u.home = { x: u.x, z: u.z }; u.stance = 'aggr'; if (u.kind === 'villager') u.ws = 'seek'; } }
+  hold() { for (const u of this.selUnits) if (u.team === 'player' && u.kind !== 'villager') { u.path = []; u.order = { type: 'none' }; u.target = null; u.home = { x: u.x, z: u.z }; u.stance = 'hold'; } this.g.notify('Воины держат позицию', 'info'); this.g.emit(); }
+  toggleAttackMove() { if (this.selUnits.some(u => u.isSoldier)) { this.attackMode = !this.attackMode; this.g.emit(); } }
+
+  /* ---------- события мыши ---------- */
+  onDown = (e: MouseEvent) => {
+    this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
+    if (e.button === 0) {
+      this.lmb = { down: true, x: e.clientX, y: e.clientY, box: false };
+      if (this.placing) this.tryPlace();
+    } else if (e.button === 2) {
+      this.rmb = { down: true, x: e.clientX, y: e.clientY, moved: false, lx: e.clientX, ly: e.clientY };
+    } else if (e.button === 1) {
+      e.preventDefault(); this.mmb = { down: true, lx: e.clientX, ly: e.clientY };
+    }
+  };
+  onMove = (e: MouseEvent) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; };
+  onWinMove = (e: MouseEvent) => {
+    if (this.lmb.down && !this.placing) {
+      const dx = e.clientX - this.lmb.x, dy = e.clientY - this.lmb.y;
+      if (!this.lmb.box && Math.hypot(dx, dy) > 7) this.lmb.box = true;
+      if (this.lmb.box) {
+        const r = this.g.container.getBoundingClientRect();
+        const x0 = Math.min(this.lmb.x, e.clientX) - r.left, y0 = Math.min(this.lmb.y, e.clientY) - r.top;
+        Object.assign(this.boxEl.style, { display: 'block', left: x0 + 'px', top: y0 + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' });
+      }
+    }
+    if (this.lmb.down && this.placing && (this.placing.wall || this.placing.gate)) { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.updateGhost(); const c = this.ghostCell; if (this.placeOk && (c.cx !== (this as any)._lc || c.cz !== (this as any)._lz)) { (this as any)._lc = c.cx; (this as any)._lz = c.cz; this.tryPlace(); } }
+    if (this.rmb.down) {
+      const dx = e.clientX - this.rmb.lx, dy = e.clientY - this.rmb.ly;
+      if (!this.rmb.moved && Math.hypot(e.clientX - this.rmb.x, e.clientY - this.rmb.y) > 6) this.rmb.moved = true;
+      if (this.rmb.moved) this.pan(-dx, -dy);
+      this.rmb.lx = e.clientX; this.rmb.ly = e.clientY;
+    }
+    if (this.mmb.down) {
+      const c = this.g.cam;
+      c.ty -= (e.clientX - this.mmb.lx) * 0.006;
+      c.tp = clamp(c.tp + (e.clientY - this.mmb.ly) * 0.005, 0.32, 1.38);
+      this.mmb.lx = e.clientX; this.mmb.ly = e.clientY;
+    }
+  };
+  pan(dx: number, dy: number) {
+    const c = this.g.cam, k = c.dist * 0.0021;
+    const fx = -Math.sin(c.ty), fz = -Math.cos(c.ty), rx = Math.cos(c.ty), rz = -Math.sin(c.ty);
+    const fk = k / Math.max(0.35, Math.sin(c.tp));
+    c.tx = clamp(c.tx + rx * dx * k - fx * dy * fk, 2, W - 2); c.tz = clamp(c.tz + rz * dx * k - fz * dy * fk, 2, H - 2);
+    c.x = c.tx; c.z = c.tz;
+  }
+  onUp = (e: MouseEvent) => {
+    const g = this.g;
+    if (e.button === 0 && this.lmb.down) {
+      const wasBox = this.lmb.box; this.lmb.down = false; this.boxEl.style.display = 'none'; (this as any)._lc = null;
+      if (this.placing) return;
+      if (e.target !== this.el && !wasBox) return;
+      if (wasBox) {
+        const x0 = Math.min(this.lmb.x, e.clientX), x1 = Math.max(this.lmb.x, e.clientX), y0 = Math.min(this.lmb.y, e.clientY), y1 = Math.max(this.lmb.y, e.clientY);
+        const list = g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + 0.8, u.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
+        if (list.length) {
+          const soldiers = list.filter(u => u.kind !== 'villager');
+          this.selectUnits(soldiers.length && !e.shiftKey && list.length > soldiers.length && false ? soldiers : list, e.shiftKey);
+        }
+        return;
+      }
+      this.leftClick(e.clientX, e.clientY, e.shiftKey);
+    } else if (e.button === 2 && this.rmb.down) {
+      const moved = this.rmb.moved; this.rmb.down = false;
+      if (e.target !== this.el) return;
+      if (moved) return;
+      if (this.placing) { this.cancelPlacing(); return; }
+      if (this.attackMode) { this.attackMode = false; g.emit(); return; }
+      this.commandAt(e.clientX, e.clientY);
+    } else if (e.button === 1) this.mmb.down = false;
+  };
+  leftClick(sx: number, sy: number, shift: boolean) {
+    const g = this.g;
+    if (this.attackMode) {
+      const p = this.groundAt(sx, sy);
+      if (p) { const sol = this.selUnits.filter(u => u.isSoldier); this.moveGroup(sol, p.x, p.z, true); this.pulse(p.x, p.z, 0xff5a4a); }
+      this.attackMode = false; g.emit(); return;
+    }
+    const u = this.pickUnit(sx, sy);
+    if (u) { if (u.team === 'player') this.selectUnits([u], shift); else this.selectOther(u); return; }
+    const b = this.pickBuilding(sx, sy);
+    if (b) { this.selectBuilding(b); return; }
+    const p = this.groundAt(sx, sy);
+    if (p) { const zi = g.world.zoneAt(p.x, p.z); if (g.world.landGrid[Math.floor(p.z / CS) * GW + Math.floor(p.x / CS)]) { this.selectZone(zi); return; } }
+    this.clearSel();
+  }
+  onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const c = this.g.cam;
+    c.td = clamp(c.td * Math.exp(e.deltaY * 0.0011), 14, 95);
+  };
+  onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    this.keys.add(e.code);
+    const g = this.g;
+    if (e.code === 'Escape') { if (this.placing) this.cancelPlacing(); else if (this.attackMode) { this.attackMode = false; g.emit(); } else this.clearSel(); }
+    if (e.code === 'Space') { e.preventDefault(); const b = this.selBuilding; if (b) g.centerOn(b.x, b.z); else if (this.selUnits[0]) g.centerOn(this.selUnits[0].x, this.selUnits[0].z); else g.centerOn(g.townhall.x, g.townhall.z); }
+    if (e.code === 'KeyX') this.stop();
+    if (e.code === 'KeyH') this.hold();
+    if (e.code === 'KeyF') this.toggleAttackMove();
+    if (e.code === 'KeyP') { if (g.started) { g.paused = !g.paused; g.emit(); } }
+    if (e.code === 'Digit1') { g.speed = 1; g.emit(); }
+    if (e.code === 'Digit2') { g.speed = 2; g.emit(); }
+    if (e.code === 'Digit3') { g.speed = 4; g.emit(); }
+    if (e.code === 'Home') g.centerOn(g.townhall.x, g.townhall.z);
+    if (e.code.startsWith('Arrow')) e.preventDefault();
+  };
+  onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+
+  /* ---------- каждый кадр ---------- */
+  update(dt: number) {
+    const c = this.g.cam, k = this.keys;
+    let mx = 0, mz = 0;
+    if (k.has('KeyW') || k.has('ArrowUp')) mz += 1;
+    if (k.has('KeyS') || k.has('ArrowDown')) mz -= 1;
+    if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
+    if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+    if (this.mouse.inside && !this.rmb.down && !this.mmb.down && !this.lmb.box && document.hasFocus()) {
+      const r = this.rect(), m = 10;
+      if (this.mouse.x < r.left + m) mx -= 1; if (this.mouse.x > r.right - m) mx += 1;
+      if (this.mouse.y < r.top + m) mz += 1; if (this.mouse.y > r.bottom - m) mz -= 1;
+    }
+    if (k.has('KeyQ')) c.ty += dt * 1.7;
+    if (k.has('KeyE')) c.ty -= dt * 1.7;
+    if (mx || mz) {
+      const sp = c.td * 0.9 * (k.has('ShiftLeft') ? 2 : 1) * dt;
+      const fx = -Math.sin(c.ty), fz = -Math.cos(c.ty), rx = Math.cos(c.ty), rz = -Math.sin(c.ty);
+      c.tx = clamp(c.tx + (rx * mx + fx * mz) * sp, 2, W - 2); c.tz = clamp(c.tz + (rz * mx + fz * mz) * sp, 2, H - 2);
+    }
+    if (this.placing) this.updateGhost();
+  }
+  updateOverlays() {
+    const g = this.g;
+    const need = this.selUnits.length + (this.selOther ? 1 : 0);
+    while (this.rings.length < need) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.95, depthWrite: false })); m.renderOrder = 6; g.scene.add(m); this.rings.push(m); }
+    this.rings.forEach((r, i) => {
+      const u = i < this.selUnits.length ? this.selUnits[i] : i === this.selUnits.length ? this.selOther : null;
+      if (!u || u.dead) { r.visible = false; return; }
+      r.visible = true; const sc = (u.def.scale ?? 1) * (u.kind === 'leshy' ? 1.3 : 1);
+      r.position.set(u.x, u.y + 0.12, u.z); r.scale.setScalar(sc);
+      (r.material as THREE.MeshBasicMaterial).color.set(u.team === 'player' ? 0x7dff9a : u.team === 'enemy' || u.flags.hostile ? 0xff5a4a : 0xffd24a);
+    });
+    const b = this.selBuilding;
+    if (b && !b.dead) {
+      this.frame.visible = true;
+      const w = b.w * CS, h = b.h * CS, y = b.group.position.y + 0.3;
+      const f = this.frame.children as THREE.Mesh[];
+      f[0].position.set(b.x, y, b.z - h / 2); f[0].scale.set(w, 1, 1);
+      f[1].position.set(b.x, y, b.z + h / 2); f[1].scale.set(w, 1, 1);
+      f[2].position.set(b.x - w / 2, y, b.z); f[2].scale.set(h, 1, 1); f[2].rotation.y = Math.PI / 2;
+      f[3].position.set(b.x + w / 2, y, b.z); f[3].scale.set(h, 1, 1); f[3].rotation.y = Math.PI / 2;
+    } else this.frame.visible = false;
+    if (this.selZone !== null) {
+      const z = ZONES[this.selZone]; const p = g.zonePoint(this.selZone);
+      void z; this.zoneRing.visible = false; void p;
+    } else this.zoneRing.visible = false;
+  }
+}

@@ -1,0 +1,299 @@
+import * as THREE from 'three';
+import { add, boxG, cylG, sphG, coneG, prismG, M, cm } from './models';
+
+type G = THREE.Group;
+const PI = Math.PI;
+
+function cabin(g: G, w: number, d: number, wh: number, x = 0, z = 0, roof: THREE.Material = M.thatch, alongX = false, y0 = 0, door = true) {
+  add(g, boxG(w, wh, d), M.log, x, y0 + wh / 2, z);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, cylG(0.17, 0.17, wh + 0.15, 6), M.dark, x + sx * w / 2, y0 + wh / 2, z + sz * d / 2);
+  add(g, boxG(w + 0.1, 0.12, d + 0.1), M.stoneDk, x, y0 + 0.06, z);
+  const rh = Math.min(w, d) * 0.7 + 0.2;
+  if (alongX) { const r = add(g, prismG(d + 0.8, rh, w + 1.0), roof, x, y0 + wh, z); r.rotation.y = PI / 2; add(g, cylG(0.1, 0.1, w + 1.2, 5), M.dark, x, y0 + wh + rh, z, 0, 0, PI / 2); }
+  else { add(g, prismG(w + 0.8, rh, d + 1.0), roof, x, y0 + wh, z); add(g, cylG(0.1, 0.1, d + 1.2, 5), M.dark, x, y0 + wh + rh, z, PI / 2, 0, 0); }
+  if (door) {
+    add(g, boxG(Math.min(0.95, w * 0.3), 1.35, 0.14), M.dark, x, y0 + 0.72, z + d / 2 + 0.04);
+    add(g, boxG(0.5, 0.45, 0.14), M.win, x + w * 0.3, y0 + wh * 0.6, z + d / 2 + 0.03);
+    add(g, boxG(0.14, 0.45, 0.5), M.win, x + w / 2 + 0.03, y0 + wh * 0.6, z);
+    add(g, boxG(0.7, 0.07, 0.18), M.dark, x + w * 0.3, y0 + wh * 0.6 - 0.28, z + d / 2 + 0.08);
+  }
+  return y0 + wh + rh;
+}
+function fence(g: G, x1: number, z1: number, x2: number, z2: number, h = 0.8) {
+  const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(2, Math.round(L / 0.8));
+  const ang = Math.atan2(x2 - x1, z2 - z1);
+  for (let i = 0; i <= n; i++) add(g, cylG(0.06, 0.07, h, 5), M.wood, x1 + (x2 - x1) * i / n, h / 2, z1 + (z2 - z1) * i / n);
+  for (const y of [h * 0.35, h * 0.75]) add(g, boxG(0.06, 0.06, L), M.wood, (x1 + x2) / 2, y, (z1 + z2) / 2, 0, ang, 0);
+}
+function barrel(g: G, x: number, z: number, s = 1) { add(g, cylG(0.3 * s, 0.3 * s, 0.6 * s, 8), M.wood, x, 0.3 * s, z); add(g, cylG(0.31 * s, 0.31 * s, 0.05, 8), M.iron, x, 0.15 * s, z); add(g, cylG(0.31 * s, 0.31 * s, 0.05, 8), M.iron, x, 0.45 * s, z); }
+function crate(g: G, x: number, y: number, z: number, s = 0.6, ry = 0) { add(g, boxG(s, s, s), M.plank, x, y + s / 2, z, 0, ry, 0); add(g, boxG(s + 0.02, 0.06, s + 0.02), M.dark, x, y + s / 2, z, 0, ry, 0); }
+function logPile(g: G, x: number, z: number, rows = 3, len = 1.6) {
+  for (let r = 0; r < rows; r++) for (let i = 0; i < rows - r; i++) add(g, cylG(0.14, 0.14, len, 6), M.wood, x + (i - (rows - r - 1) / 2) * 0.3, 0.14 + r * 0.26, z, 0, 0, PI / 2);
+}
+function flame(g: G, x: number, y: number, z: number, s = 1) { const f = add(g, coneG(0.2 * s, 0.55 * s, 5), M.fire, x, y + 0.3 * s, z); f.castShadow = false; return f; }
+function posts(g: G, w: number, d: number, h: number, x = 0, z = 0, y0 = 0) { for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, cylG(0.15, 0.17, h, 6), M.wood, x + sx * w / 2, y0 + h / 2, z + sz * d / 2); }
+
+const makers: Record<string, (g: G) => void> = {
+  townhall(g) {
+    add(g, boxG(7.8, 0.35, 7.8), M.stone, 0, 0.17, 0);
+    const top = cabin(g, 5.0, 5.4, 2.5, 0, -0.6, M.shingle, false, 0.35, false);
+    // тёмные балки, резной конёк
+    add(g, boxG(0.18, 1.1, 0.18), M.dark, 0.35, top + 0.15, 2.2, 0, 0, 0.55); add(g, boxG(0.18, 1.1, 0.18), M.dark, -0.35, top + 0.15, 2.2, 0, 0, -0.55);
+    add(g, sphG(0.22, 1), M.gold, 0, top + 0.6, 2.2);
+    for (const sx of [-1, 1]) add(g, boxG(0.12, 0.9, 0.12), M.dark, sx * 1.5, 1.2, 2.2 + 0.5);
+    add(g, boxG(1.3, 1.9, 0.16), M.dark, 0, 1.3, 2.17); add(g, boxG(1.5, 0.12, 0.2), M.gold, 0, 2.3, 2.2);
+    for (const sx of [-1, 1]) { add(g, boxG(0.7, 0.6, 0.12), M.win, sx * 1.8, 1.9, 2.15); add(g, boxG(0.12, 0.6, 0.7), M.win, sx * 2.55, 1.9, 0.5); add(g, boxG(0.12, 0.6, 0.7), M.win, sx * 2.55, 1.9, -1.5); }
+    // крыльцо
+    for (const sx of [-1, 1]) add(g, cylG(0.17, 0.2, 2.2, 7), M.wood, sx * 1.6, 1.45, 3.4);
+    const pr = add(g, prismG(4.2, 0.9, 1.9), M.shingle, 0, 2.55, 3.2); pr.castShadow = true;
+    add(g, boxG(3.6, 0.15, 1.8), M.plank, 0, 0.45, 3.2);
+    // знамя
+    add(g, cylG(0.07, 0.09, 5.2, 6), M.dark, 3.3, 2.6, 3.0);
+    const flag = new THREE.Group(); flag.position.set(3.3, 4.6, 3.0); g.add(flag);
+    add(flag, boxG(1.3, 1.0, 0.05), M.cloth, 0.7, 0, 0); add(flag, cylG(0.28, 0.28, 0.06, 10), M.gold, 0.7, 0, 0.03, PI / 2);
+    // костёр
+    for (let i = 0; i < 8; i++) add(g, sphG(0.18, 0), cm(0x888e98), Math.cos(i * PI / 4) * 0.55 + 0, 0.15, 5.2 + Math.sin(i * PI / 4) * 0.55 - 1.0 + 0.0);
+    flame(g, 0, 0.1, 4.2, 1.2);
+    const li = new THREE.PointLight(0xff9a40, 0.0, 14); li.position.set(0, 1.3, 4.2); g.add(li);
+    g.userData.light = li;
+    barrel(g, -3.2, 3.2); barrel(g, -3.7, 2.6, 0.9); crate(g, 3.0, 0.35, -3, 0.7); crate(g, -3.2, 0.35, -3, 0.7, 0.4);
+    g.userData.smoke = [[1.6, top - 0.5, -1.8]];
+    g.userData.update = (t: number) => { flag.rotation.y = Math.sin(t * 2) * 0.25; li.intensity = li.userData.base * (0.85 + Math.sin(t * 17) * 0.1 + Math.sin(t * 7.3) * 0.08); };
+    li.userData.base = 0;
+  },
+  hut(g) {
+    const top = cabin(g, 3.0, 3.0, 1.6);
+    add(g, boxG(0.5, 1.4, 0.5), M.stoneDk, 0.9, 1.9, -0.9);
+    add(g, boxG(1.4, 0.12, 0.35), M.plank, 1.2, 0.45, 1.9); add(g, cylG(0.1, 0.1, 0.4, 5), M.wood, -1.4, 0.2, 1.9);
+    g.userData.smoke = [[0.9, top + 0.3, -0.9]];
+    void top;
+  },
+  manor(g) {
+    cabin(g, 4.6, 3.0, 1.9, -0.3, -0.8, M.thatch, true);
+    const top = cabin(g, 2.6, 2.6, 2.7, 1.5, 1.2, M.shingle, false, 0);
+    add(g, boxG(2.8, 0.14, 0.9), M.plank, 1.5, 1.6, 2.7); add(g, boxG(0.2, 0.2, 0.2), M.dark, 1.5, 2.2, 2.55);
+    add(g, boxG(0.8, 0.5, 0.12), M.win, 1.5, 2.2, 2.55);
+    fence(g, -2.7, 2.6, -0.2, 2.6); fence(g, -2.7, 2.6, -2.7, -2.4); fence(g, 2.7, -2.4, 2.7, 0.0);
+    barrel(g, -1.9, 1.9); crate(g, -1.2, 0, 2.0);
+    add(g, boxG(0.5, 1.6, 0.5), M.stoneDk, -1.4, 2.3, -1.2);
+    g.userData.smoke = [[-1.4, 3.1, -1.2]];
+    void top;
+  },
+  craft(g) {
+    const top = cabin(g, 3.2, 3.0, 1.8, -0.9, -0.4, M.thatch, true);
+    // навес кузни
+    posts(g, 2.0, 2.2, 1.6, 2.0, 0.6);
+    const r = add(g, prismG(2.6, 0.8, 3.0), M.shingle, 2.0, 1.6, 0.6); r.rotation.y = PI / 2;
+    add(g, boxG(0.9, 0.5, 0.7), M.stoneDk, 2.3, 0.25, -0.2); add(g, boxG(0.5, 0.1, 0.4), M.fire, 2.3, 0.52, -0.2);
+    add(g, boxG(0.4, 0.4, 0.3), M.iron, 1.6, 0.75, 1.1); add(g, cylG(0.2, 0.25, 0.55, 6), M.wood, 1.6, 0.28, 1.1);
+    const stone = add(g, cylG(0.4, 0.4, 0.14, 10), M.stoneDk, -1.6, 0.6, 1.6, 0, 0, PI / 2); stone.rotation.set(0, 0, PI / 2);
+    add(g, boxG(0.1, 0.6, 0.1), M.wood, -1.6, 0.3, 1.6);
+    barrel(g, 0.8, 2.0); crate(g, 0.2, 0, 2.1, 0.5);
+    g.userData.smoke = [[2.3, 2.4, -0.2]]; void top;
+  },
+  farm(g) {
+    add(g, boxG(5.6, 0.12, 5.6), M.soil, 0, 0.06, 0);
+    const crops: THREE.MeshStandardMaterial[] = [];
+    for (let i = 0; i < 7; i++) {
+      const cmat = new THREE.MeshStandardMaterial({ color: 0x6aa83a, roughness: 0.9, flatShading: true }); crops.push(cmat);
+      add(g, boxG(3.9, 0.42, 0.34), cmat, 0.6, 0.3, -2.3 + i * 0.75);
+      for (let j = 0; j < 6; j++) add(g, coneG(0.12, 0.4, 4), cmat, -1.1 + j * 0.65, 0.65, -2.3 + i * 0.75);
+    }
+    cabin(g, 1.6, 1.8, 1.2, -2.2, -2.0, M.thatch, false, 0.1);
+    add(g, cylG(0.05, 0.05, 1.5, 4), M.wood, 2.5, 0.8, 2.3); add(g, boxG(1.0, 0.07, 0.07), M.wood, 2.5, 1.2, 2.3); add(g, sphG(0.17, 1), M.hay, 2.5, 1.65, 2.3); add(g, coneG(0.25, 0.3, 6), M.dark, 2.5, 1.9, 2.3);
+    fence(g, -2.7, 2.7, 1.9, 2.7); fence(g, -2.7, 2.7, -2.7, 0.0);
+    g.userData.crops = crops;
+  },
+  lodge(g) {
+    cabin(g, 3.6, 3.0, 1.8, -0.6, -0.3, M.thatch, false);
+    for (const s of [-1, 1]) add(g, cylG(0.05, 0.05, 1.0, 4), M.white, -0.6 + s * 0.3, 3.2, 1.25, 0, 0, -s * 0.5);
+    add(g, sphG(0.2, 1), M.white, -0.6, 2.7, 1.3);
+    posts(g, 1.4, 1.0, 1.7, 2.3, 0.9);
+    add(g, boxG(1.6, 0.08, 0.08), M.wood, 2.3, 1.65, 0.4);
+    for (let i = 0; i < 3; i++) add(g, boxG(0.4, 0.6, 0.04), cm([0x9a6a44, 0xb8865a, 0x7a7f88][i]), 1.8 + i * 0.5, 1.3, 0.4);
+    barrel(g, -2.4, 1.8); add(g, boxG(0.9, 0.6, 0.05), cm(0x7a7f88), -2.5, 1.2, 1.2, 0, PI / 2, 0);
+    g.userData.smoke = [[0.5, 3.2, -1.0]];
+  },
+  sawmill(g) {
+    posts(g, 4.6, 3.0, 2.2, 0, 0);
+    const r = add(g, prismG(4.0, 1.2, 5.4), M.thatch, 0, 2.2, 0); r.rotation.y = PI / 2;
+    add(g, boxG(3.6, 0.3, 0.7), M.plank, 0, 0.7, 0.2); add(g, boxG(0.4, 0.5, 1.6), M.wood, -1.4, 0.35, 0.2); add(g, boxG(0.4, 0.5, 1.6), M.wood, 1.4, 0.35, 0.2);
+    const saw = add(g, cylG(0.7, 0.7, 0.05, 14), M.iron, 0.3, 1.2, 0.2, 0, 0, PI / 2); saw.rotation.set(0, 0, PI / 2);
+    saw.rotation.order = 'XYZ';
+    add(g, cylG(0.14, 0.14, 0.7, 8), M.wood, 0, 0.95, 0.2, 0, 0, PI / 2);
+    logPile(g, 0, 2.3, 4, 2.2); logPile(g, -2.8, -1.8, 3, 1.4);
+    add(g, boxG(1.4, 0.3, 0.7), M.hay, 2.2, 0.2, 1.8);
+    g.userData.update = (t: number) => { saw.rotation.x = t * 8; };
+  },
+  pier(g) {
+    cabin(g, 2.4, 2.2, 1.5, -1.6, -0.9, M.thatch, false);
+    add(g, boxG(1.8, 0.16, 4.6), M.plank, 1.2, 0.2, 0.8);
+    for (let i = 0; i < 4; i++) { add(g, cylG(0.1, 0.1, 0.9, 5), M.dark, 0.4, 0.25, -1.0 + i * 1.3); add(g, cylG(0.1, 0.1, 0.9, 5), M.dark, 2.0, 0.25, -1.0 + i * 1.3); }
+    const boat = add(g, boxG(0.9, 0.3, 2.1), M.wood, 2.7, 0.15, 1.8); add(g, boxG(0.7, 0.1, 1.8), M.dark, 2.7, 0.3, 1.8); boat.rotation.y = 0.1;
+    posts(g, 1.4, 0.2, 1.7, -1.6, 1.4); add(g, boxG(1.4, 1.0, 0.04), cm(0x8aa070), -1.6, 1.2, 1.4);
+    barrel(g, -0.2, 1.5); crate(g, -0.4, 0, 2.0, 0.5);
+    g.userData.smoke = [[-1.0, 2.8, -1.4]];
+  },
+  quarry(g) {
+    cabin(g, 2.0, 2.0, 1.3, -1.9, -0.9, M.thatch, false);
+    for (let i = 0; i < 3; i++) add(g, boxG(1.0, 0.5, 0.7), M.stone, 1.0 + (i % 2) * 0.2, 0.25 + i * 0.5, 0.6 - i * 0.1, 0, i * 0.1, 0);
+    add(g, boxG(1.4, 0.5, 0.9), M.stone, 1.9, 0.25, -1.4, 0, 0.3, 0);
+    // кран
+    add(g, cylG(0.08, 0.1, 3.0, 5), M.wood, 0.4, 1.5, 2.0, 0, 0, 0.3); add(g, cylG(0.08, 0.1, 3.0, 5), M.wood, 1.4, 1.5, 2.0, 0, 0, -0.3);
+    add(g, boxG(2.6, 0.14, 0.14), M.dark, 0.9, 2.9, 2.0); add(g, cylG(0.015, 0.015, 1.3, 3), M.white, 1.5, 2.2, 2.0); add(g, boxG(0.6, 0.45, 0.45), M.stone, 1.5, 1.35, 2.0);
+    for (let i = 0; i < 6; i++) add(g, sphG(0.2 + (i % 3) * 0.08, 0), cm(0x93a2b6), -0.5 + i * 0.35, 0.2, 2.4 + (i % 2) * 0.3);
+  },
+  mine(g) {
+    const m = add(g, sphG(2.6, 1), cm(0x7a6e66), 0, 0.2, -0.7); m.scale.set(1.3, 0.85, 1); m.rotation.y = 0.5;
+    add(g, sphG(1.3, 0), cm(0x6a5e56), 2.2, 0.4, -1.2).scale.set(1, 0.8, 1);
+    add(g, boxG(1.5, 1.5, 0.5), cm(0x120e0c), 0, 0.85, 1.35);
+    for (const s of [-1, 1]) add(g, boxG(0.2, 1.7, 0.2), M.wood, s * 0.85, 0.85, 1.55);
+    add(g, boxG(2.2, 0.22, 0.28), M.wood, 0, 1.75, 1.55); add(g, boxG(1.0, 0.12, 0.2), M.wood, 0, 1.55, 1.6, 0, 0, 0.5);
+    add(g, boxG(0.9, 0.5, 0.7), M.iron, 1.9, 0.5, 2.2); for (const s of [-1, 1]) add(g, cylG(0.17, 0.17, 0.08, 8), M.dark, 1.9 + s * 0.2, 0.2, 2.6, PI / 2, 0, 0);
+    for (let i = 0; i < 3; i++) add(g, sphG(0.2, 0), cm(0xc86a2c, 0.5, 0x5a2008, 0.4), 1.8 + i * 0.15, 0.85, 2.2);
+    add(g, cylG(0.05, 0.05, 1.6, 4), M.wood, -1.6, 0.8, 2.2); add(g, sphG(0.14, 1), M.fire, -1.6, 1.65, 2.2);
+    add(g, boxG(2, 0.1, 0.3), M.dark, 0, 0.08, 2.4);
+  },
+  apiary(g) {
+    fence(g, -1.8, 1.8, 1.8, 1.8); fence(g, -1.8, -1.8, 1.8, -1.8); fence(g, -1.8, -1.8, -1.8, 1.8); fence(g, 1.8, -1.8, 1.8, 0.4);
+    for (const [x, z] of [[-0.9, -0.6], [0.7, -0.7], [-0.7, 0.8], [0.9, 0.7]]) {
+      add(g, cylG(0.35, 0.4, 0.9, 7), cm(0xc8903a), x, 0.55, z); add(g, coneG(0.5, 0.35, 7), M.hay, x, 1.18, z);
+      add(g, cylG(0.04, 0.04, 0.3, 4), M.dark, x, 0.18, z + 0.35); add(g, boxG(0.5, 0.05, 0.15), M.wood, x, 0.12, z + 0.3);
+      add(g, cylG(0.06, 0.08, 0.2, 4), M.wood, x, 0.1, z);
+    }
+    for (let i = 0; i < 9; i++) add(g, sphG(0.1, 0), cm([0xf05a8a, 0xffd23a, 0xffffff][i % 3]), -1.5 + (i % 3) * 1.5, 0.15, 1.3 + (i % 3) * 0.1 - Math.floor(i / 3) * 2.5);
+  },
+  market(g) {
+    add(g, boxG(5.6, 0.25, 5.6), M.plank, 0, 0.12, 0);
+    const stall = (x: number, z: number, ry: number, a: number, b: number) => {
+      const s = new THREE.Group(); s.position.set(x, 0.25, z); s.rotation.y = ry; g.add(s);
+      posts(s, 2.0, 1.2, 2.0, 0, 0);
+      for (let i = 0; i < 6; i++) add(s, boxG(0.34, 0.08, 1.7), cm(i % 2 ? a : b), -0.85 + i * 0.34, 2.05 + 0.0, 0, -0.25, 0, 0).rotation.set(0.0, 0, 0);
+      add(s, boxG(2.0, 0.6, 0.6), M.plank, 0, 0.5, 0.2);
+      for (let i = 0; i < 4; i++) add(s, sphG(0.14, 0), cm([0xd8402a, 0xf2b33a, 0x8aba3a, 0xb88a58][i]), -0.6 + i * 0.4, 0.9, 0.2);
+    };
+    stall(-1.6, -1.6, 0, 0xb3302a, 0xeee6d4); stall(1.7, -1.6, 0, 0x2a5aa0, 0xeee6d4); stall(0, 2.0, PI, 0xd0a030, 0xeee6d4);
+    barrel(g, -2.2, 1.2); barrel(g, 2.3, 0.8); crate(g, 2.3, 0.25, 1.6, 0.5); crate(g, -2.3, 0.25, 2.2, 0.6, 0.3);
+    add(g, cylG(0.3, 0.3, 0.6, 8), M.stone, 0, 0.55, 0); add(g, cylG(0.05, 0.05, 1.3, 5), M.wood, 0, 1.0, 0); add(g, boxG(0.6, 0.4, 0.05), M.cloth, 0.3, 1.5, 0);
+  },
+  warehouse(g) {
+    cabin(g, 4.8, 3.0, 2.0, -0.2, -0.3, M.thatch, true);
+    add(g, boxG(1.8, 1.6, 0.14), M.dark, 0, 0.9, 1.25); add(g, boxG(0.1, 1.6, 0.16), M.iron, 0, 0.9, 1.28);
+    crate(g, 2.2, 0, 1.9, 0.7); crate(g, 2.2, 0.7, 1.9, 0.55, 0.3); crate(g, 1.5, 0, 2.2, 0.6); barrel(g, -2.2, 2.0); barrel(g, -2.7, 1.5, 0.9);
+    for (let i = 0; i < 3; i++) add(g, sphG(0.3, 1), cm(0xc8b890), -1.2 + i * 0.5, 0.25, 2.3);
+    logPile(g, -2.8, -1.5, 2, 1.2);
+  },
+  barracks(g) {
+    cabin(g, 5.0, 3.0, 2.0, 0, -0.8, M.shingle, true);
+    for (const x of [-1.6, 1.6]) {
+      add(g, cylG(0.07, 0.07, 1.7, 5), M.wood, x, 0.85, 2.3); add(g, boxG(0.9, 0.08, 0.08), M.wood, x, 1.4, 2.3);
+      add(g, sphG(0.22, 1), M.hay, x, 1.85, 2.3); add(g, cylG(0.2, 0.2, 0.05, 8), cm(0x8a5a30), x + 0.0, 1.2, 2.4, PI / 2, 0, 0);
+    }
+    for (let i = 0; i < 4; i++) { add(g, cylG(0.03, 0.03, 2.0, 4), M.wood, -2.6 + i * 0.2, 1.0, 2.2, 0, 0, -0.18); add(g, coneG(0.06, 0.2, 4), M.iron, -2.6 + i * 0.2 - 0.18, 2.0, 2.2, 0, 0, 0.18); }
+    add(g, cylG(0.07, 0.09, 3.6, 6), M.dark, 2.7, 1.8, -2.3); add(g, boxG(0.95, 1.3, 0.05), M.cloth, 3.2, 3.0, -2.3); add(g, cylG(0.22, 0.22, 0.06, 8), M.gold, 3.2, 3.0, -2.27, PI / 2, 0, 0);
+    fence(g, -2.8, 2.9, 2.8, 2.9, 1.0);
+    g.userData.smoke = [[1.5, 3.4, -0.8]];
+  },
+  armory(g) {
+    const top = cabin(g, 3.4, 3.0, 1.9, -0.7, -0.5, M.shingle, true);
+    add(g, boxG(0.7, 2.8, 0.7), M.stoneDk, 0.4, 1.4, -1.6); add(g, boxG(0.5, 0.3, 0.1), M.fire, 0.4, 0.5, -1.2);
+    add(g, boxG(0.9, 0.5, 0.6), M.stoneDk, 2.1, 0.25, -0.4); add(g, boxG(0.6, 0.12, 0.4), M.fire, 2.1, 0.55, -0.4);
+    add(g, cylG(0.22, 0.28, 0.5, 6), M.wood, 1.7, 0.25, 1.4); add(g, boxG(0.5, 0.18, 0.28), M.iron, 1.7, 0.6, 1.4); add(g, coneG(0.14, 0.4, 4), M.iron, 2.05, 0.6, 1.4, 0, 0, -PI / 2);
+    for (let i = 0; i < 3; i++) { add(g, cylG(0.4, 0.4, 0.06, 9), cm([0xb3302a, 0x2a5aa0, 0xd0a030][i]), -2.5 + i * 0.5, 1.0, 1.7, PI / 2, 0, 0); add(g, boxG(0.06, 1.0, 0.06), M.wood, -2.5 + i * 0.5, 0.5, 1.5); }
+    add(g, boxG(1.6, 0.1, 0.1), M.wood, -2.0, 0.3, 1.5);
+    barrel(g, -0.5, 1.9); g.userData.smoke = [[0.4, 2.95, -1.6]]; void top;
+  },
+  stable(g) {
+    cabin(g, 4.6, 3.0, 1.8, 0, -1.4, M.thatch, true);
+    add(g, boxG(2.2, 1.4, 0.1), cm(0x120e0c), 0, 0.8, 0.05);
+    fence(g, -2.7, 0.3, -2.7, 3.0); fence(g, 2.7, 0.3, 2.7, 3.0); fence(g, -2.7, 3.0, 2.7, 3.0);
+    const horse = new THREE.Group(); horse.position.set(0.6, 0, 1.9); horse.rotation.y = 0.5; g.add(horse);
+    add(horse, boxG(0.5, 0.55, 1.3), cm(0x6a3a1e), 0, 1.1, 0); add(horse, boxG(0.28, 0.65, 0.3), cm(0x6a3a1e), 0, 1.6, 0.6, 0.4); add(horse, boxG(0.22, 0.25, 0.5), cm(0x6a3a1e), 0, 1.85, 0.85);
+    for (const [x, z] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) add(horse, boxG(0.12, 0.85, 0.12), cm(0x4a2a14), x * 0.18, 0.42, z * 0.5);
+    add(horse, boxG(0.12, 0.5, 0.2), cm(0x1a1008), 0, 1.65, 0.45, 0.4); add(horse, boxG(0.1, 0.1, 0.5), cm(0x1a1008), 0, 1.1, -0.8, -0.8);
+    add(g, boxG(1.2, 0.7, 0.9), M.hay, -1.8, 0.35, 2.0); add(g, boxG(0.9, 0.5, 0.7), M.hay, -1.6, 0.95, 2.0);
+    g.userData.smoke = [];
+    g.userData.update = (t: number) => { horse.children[2].rotation.x = Math.sin(t * 0.8) * 0.1; };
+  },
+  tower(g) {
+    add(g, boxG(2.4, 0.5, 2.4), M.stone, 0, 0.25, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, cylG(0.14, 0.2, 5.4, 6), M.wood, sx * 0.85, 3.1, sz * 0.85, -sz * 0.04, 0, sx * 0.04);
+    for (const y of [1.5, 3.0]) { add(g, boxG(1.9, 0.12, 0.12), M.dark, 0, y, 0.8); add(g, boxG(1.9, 0.12, 0.12), M.dark, 0, y, -0.8); add(g, boxG(0.12, 0.12, 1.9), M.dark, 0.8, y, 0); add(g, boxG(0.12, 0.12, 1.9), M.dark, -0.8, y, 0); }
+    add(g, boxG(2.5, 0.22, 2.5), M.plank, 0, 5.5, 0);
+    for (const [x, z, w, d] of [[0, 1.2, 2.5, 0.1], [0, -1.2, 2.5, 0.1], [1.2, 0, 0.1, 2.5], [-1.2, 0, 0.1, 2.5]]) add(g, boxG(w, 0.75, d), M.log, x, 5.95, z);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, cylG(0.1, 0.1, 1.5, 5), M.dark, sx * 1.1, 6.2, sz * 1.1);
+    add(g, coneG(2.0, 1.4, 4), M.shingle, 0, 7.6, 0, 0, PI / 4, 0);
+    add(g, cylG(0.04, 0.04, 1.0, 4), M.dark, 0, 8.6, 0); add(g, boxG(0.7, 0.4, 0.04), M.cloth, 0.38, 8.8, 0);
+    add(g, boxG(0.12, 5, 0.5), M.wood, 0, 2.8, 0.95, 0.1, 0, 0);
+  },
+  palisade(g) {
+    for (let i = 0; i < 5; i++) { const h = 2.1 + (i % 2) * 0.25; add(g, cylG(0.2, 0.22, h, 6), M.log, -0.8 + i * 0.4, h / 2, 0); add(g, coneG(0.2, 0.4, 6), M.log, -0.8 + i * 0.4, h + 0.2, 0); }
+    add(g, boxG(2.0, 0.1, 0.1), M.dark, 0, 0.8, 0.22); add(g, boxG(2.0, 0.1, 0.1), M.dark, 0, 1.5, 0.22);
+  },
+  gate(g) {
+    for (const s of [-1, 1]) { add(g, cylG(0.28, 0.3, 3.4, 7), M.log, s * 1.75, 1.7, 0); add(g, coneG(0.28, 0.5, 7), M.log, s * 1.75, 3.65, 0); }
+    add(g, boxG(3.9, 0.38, 0.38), M.dark, 0, 3.0, 0);
+    add(g, sphG(0.22, 1), cm(0xe8e0d0), 0, 3.5, 0);
+    add(g, prismG(4.0, 0.7, 0.9), M.shingle, 0, 3.1, 0).rotation.set(0, 0, 0);
+    for (const s of [-1, 1]) { const d = add(g, boxG(1.3, 2.4, 0.14), M.plank, s * 0.75, 1.3, 0.35, 0, -s * 0.5, 0); add(g, boxG(1.3, 0.1, 0.16), M.iron, s * 0.75, 0.6, 0.38, 0, -s * 0.5, 0); void d; }
+  },
+  idol(g) {
+    for (let i = 0; i < 8; i++) add(g, sphG(0.35, 0), cm(0x8f959c), Math.cos(i * PI / 4) * 1.75, 0.25, Math.sin(i * PI / 4) * 1.75).scale.set(1, 0.7, 1);
+    const cols = [0xb3302a, 0xd0a030, 0x2a5aa0, 0x3a8a4a];
+    for (let i = 0; i < 4; i++) {
+      const a = i * PI / 2 + PI / 4, x = Math.cos(a) * 1.2, z = Math.sin(a) * 1.2;
+      const id = add(g, cylG(0.22, 0.28, 2.0 + (i % 2) * 0.5, 6), M.wood, x, 1.0 + (i % 2) * 0.25, z); id.rotation.y = -a + PI / 2;
+      add(g, boxG(0.3, 0.3, 0.2), cm(0x6a4424), x, 2.1 + (i % 2) * 0.5, z); add(g, coneG(0.25, 0.35, 4), M.dark, x, 2.45 + (i % 2) * 0.5, z, 0, PI / 4, 0);
+      add(g, boxG(0.34, 0.1, 0.3), cm(cols[i]), x, 1.5, z); add(g, boxG(0.34, 0.1, 0.3), cm(cols[(i + 1) % 4]), x, 1.0, z);
+      add(g, sphG(0.05, 0), M.rune, x * 1.0, 2.2 + (i % 2) * 0.5, z + 0.12);
+    }
+    flame(g, 0, 0.05, 0, 1.3);
+    for (let i = 0; i < 6; i++) add(g, sphG(0.15, 0), cm(0x777e88), Math.cos(i * 1.05) * 0.5, 0.12, Math.sin(i * 1.05) * 0.5);
+    const rune = add(g, sphG(0.1, 0), M.rune, 0, 3.2, 0);
+    g.userData.update = (t: number) => { rune.position.y = 3.2 + Math.sin(t * 2) * 0.2; };
+  },
+  shrine(g) {
+    add(g, boxG(5.8, 0.3, 5.8), M.stone, 0, 0.15, 0); add(g, boxG(4.6, 0.3, 4.6), M.stone, 0, 0.45, 0);
+    add(g, cylG(1.6, 1.8, 2.0, 8), M.log, 0, 1.6, 0); add(g, boxG(0.9, 1.4, 0.14), M.dark, 0, 1.3, 1.72); add(g, boxG(0.9, 0.12, 0.2), M.gold, 0, 2.0, 1.72);
+    for (let i = 0; i < 8; i++) add(g, boxG(0.12, 0.5, 0.05), M.rune, Math.cos(i * PI / 4 + 0.4) * 1.7, 1.9, Math.sin(i * PI / 4 + 0.4) * 1.7).rotation.y = -(i * PI / 4 + 0.4) + PI / 2;
+    add(g, coneG(2.1, 2.8, 8), M.shingle, 0, 3.9, 0); add(g, cylG(2.1, 2.1, 0.12, 8), M.dark, 0, 2.62, 0);
+    add(g, coneG(0.8, 0.9, 8), M.shingle, 0, 5.3, 0); add(g, sphG(0.2, 1), M.gold, 0, 5.9, 0); add(g, boxG(0.06, 0.6, 0.06), M.gold, 0, 6.3, 0); add(g, boxG(0.4, 0.06, 0.06), M.gold, 0, 6.35, 0);
+    for (const s of [-1, 1]) { add(g, cylG(0.2, 0.25, 1.2, 6), M.stoneDk, s * 2.2, 1.1, 2.3); add(g, cylG(0.3, 0.2, 0.2, 7), M.iron, s * 2.2, 1.8, 2.3); flame(g, s * 2.2, 1.85, 2.3, 0.9); }
+    const orb = add(g, sphG(0.16, 1), M.rune, 0, 3.2, 1.9);
+    g.userData.update = (t: number) => { orb.position.y = 3.2 + Math.sin(t * 2) * 0.12; };
+  },
+  volkhvhut(g) {
+    const hutG = new THREE.Group(); g.add(hutG);
+    for (const s of [-1, 1]) {
+      add(hutG, cylG(0.14, 0.18, 1.5, 5), cm(0xd8a84a), s * 0.7, 0.85, 0, 0, 0, s * 0.1);
+      for (let i = -1; i <= 1; i++) add(hutG, boxG(0.1, 0.1, 0.5), cm(0xd8a84a), s * 0.75 + i * 0.1, 0.1, 0.25, 0, i * 0.4, 0);
+    }
+    cabin(hutG, 2.4, 2.4, 1.5, 0, 0, M.thatch, false, 1.6);
+    add(hutG, boxG(0.8, 1.4, 0.1), M.plank, 0, 1.0, 1.9, -0.6, 0, 0);
+    for (let i = 0; i < 3; i++) add(g, cylG(0.04, 0.05, 0.9 - i * 0.2, 4), M.wood, 0, 0.3, 0);
+    add(g, cylG(0.4, 0.5, 0.5, 8), M.iron, 1.8, 0.4, 1.8); add(g, cylG(0.36, 0.36, 0.06, 8), cm(0x5aff7a, 0.3, 0x2aff4a, 1), 1.8, 0.66, 1.8);
+    for (let i = 0; i < 3; i++) add(g, boxG(0.08, 0.4, 0.08), M.wood, 1.5 + i * 0.3, 0.2, 1.4);
+    for (const [x, z] of [[-1.5, 1.8], [-1.0, 1.9], [-2.0, 1.4]]) { add(g, cylG(0.04, 0.04, 1.2, 4), M.wood, x, 0.6, z); add(g, sphG(0.14, 1), M.white, x, 1.3, z); }
+    for (let i = 0; i < 4; i++) add(hutG, boxG(0.06, 0.4, 0.06), cm(0x4a8a3a), -0.9 + i * 0.4, 2.0, 1.25);
+    g.userData.smoke = [[0.7, 4.0, -0.5]];
+    g.userData.update = (t: number) => { hutG.position.y = Math.abs(Math.sin(t * 1.2)) * 0.05; };
+  },
+};
+
+export function makeBuildingModel(id: string): G {
+  const g = new THREE.Group();
+  const fn = makers[id];
+  if (fn) fn(g);
+  g.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+export function makeScaffold(w: number, d: number, h: number) {
+  const g = new THREE.Group();
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(g, cylG(0.08, 0.08, h, 5), M.wood, sx * w / 2, h / 2, sz * d / 2);
+  for (const y of [0.4, h * 0.5, h * 0.9]) {
+    add(g, boxG(w, 0.07, 0.07), M.wood, 0, y, d / 2); add(g, boxG(w, 0.07, 0.07), M.wood, 0, y, -d / 2);
+    add(g, boxG(0.07, 0.07, d), M.wood, w / 2, y, 0); add(g, boxG(0.07, 0.07, d), M.wood, -w / 2, y, 0);
+  }
+  add(g, boxG(w * 0.6, 0.1, 0.1), M.wood, 0, h * 0.5, d / 2, 0, 0, 0.6);
+  return g;
+}
