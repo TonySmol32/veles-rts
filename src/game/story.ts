@@ -75,17 +75,17 @@ export const VICTORY = [
   { id: 'shrine', text: 'Древнее капище исследовано', check: (g: Game) => !!g.flags.shrineExplored },
 ];
 
-interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number }
+interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number }
 
 export function initStory(g: Game) {
-  (g as any).story = { t: 0, chk: 0, nextEvent: 150, lastEv: '', raidAt: -1, season: -1 } as StoryState;
+  (g as any).story = { t: 0, chk: 0, nextEvent: 150, lastEv: '', raidAt: -1, season: -1, smallAt: -1 } as StoryState;
   g.objectives = STAGES.map((s, i) => ({ stage: i, title: s.title, hint: s.hint, items: s.items.map(it => ({ id: it.id, text: it.text, done: false })) }));
 }
 
 export function resolveEvent(g: Game, ev: GameEvent, i: number) {
   const o = ev.options[i]; if (!o) return;
   if (o.need && !g.canAfford(o.need)) { g.notify('Не хватает ресурсов для этого выбора', 'warn'); return; }
-  if (o.need) g.pay(o.need);
+  if (o.need) g.pay(o.need, 'event');
   g.events = g.events.filter(e => e !== ev);
   o.act(); g.stats.eventsDone++; g.emit();
 }
@@ -112,7 +112,7 @@ export function offerLeshy(g: Game) {
     id: 'leshy', title: 'Леший, хозяин чащи', icon: '🌲', kind: 'mystic',
     text: 'Из-под корней поднимается исполин в мху и коре. «Чужаки пришли на мои земли, — шелестит он. — Оставьте священную рощу нетронутой, и лес станет добр к вам: дичь пойдёт в ваши силки, а дерево — в ваши руки. Ступите в рощу с топором — и я не пощажу».',
     options: [
-      { label: 'Принять договор', sub: 'Роща неприкосновенна. +25% дерева в чаще, дары леса, путь в чащу открыт.', act: () => { g.flags.leshy = 'friendly'; g.flags.leshyDecided = true; g.pactWood = 1.25; g.addRes('fur', 4); g.addRes('honey', 3); g.addRes('spirit', 8); g.notify('Договор с Лешим заключён. Лес благосклонен к вам.', 'good'); } },
+      { label: 'Принять договор', sub: 'Роща неприкосновенна. +25% дерева в чаще, дары леса, путь в чащу открыт.', act: () => { g.flags.leshy = 'friendly'; g.flags.leshyDecided = true; g.pactWood = 1.25; g.addRes('fur', 4, undefined, undefined, 'event'); g.addRes('honey', 3, undefined, undefined, 'event'); g.addRes('spirit', 8, undefined, undefined, 'event'); g.notify('Договор с Лешим заключён. Лес благосклонен к вам.', 'good'); } },
       { label: 'Отказаться', sub: 'Леший будет нападать на лесорубов в чаще. Чащу нельзя занять, пока он не смирится.', act: () => { g.flags.leshy = 'wary'; g.flags.leshyDecided = true; g.notify('Леший недоволен. Лесорубам в чаще грозит беда. Его можно найти и договориться позже.', 'warn'); } },
       { label: 'Напасть на Лешего', sub: 'Опасный бой (450 здоровья). Победа даст духовную силу, но лес проклянёт лесорубов (−15% дерева).', act: () => { g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; le.flags.hostile = true; g.notify('Вы бросили вызов Лешему! Лес гневается!', 'bad'); } },
     ],
@@ -132,6 +132,18 @@ function spawnRaid(g: Game, n: number) {
   g.flags.raiders = raiders; g.flags.raidSent = true;
   g.notify(`Разбойников: ${n}. Они идут к вашему поселению!`, 'bad');
 }
+function spawnSmallRaid(g: Game, n: number) {
+  const list: Unit[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = landPoint(g, 112, 27, 6);
+    const u = g.spawnUnit(i === 2 ? 'banditarcher' : 'bandit', 'enemy', p.x, p.z);
+    u.home = { x: 116, z: 20 }; u.order = { type: 'raid', target: g.townhall }; u.flags.small = true;
+    list.push(u);
+  }
+  g.flags.smallRaiders = list;
+  g.notify(`Шайка из ${n} разбойников вышла на тропу к вашему поселению!`, 'bad');
+}
+const banditsAlive = (g: Game) => g.units.some(u => !u.dead && u.team === 'enemy' && ['bandit', 'banditarcher', 'ataman'].includes(u.kind));
 function wolfPack(g: Game) {
   const t = g.townhall;
   const ang = Math.random() * 6.28;
@@ -163,7 +175,7 @@ function randomEvent(g: Game) {
         text: 'В деревню пришла сгорбленная старуха с мешком трав. «Редкий рецепт отвара для всходов — за серебро. Или за кувшин мёда…»',
         options: [
           { label: 'Купить рецепт (35 серебра)', sub: 'Навсегда: +12% еды с ферм.', need: { silver: 35 }, act: () => { g.flags.recipe = true; g.notify('Ведьмин рецепт улучшил урожаи!', 'good'); } },
-          { label: 'Угостить мёдом (3 мёда)', sub: 'Ведьма поделится силой трав: +12 духа.', need: { honey: 3 }, act: () => { g.addRes('spirit', 12); g.notify('Ведьма довольна и делится силой.', 'good'); } },
+          { label: 'Угостить мёдом (3 мёда)', sub: 'Ведьма поделится силой трав: +12 духа.', need: { honey: 3 }, act: () => { g.addRes('spirit', 12, undefined, undefined, 'event'); g.notify('Ведьма довольна и делится силой.', 'good'); } },
           { label: 'Прогнать', sub: 'Ничего не происходит.', act: () => g.notify('Ведьма ушла, ворча проклятия.', 'info') },
         ],
       }),
@@ -183,8 +195,8 @@ function randomEvent(g: Game) {
         id: 'forestgift', title: 'Лесной дар', icon: '🍃', kind: 'good', expire: g.time + 90, defaultOpt: 0,
         text: 'Леший оставил у края рощи корзины с дичью, мёдом и шкурами: «В благодарность за то, что роща цела».',
         options: [
-          { label: 'Принять дар', sub: '+30 еды, +3 меха, +2 мёда.', act: () => { g.addRes('food', 30); g.addRes('fur', 3); g.addRes('honey', 2); g.notify('Дары леса приняты.', 'good'); } },
-          { label: 'Вернуть мёд духам (3 мёда)', sub: '+15 духа и +40 дерева от благодарного леса.', need: { honey: 3 }, act: () => { g.addRes('spirit', 15); g.addRes('wood', 40); g.notify('Лес отплатил щедро.', 'good'); } },
+          { label: 'Принять дар', sub: '+30 еды, +3 меха, +2 мёда.', act: () => { g.addRes('food', 30, undefined, undefined, 'event'); g.addRes('fur', 3, undefined, undefined, 'event'); g.addRes('honey', 2, undefined, undefined, 'event'); g.notify('Дары леса приняты.', 'good'); } },
+          { label: 'Вернуть мёд духам (3 мёда)', sub: '+15 духа и +40 дерева от благодарного леса.', need: { honey: 3 }, act: () => { g.addRes('spirit', 15, undefined, undefined, 'event'); g.addRes('wood', 40, undefined, undefined, 'event'); g.notify('Лес отплатил щедро.', 'good'); } },
         ],
       }),
     },
@@ -235,7 +247,7 @@ export function updateStory(g: Game, dt: number) {
     s.raidAt = g.time + 25;
     g.notify('Дозорные видят дым над лагерем разбойников...', 'warn');
   }
-  if (s.raidAt > 0 && g.time >= s.raidAt && !g.flags.raidSent) {
+  if (s.raidAt > 0 && g.time >= s.raidAt && g.time >= g.truceUntil && !g.flags.raidSent) {
     s.raidAt = -2;
     pushEvent(g, {
       id: 'raid', title: 'Набег разбойников!', icon: '🪓', kind: 'bad', expire: g.time + 45, defaultOpt: 0,
@@ -248,7 +260,35 @@ export function updateStory(g: Game, dt: number) {
   }
   if (g.flags.raidSent && !g.flags.raidDone) {
     const rs = g.flags.raiders as Unit[];
-    if (rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30); g.notify('Набег отражён! Трофеи: +30 серебра.', 'good'); }
+    if (rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30, undefined, undefined, 'event'); g.notify('Набег отражён! Трофеи: +30 серебра.', 'good'); }
+  }
+  // откуп закончился — отступившие налётчики возвращаются
+  if (g.time >= g.truceUntil) {
+    let back = 0;
+    for (const u of g.units) if (!u.dead && u.team === 'enemy' && u.flags.retreated) { u.flags.retreated = false; u.order = { type: 'raid', target: g.townhall }; u.path = []; back++; }
+    if (back) g.notify('Откуп истёк — разбойники снова идут на поселение!', 'bad');
+  }
+  // малые набеги разбойников (пока лагерь не разбит)
+  if (g.flags.seen_bandit || g.flags.seen_banditarcher || g.flags.seen_ataman) {
+    if (s.smallAt === -1) s.smallAt = Math.max(g.time + 240, 420);
+    if (s.smallAt > 0 && g.time >= s.smallAt && !g.over) {
+      const active = ((g.flags.smallRaiders as Unit[] | undefined) ?? []).some(u => !u.dead && u.order.type === 'raid') || (g.flags.raidSent && !g.flags.raidDone && g.time >= g.truceUntil);
+      if (g.flags.banditsDefeated || g.zones[7].owner === 1 || !banditsAlive(g)) s.smallAt = -3;
+      else if (g.time < g.truceUntil) s.smallAt = g.truceUntil + 20;
+      else if (active || g.buildings.length < 4 || g.events.length > 1) s.smallAt = g.time + 30;
+      else {
+        s.smallAt = g.time + 260 + Math.random() * 120;
+        const n = 2 + (g.time > 900 ? 1 : 0) + (g.time > 1500 ? 1 : 0);
+        pushEvent(g, {
+          id: 'smallraid', title: 'Разбойники на тропе', icon: '🗡️', kind: 'bad', expire: g.time + 40, defaultOpt: 0,
+          text: `Дозорные видят шайку из ${n} разбойников — они крадутся к вашим избам за припасами. Вы можете встретить их, или отправить гонца с серебром. (Постоянный откуп — во вкладке «Дипломатия».)`,
+          options: [
+            { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => spawnSmallRaid(g, n) },
+            { label: 'Откупиться (35 серебра)', sub: 'Шайка повернёт обратно.', need: { silver: 35 }, act: () => g.notify('Разбойники взяли серебро и ушли.', 'info') },
+          ],
+        });
+      }
+    }
   }
   // разбойники побеждены
   if (!g.flags.banditsDefeated && g.flags.raidDone) {
@@ -272,8 +312,8 @@ export function updateStory(g: Game, dt: number) {
         id: 'shrine', title: 'Древнее капище', icon: '🏺', kind: 'mystic',
         text: 'Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей.',
         options: [
-          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); } },
-          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50); g.addRes('honey', 5); g.addRes('silver', 20); g.notify('Руна предков принята. Духи благосклонны.', 'good'); } },
+          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); } },
+          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify('Руна предков принята. Духи благосклонны.', 'good'); } },
         ],
       });
     }

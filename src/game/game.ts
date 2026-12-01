@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
-  BASE_CAP, BDEFS, DAY_LEN, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
-  type BDef, type Cost, type ProfId, type Res, type ZoneDef,
+  BDEFS, DAY_LEN, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
 import { Building, Unit, setBar, type Team } from './entities';
@@ -53,6 +53,8 @@ export class Game {
   listeners = new Set<() => void>();
   townhall!: Building;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
+  srcFlow = {} as Record<Res, Record<string, number>>; srcHist: Record<Res, Record<string, number>>[] = [];
+  princeRel = 40; princeCd = 0; truceUntil = 0; woodBoostUntil = 0; woodBoostMul = 1; fertileUntil = 0; fertileMul = 1;
   wardUntil = 0; blessUntil = 0; curseWood = 1; pactWood = 1; recipeBonus = 1; badHarvestUntil = 0;
   cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.95, tp: 0.95, dist: 52, td: 52 };
   puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
@@ -254,8 +256,8 @@ export class Game {
   }
 
   /* ---------- сущности ---------- */
-  spawnUnit(kind: string, team: Team, x: number, z: number) {
-    const u = new Unit(kind, team, x, z);
+  spawnUnit(kind: string, team: Team, x: number, z: number, female?: boolean) {
+    const u = new Unit(kind, team, x, z, female);
     u.y = this.world.heightAt(x, z);
     u.group.position.set(x, u.y, z);
     u.zone = this.world.zoneAt(x, z);
@@ -282,8 +284,8 @@ export class Game {
   spawnWorld() {
     const th = this.spawnBuilding('townhall', 18, 29, true);
     this.townhall = th;
-    for (let i = 0; i < 5; i++) { const u = this.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2)); u.flags.born = true; }
-    const d = this.spawnUnit('druzhinnik', 'player', th.x + 2, th.z + 8); d.prof = 'warrior';
+    for (let i = 0; i < 5; i++) { const u = this.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2), i % 2 === 1); u.flags.born = true; }
+    const d = this.spawnUnit('druzhinnik', 'player', th.x + 2, th.z + 8, false); d.prof = 'warrior';
     const r = rng(42);
     const animals = (kind: string, n: number, cx: number, cz: number, rad: number, team: Team = 'wild') => {
       for (let i = 0; i < n; i++) {
@@ -319,13 +321,14 @@ export class Game {
 
   /* ---------- ресурсы ---------- */
   canAfford(c: Cost) { for (const k in c) if (this.res[k as Res] < (c[k as Res] ?? 0)) return false; return true; }
-  pay(c: Cost) { for (const k in c) this.addRes(k as Res, -(c[k as Res] ?? 0)); }
-  refund(c: Cost, f = 1) { for (const k in c) this.addRes(k as Res, Math.floor((c[k as Res] ?? 0) * f)); }
-  addRes(r: Res, amt: number, wx?: number, wz?: number) {
+  pay(c: Cost, tag = 'build') { for (const k in c) this.addRes(k as Res, -(c[k as Res] ?? 0), undefined, undefined, tag); }
+  refund(c: Cost, f = 1) { for (const k in c) this.addRes(k as Res, Math.floor((c[k as Res] ?? 0) * f), undefined, undefined, 'refund'); }
+  addRes(r: Res, amt: number, wx?: number, wz?: number, tag = 'other') {
     const before = this.res[r];
     this.res[r] = clamp(before + amt, 0, this.cap[r]);
     const real = this.res[r] - before;
     this.flow[r] += real;
+    if (Math.abs(real) > 1e-9) { const m = (this.srcFlow[r] ??= {}); m[tag] = (m[tag] ?? 0) + real; }
     if (amt > 0) this.stats.produced[r] = (this.stats.produced[r] ?? 0) + real;
     if (wx !== undefined && real >= 1) this.floatText(wx, wz!, `+${Math.round(real)}`, RES_LIST.find(x => x.id === r)!.color, r);
     return real;
@@ -485,7 +488,7 @@ export class Game {
     u.bar.visible = false;
     if (u.team === 'player') {
       this.stats.lost++;
-      this.notify(`${u.def.name} погиб${u.kind === 'villager' ? '' : ''}`, 'bad');
+      this.notify(`${u.name} (${u.title}) ${u.verbDied}`, 'bad');
       return;
     }
     this.stats.kills[u.kind] = (this.stats.kills[u.kind] ?? 0) + 1;
@@ -494,13 +497,13 @@ export class Game {
       const isHunter = by.job && by.job.type === 'lodge';
       if (u.kind === 'deer' || u.kind === 'boar') {
         if (isHunter) { u.carcass = true; u.loot = 1; }
-        else this.addRes('food', 5, u.x, u.z);
+        else this.addRes('food', 5, u.x, u.z, 'kill');
       }
-      if (k === 'wolf') this.addRes('fur', 1, u.x, u.z);
-      if (k === 'bear') { this.addRes('fur', 3, u.x, u.z); this.addRes('food', 8); }
-      if (k === 'bandit' || k === 'banditarcher') this.addRes('silver', 4, u.x, u.z);
-      if (k === 'ataman') this.addRes('silver', 25, u.x, u.z);
-      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify('Леший повержен. Лес помнит это...', 'warn'); }
+      if (k === 'wolf') this.addRes('fur', 1, u.x, u.z, 'kill');
+      if (k === 'bear') { this.addRes('fur', 3, u.x, u.z, 'kill'); this.addRes('food', 8, undefined, undefined, 'kill'); }
+      if (k === 'bandit' || k === 'banditarcher') this.addRes('silver', 4, u.x, u.z, 'kill');
+      if (k === 'ataman') this.addRes('silver', 25, u.x, u.z, 'kill');
+      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z, 'kill'); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify('Леший повержен. Лес помнит это...', 'warn'); }
     }
   }
   destroyBuilding(b: Building, voluntary = false) {
@@ -620,7 +623,7 @@ export class Game {
           v.setKind(q.kind); v.prof = 'warrior'; v.carry = null; this.applyTechsTo(v); v.hp = v.maxHp;
           v.order = { type: 'none' }; v.ws = 'seek';
           orderMove(this, v, b.door.x + (Math.random() - 0.5) * 3, b.door.z + 1 + Math.random() * 2);
-          this.stats.trained++; this.notify(`${UDEFS[q.kind].name} готов к бою`, 'good');
+          this.stats.trained++; this.notify(`${v.name} — ${v.title.toLowerCase()} — ${v.female ? 'готова' : 'готов'} к бою`, 'good');
           b.queue.shift(); this.puff(v.x, 1.5, v.z, 'gold', 6);
         } else { b.stallMsg = 'Нет свободных жителей'; }
       } else b.stallMsg = '';
@@ -727,7 +730,7 @@ export class Game {
     const z = this.zones[zi];
     const p = this.zonePoint(zi);
     const u = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => dist(a.x, a.z, p.x, p.z) - dist(c.x, c.z, p.x, p.z))[0];
-    this.addRes('silver', -z.def.cost);
+    this.addRes('silver', -z.def.cost, undefined, undefined, 'capture');
     z.capUnit = u; z.capT = 0;
     u.order = { type: 'capture', zone: zi, x: p.x, z: p.z }; u.ws = 'go';
     orderMove(this, u, p.x, p.z, true);
@@ -801,31 +804,43 @@ export class Game {
     this.working = units.filter(u => u.kind === 'villager' && u.prof !== 'free').length;
     return units;
   }
+  /** Разбивка прихода/расхода ресурса в минуту за последние ~минуту игрового времени */
+  breakdown(r: Res) {
+    const n = Math.max(1, this.srcHist.length);
+    const inc: Record<string, number> = {}, out: Record<string, number> = {};
+    for (const h of this.srcHist) { const m = h[r]; if (!m) continue; for (const k in m) { if (m[k] >= 0) inc[k] = (inc[k] ?? 0) + m[k]; else out[k] = (out[k] ?? 0) + m[k]; } }
+    for (const k in inc) inc[k] = inc[k] / n * 60;
+    for (const k in out) out[k] = -out[k] / n * 60;
+    return { inc, out };
+  }
   econTick() {
     const units = this.refreshCounts();
     this.stats.peakPop = Math.max(this.stats.peakPop, this.pop);
     this.recalcCaps();
     // питание
-    let use = 0;
-    for (const u of units) use += 0.055 * u.def.upkeep;
-    use *= this.seasonMul('eat') * (this.techs.has('thrift') ? 0.85 : 1);
+    let useV = 0, useS = 0;
+    for (const u of units) { const v = 0.055 * u.def.upkeep; if (u.isSoldier) useS += v; else useV += v; }
+    const eatMul = this.seasonMul('eat') * (this.techs.has('thrift') ? 0.85 : 1);
+    useV *= eatMul; useS *= eatMul;
+    const use = useV + useS;
     this.foodUse = use;
-    this.addRes('food', -use);
+    this.addRes('food', -useV, undefined, undefined, 'eat_v');
+    this.addRes('food', -useS, undefined, undefined, 'eat_s');
     if (this.res.food <= 0.01) {
       this.starveT += 1;
       if (this.starveT === 1) this.notify('Нет еды! Жители голодают!', 'bad');
       if (this.starveT >= 14) {
         this.starveT = 0;
         const vs = units.filter(u => u.kind === 'villager'); const v = vs[Math.floor(Math.random() * vs.length)];
-        if (v && this.pop > 1) { this.stats.starved++; this.killUnit(v, null); this.notify('Крестьянин умер от голода', 'bad'); }
+        if (v && this.pop > 1) { this.stats.starved++; this.killUnit(v, null); this.notify(`${v.name} ${v.female ? 'умерла' : 'умер'} от голода`, 'bad'); }
       }
     } else this.starveT = 0;
     // серебро: содержание дружины
     let su = 0; for (const u of units) su += u.def.silverUp * (this.techs.has('drill') && u.isSoldier ? 0.75 : 1);
-    if (su > 0) this.addRes('silver', -su);
+    if (su > 0) this.addRes('silver', -su, undefined, undefined, 'upkeep');
     // зима: дрова
     if (this.season === 3) {
-      this.addRes('wood', -0.016 * this.pop);
+      this.addRes('wood', -0.016 * this.pop, undefined, undefined, 'fire');
       this.coldT = this.res.wood <= 0.01 ? this.coldT + 1 : 0;
       if (this.coldT === 1) this.notify('Нет дров! Люди мёрзнут, добыча падает', 'bad');
     } else this.coldT = 0;
@@ -838,7 +853,7 @@ export class Game {
         const t = this.townhall;
         const u = this.spawnUnit('villager', 'player', t.x + (Math.random() - 0.5) * 4, t.z + 6);
         this.puff(u.x, 1.5, u.z, 'heal', 8);
-        this.notify('Родился новый житель', 'good');
+        this.notify(`${u.female ? 'Родилась' : 'Родился'} ${u.name} — новый житель`, 'good');
       }
     }
     // дичь восстанавливается
@@ -866,6 +881,8 @@ export class Game {
     const tot: Record<string, number> = {};
     for (const r of RES_LIST) tot[r.id] = this.hist.reduce((a, h) => a + h[r.id], 0) / this.hist.length * 60;
     for (const r of RES_LIST) this.rate[r.id] = tot[r.id];
+    this.srcHist.push(this.srcFlow); if (this.srcHist.length > 60) this.srcHist.shift();
+    this.srcFlow = {} as Record<Res, Record<string, number>>;
     for (const r of RES_LIST) this.flow[r.id] = 0;
     for (const r of RES_LIST) this.hist[this.hist.length - 1][r.id] = this.hist[this.hist.length - 1][r.id];
   }

@@ -214,8 +214,8 @@ function villagerAI(g: Game, u: Unit, dt: number) {
 
 function prodMul(g: Game, b: Building, kind: 'farm' | 'wood' | 'hunt' | 'fish' | 'other'): number {
   let m = 1 + 0.3 * (b.level - 1);
-  if (kind === 'farm') { m *= g.seasonMul('farm') * ZONES[b.zone].fertility * (g.techs.has('plow') ? 1.25 : 1); if (g.badHarvestUntil > g.time) m *= 0.55; }
-  if (kind === 'wood') m *= g.seasonMul('wood') * g.curseWood * (b.zone === 6 ? g.pactWood : 1);
+  if (kind === 'farm') { m *= g.seasonMul('farm') * ZONES[b.zone].fertility * (g.techs.has('plow') ? 1.25 : 1); if (g.badHarvestUntil > g.time) m *= 0.55; if (g.fertileUntil > g.time) m *= g.fertileMul; }
+  if (kind === 'wood') m *= g.seasonMul('wood') * g.curseWood * (b.zone === 6 ? g.pactWood : 1) * (g.woodBoostUntil > g.time ? g.woodBoostMul : 1);
   if (kind === 'hunt') m *= g.seasonMul('hunt') * (g.techs.has('hunt') ? 1.3 : 1);
   if (kind === 'fish') m *= g.seasonMul('fish');
   if (g.techs.has('ancestors')) m *= 1.1;
@@ -228,8 +228,8 @@ function deliver(g: Game, u: Unit, b: Building, full: boolean) {
   if (!u.carry) return;
   const f = full ? 1 : 0.7;
   const amt = u.carry.amt * f;
-  g.addRes(u.carry.res, amt, u.x, u.z);
-  if (u.carry.extra) for (const k in u.carry.extra) g.addRes(k as Res, (u.carry.extra[k as Res] ?? 0) * f);
+  g.addRes(u.carry.res, amt, u.x, u.z, b.type);
+  if (u.carry.extra) for (const k in u.carry.extra) g.addRes(k as Res, (u.carry.extra[k as Res] ?? 0) * f, undefined, undefined, b.type);
   if (b.zone !== 0) g.stats.remote += amt;
   u.carry = null; setCarry(u.parts, null);
 }
@@ -248,7 +248,7 @@ function workerAI(g: Game, u: Unit, dt: number) {
         const s = u.site;
         if (s && dist(u.x, u.z, s.x, s.z) > 3.5) { u.repath -= dt; if (u.repath <= 0) { moveTo(g, u, s.x, s.z); u.repath = 1.5; if (!u.path.length) { u.ws = 'wait'; u.wt = 2; } } return; }
         u.ws = 'gather'; u.wt = u.site?.time ?? 6;
-        if (b.type === 'craft') { if (g.res.wood < 2 || g.res.iron < 1) { u.ws = 'wait'; u.wt = 3; b.stallMsg = 'Не хватает дерева или железа'; return; } b.stallMsg = ''; g.addRes('wood', -2); g.addRes('iron', -1); }
+        if (b.type === 'craft') { if (g.res.wood < 2 || g.res.iron < 1) { u.ws = 'wait'; u.wt = 3; b.stallMsg = 'Не хватает дерева или железа'; return; } b.stallMsg = ''; g.addRes('wood', -2, undefined, undefined, 'craft'); g.addRes('iron', -1, undefined, undefined, 'craft'); }
       }
       return;
     }
@@ -328,11 +328,11 @@ function finishGather(g: Game, u: Unit, b: Building) {
       sendBack(b.type === 'mine' ? 'iron' : 'stone', Math.max(1, Math.round(5 * prodMul(g, b, 'other')))); return;
     }
     case 'pier': sendBack('food', Math.max(1, Math.round(5 * prodMul(g, b, 'fish')))); return;
-    case 'craft': g.addRes('tools', 1 * prodMul(g, b, 'other') >= 1 ? 1 : 1, u.x, u.z); u.ws = 'seek'; return;
-    case 'market': g.addRes('silver', Math.round(3 * prodMul(g, b, 'other')), u.x, u.z); u.ws = 'seek'; return;
+    case 'craft': g.addRes('tools', 1, u.x, u.z, 'craft'); u.ws = 'seek'; return;
+    case 'market': g.addRes('silver', Math.round(3 * prodMul(g, b, 'other')), u.x, u.z, 'market'); u.ws = 'seek'; return;
     case 'idol': case 'shrine': case 'volkhvhut': {
       const base = b.type === 'shrine' ? 2.4 : b.type === 'idol' ? 1.2 : 1.6;
-      g.addRes('spirit', Math.max(1, Math.round(base * prodMul(g, b, 'other') * ZONES[b.zone].magic * (g.techs.has('respect') ? 1.4 : 1))), u.x, u.z);
+      g.addRes('spirit', Math.max(1, Math.round(base * prodMul(g, b, 'other') * ZONES[b.zone].magic * (g.techs.has('respect') ? 1.4 : 1))), u.x, u.z, b.type);
       u.ws = 'seek'; return;
     }
   }
@@ -356,7 +356,7 @@ export function hunterUpdate(g: Game, u: Unit, dt: number): boolean {
   if (u.ws !== 'hunt' && u.ws !== 'butcher') return false;
   const b = u.job!;
   const t = u.target as Unit | null;
-  if (u.hp < u.maxHp * 0.4 && t && !t.dead && t.def.dmg > 0) { u.target = null; u.ws = 'return'; const d = g.depotFor(b, u); u.flags.depot = d.b; u.flags.depotFull = d.full; moveTo(g, u, d.b.door.x, d.b.door.z); g.notify('Охотник ранен и отступает', 'warn'); return true; }
+  if (u.hp < u.maxHp * 0.4 && t && !t.dead && t.def.dmg > 0) { u.target = null; u.ws = 'return'; const d = g.depotFor(b, u); u.flags.depot = d.b; u.flags.depotFull = d.full; moveTo(g, u, d.b.door.x, d.b.door.z); g.notify(`${u.name} ранен${u.female ? 'а' : ''} и отступает`, 'warn'); return true; }
   if (u.ws === 'hunt') {
     if (!t) { u.ws = 'seek'; return true; }
     if (t.dead) { if (t.carcass) { u.ws = 'butcher'; u.wt = 2.6; moveTo(g, u, t.x, t.z); } else u.ws = 'seek'; return true; }

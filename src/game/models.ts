@@ -340,27 +340,37 @@ export function setCarry(p: Parts, res: string | null) {
   p.carry.children.forEach(c => (c.visible = c.name === res));
 }
 
-export function makeVillagerModel(prof: string, seed: number): Parts {
-  const female = seed % 2 === 0 && ['free', 'farmer', 'trader'].includes(prof);
+export function makeVillagerModel(prof: string, seed: number, female = false): Parts {
   const skin = ['#e8b890', '#dba67a', '#efc7a0'][seed % 3];
   const hair = ['#6a4424', '#3a2a1a', '#a8742c', '#b88a44'][seed % 4];
   const base: HumanOpts = { shirt: '#ece4d0', pants: '#4a6a9a', skin, hair, hatKind: 'band', beard: seed % 3 === 0 ? hair : undefined };
+  const fem = (o: HumanOpts): HumanOpts => {
+    if (!female) return o;
+    const r: HumanOpts = { ...o, female: true, beard: undefined, shirt: o.shirt === '#ece4d0' ? '#f2ecdc' : o.shirt, pants: o.pants === '#4a6a9a' || o.pants === '#6a4a30' ? ['#8a3a2c', '#9a4a30', '#3a5a8a', '#6a3a6a'][seed % 4] : o.pants };
+    if (r.hatKind === 'band' || r.hatKind === 'straw' && prof === 'farmer') r.hatKind = 'kerchief';
+    return r;
+  };
   switch (prof) {
-    case 'free': return makeHumanoid(female ? { ...base, shirt: '#f2ecdc', pants: '#8a3a2c', female, hatKind: 'kerchief', beard: undefined, tool: 'basket' } : { ...base, pants: '#6a4a30', tool: undefined });
-    case 'farmer': return makeHumanoid(female ? { ...base, shirt: '#f2ecdc', pants: '#9a4a30', female, hatKind: 'kerchief', beard: undefined, tool: 'scythe' } : { ...base, shirt: '#e9dcb0', pants: '#6a4a30', hatKind: 'straw', tool: 'fork' });
-    case 'lumberjack': return makeHumanoid({ ...base, hatKind: 'fur', hat: '#7a5a3a', tool: 'axe', beard: '#7a4a24', chunky: 1.12, shirt: '#e6dcc4' });
-    case 'hunter': return makeHumanoid({ ...base, shirt: '#6a7a4a', pants: '#4a3a28', hatKind: 'hood', hat: '#4a5a34', tool: 'bow', quiver: true, cloak: '#5a4630', beard: seed % 2 ? hair : undefined });
-    case 'fisher': return makeHumanoid({ ...base, shirt: '#7aa3b8', pants: '#3a4a5a', hatKind: 'straw', tool: 'rod' });
-    case 'mason': return makeHumanoid({ ...base, shirt: '#b8b8c0', pants: '#5a5a62', hatKind: 'cap', hat: '#8a8a92', tool: 'hammer', apron: '#6a5a4a', chunky: 1.1 });
-    case 'miner': return makeHumanoid({ ...base, shirt: '#8d7a6a', pants: '#3a3a42', hatKind: 'miner', tool: 'pick', chunky: 1.08 });
-    case 'craftsman': return makeHumanoid({ ...base, shirt: '#d8b88a', pants: '#5a3a24', hatKind: 'cap', hat: '#6a4a2a', tool: 'hammer', apron: '#5a3a24', beard: hair });
-    case 'trader': return makeHumanoid({ ...base, shirt: '#a64a4a', pants: '#3a2a4a', hatKind: 'merchant', tool: 'sack', female, skin, beard: female ? undefined : hair });
-    case 'volkhv': return makeHumanoid({ ...base, shirt: '#e8e8f0', pants: '#cfd8e6', hatKind: 'wizard', tool: 'staff', beard: '#e8e8e8', cloak: '#6a7a9a', trim: '#4aa0c8' });
+    case 'free': return makeHumanoid(fem(female ? { ...base, tool: 'basket' } : { ...base, pants: '#6a4a30', tool: undefined }));
+    case 'farmer': return makeHumanoid(fem(female ? { ...base, pants: '#9a4a30', tool: 'scythe' } : { ...base, shirt: '#e9dcb0', pants: '#6a4a30', hatKind: 'straw', tool: 'fork' }));
+    case 'lumberjack': return makeHumanoid(fem({ ...base, hatKind: 'fur', hat: '#7a5a3a', tool: 'axe', beard: '#7a4a24', chunky: 1.12, shirt: '#e6dcc4' }));
+    case 'hunter': return makeHumanoid(fem({ ...base, shirt: '#6a7a4a', pants: '#4a3a28', hatKind: 'hood', hat: '#4a5a34', tool: 'bow', quiver: true, cloak: '#5a4630', beard: seed % 2 ? hair : undefined }));
+    case 'fisher': return makeHumanoid(fem({ ...base, shirt: '#7aa3b8', pants: '#3a4a5a', hatKind: 'straw', tool: 'rod' }));
+    case 'mason': return makeHumanoid(fem({ ...base, shirt: '#b8b8c0', pants: '#5a5a62', hatKind: 'cap', hat: '#8a8a92', tool: 'hammer', apron: '#6a5a4a', chunky: 1.1 }));
+    case 'miner': return makeHumanoid(fem({ ...base, shirt: '#8d7a6a', pants: '#3a3a42', hatKind: 'miner', tool: 'pick', chunky: 1.08 }));
+    case 'craftsman': return makeHumanoid(fem({ ...base, shirt: '#d8b88a', pants: '#5a3a24', hatKind: 'cap', hat: '#6a4a2a', tool: 'hammer', apron: '#5a3a24', beard: hair }));
+    case 'trader': return makeHumanoid(fem({ ...base, shirt: '#a64a4a', pants: '#3a2a4a', hatKind: 'merchant', tool: 'sack', skin, beard: hair }));
+    case 'volkhv': return makeHumanoid(fem({ ...base, shirt: '#e8e8f0', pants: '#cfd8e6', hatKind: 'wizard', tool: 'staff', beard: '#e8e8e8', cloak: '#6a7a9a', trim: '#4aa0c8' }));
   }
-  return makeHumanoid(base);
+  return makeHumanoid(fem(base));
 }
 
-export function makeSoldierModel(kind: string): Parts {
+export function makeSoldierModel(kind: string, female = false): Parts {
+  const p = makeSoldierBase(kind);
+  return female ? makeHumanoid({ ...p, female: true, beard: undefined, chunky: Math.min(p.chunky ?? 1, 1.1) }) : makeHumanoid(p);
+}
+function makeSoldierBase(kind: string): HumanOpts {
+  const makeHumanoid = (o: HumanOpts) => o;
   switch (kind) {
     case 'militia': return makeHumanoid({ shirt: '#c9b38a', pants: '#6a4a30', hatKind: 'iron', tool: 'fork', shield: '#8a5a30', beard: '#6a4424' });
     case 'spearman': return makeHumanoid({ shirt: '#a8402e', pants: '#4a3a2a', hatKind: 'helmet', tool: 'spear', shield: '#b3302a', armor: true, beard: '#4a3424' });

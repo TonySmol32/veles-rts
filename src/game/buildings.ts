@@ -62,11 +62,89 @@ const makers: Record<string, (g: G) => void> = {
     li.userData.base = 0;
   },
   hut(g) {
-    const top = cabin(g, 3.0, 3.0, 1.6);
-    add(g, boxG(0.5, 1.4, 0.5), M.stoneDk, 0.9, 1.9, -0.9);
-    add(g, boxG(1.4, 0.12, 0.35), M.plank, 1.2, 0.45, 1.9); add(g, cylG(0.1, 0.1, 0.4, 5), M.wood, -1.4, 0.2, 1.9);
-    g.userData.smoke = [[0.9, top + 0.3, -0.9]];
-    void top;
+    /* Русская изба в стиле low-poly: сруб с выпущенными «в обло» брёвнами, тёсовая крыша,
+       сени с крылечком, резные наличники, оранжевые ставни, каменный дымарь. */
+    const root = new THREE.Group(); root.position.set(0, 0, -0.35); g.add(root);
+    const logA = cm(0xa8703c, 0.9), logB = cm(0x8f5c30, 0.9), logC = cm(0xb98048, 0.9);
+    const trim = cm(0xe6d8b0, 0.8), shut = cm(0xe8962c, 0.8), roofM = cm(0x77716a, 0.95), roofD = cm(0x5f5a54, 0.95);
+    const logs = [logA, logB, logC, logB];
+    const MX = 3.4, MZ = 2.4, MZc = -0.3, y0 = 0.25, rows = 6, rl = 0.14;
+    const wallH = rows * rl * 1.8 + 0.1;
+    // каменный подклет
+    add(root, boxG(MX + 0.25, y0, MZ + 0.25), M.stone, 0, y0 / 2, MZc);
+    // сердцевина сруба (чтобы не было щелей)
+    add(root, boxG(MX - 0.1, wallH, MZ - 0.1), M.dark, 0, y0 + wallH / 2, MZc);
+    // венцы: длинные стены вдоль X и торцы вдоль Z, концы выпущены
+    for (let i = 0; i < rows; i++) {
+      const y = y0 + rl + i * rl * 1.8;
+      const mat = logs[i % 4];
+      for (const sz of [-1, 1]) add(root, cylG(rl, rl, MX + 0.5, 6), mat, 0, y, MZc + sz * MZ / 2, 0, 0, Math.PI / 2);
+      for (const sx of [-1, 1]) add(root, cylG(rl, rl, MZ + 0.5, 6), logs[(i + 2) % 4], sx * MX / 2, y + rl * 0.9, MZc, Math.PI / 2, 0, 0);
+    }
+    const eaveY = y0 + wallH + 0.2;
+    // двускатная тёсовая крыша, конёк вдоль X
+    const rh = 1.35;
+    const roof = add(root, prismG(MZ + 1.2, rh, MX + 0.7), roofM, 0, eaveY, MZc); roof.rotation.y = Math.PI / 2;
+    // фронтоны (брёвна под крышей)
+    for (const sx of [-1, 1]) {
+      const gab = add(root, prismG(MZ + 0.2, rh * 0.82, 0.3), logB, sx * (MX / 2 - 0.05), eaveY - 0.02, MZc); gab.rotation.y = Math.PI / 2;
+      // резные причелины по скату
+      const L = Math.hypot((MZ + 1.2) / 2, rh);
+      for (const sz of [-1, 1]) add(root, boxG(0.07, 0.11, L + 0.1), trim, sx * (MX / 2 + 0.38), eaveY + rh / 2, MZc + sz * (MZ + 1.2) / 4, sz * Math.atan2(rh, (MZ + 1.2) / 2), 0, 0);
+      // окошко в фронтоне
+      add(root, boxG(0.08, 0.42, 0.34), M.win, sx * (MX / 2 + 0.2), eaveY + 0.4, MZc);
+      for (const sz of [-1, 1]) add(root, boxG(0.06, 0.42, 0.14), shut, sx * (MX / 2 + 0.2), eaveY + 0.4, MZc + sz * 0.26);
+    }
+    // охлупень — резной конёк
+    add(root, cylG(0.07, 0.07, MX + 0.9, 5), M.dark, 0, eaveY + rh + 0.02, MZc, 0, 0, Math.PI / 2);
+    add(root, cylG(0.1, 0.1, 0.5, 5), trim, MX / 2 + 0.5, eaveY + rh + 0.18, MZc, 0, 0, 0.2);
+    for (const sz of [-1, 1]) add(root, boxG(0.1, 0.34, 0.1), trim, MX / 2 + 0.52, eaveY + rh + 0.45, MZc + sz * 0.1, sz * 0.5, 0, 0);
+    // нижний козырёк над окнами лицевой стены
+    const zf = MZc + MZ / 2;
+    const vis = add(root, boxG(2.4, 0.07, 0.95), roofD, 0.55, y0 + wallH - 0.12, zf + 0.35); vis.rotation.x = 0.28;
+    add(root, boxG(2.4, 0.06, 0.05), trim, 0.55, y0 + wallH - 0.34, zf + 0.78).rotation.x = 0.28;
+    // окна с наличниками и ставнями (лицевая сторона +Z)
+    for (const wx of [0.25, 1.15]) {
+      const wy = y0 + wallH * 0.52;
+      add(root, boxG(0.46, 0.5, 0.06), M.win, wx, wy, zf + 0.15);
+      add(root, boxG(0.58, 0.07, 0.07), trim, wx, wy + 0.32, zf + 0.17);
+      add(root, boxG(0.7, 0.05, 0.14), shut, wx, wy - 0.3, zf + 0.2);
+      for (const sx of [-1, 1]) add(root, boxG(0.2, 0.5, 0.05), shut, wx + sx * 0.37, wy, zf + 0.17);
+      add(root, boxG(0.05, 0.5, 0.06), M.dark, wx, wy, zf + 0.19);
+    }
+    // окно на задней стене
+    add(root, boxG(0.46, 0.5, 0.06), M.win, 0.3, y0 + wallH * 0.52, MZc - MZ / 2 - 0.15);
+    // сени (крыльцо) в левой части лицевой стены
+    const px = -1.0, pw = 1.25, pz0 = zf, pd = 1.15, pcz = pz0 + pd / 2;
+    add(root, boxG(pw + 0.35, 0.3, pd + 0.45), M.stone, px, 0.15, pcz + 0.1);
+    const ph = wallH - 0.15;
+    add(root, boxG(pw - 0.1, ph, pd - 0.1), M.dark, px, 0.3 + ph / 2, pcz);
+    for (let i = 0; i < 5; i++) {
+      const y = 0.3 + 0.14 + i * 0.25, mat = logs[(i + 1) % 4];
+      for (const sx of [-1, 1]) add(root, cylG(0.12, 0.12, pd + 0.35, 6), mat, px + sx * pw / 2, y, pcz, Math.PI / 2, 0, 0);
+      add(root, cylG(0.12, 0.12, pw + 0.35, 6), mat, px, y + 0.12, pz0 + pd, 0, 0, Math.PI / 2);
+    }
+    // крыша сеней (ридж вдоль Z)
+    add(root, prismG(pw + 0.9, 0.7, pd + 0.8), roofM, px, 0.3 + ph + 0.1, pcz + 0.2);
+    for (const sx of [-1, 1]) add(root, boxG(0.06, 0.1, 1.0), trim, px + sx * (pw + 0.9) / 4, 0.3 + ph + 0.1 + 0.35, pz0 + pd + 0.62, 0, 0, sx * -0.67).castShadow = false;
+    add(root, boxG(0.5, 0.2, 0.06), trim, px, 0.3 + ph + 0.55, pz0 + pd + 0.62);
+    // дверь
+    const dz = pz0 + pd + 0.06;
+    add(root, boxG(0.62, 1.15, 0.07), cm(0xc98a2c, 0.8), px, 0.3 + 0.6, dz);
+    add(root, boxG(0.74, 0.07, 0.08), trim, px, 0.3 + 1.24, dz); for (const sx of [-1, 1]) add(root, boxG(0.06, 1.2, 0.08), trim, px + sx * 0.36, 0.3 + 0.62, dz);
+    add(root, sphG(0.04, 0), M.dark, px + 0.2, 0.3 + 0.6, dz + 0.05);
+    // ступени и перильца
+    for (let i = 0; i < 3; i++) add(root, boxG(0.95, 0.1, 0.3), M.plank, px, 0.22 - i * 0.07, dz + 0.3 + i * 0.28);
+    for (const sx of [-1, 1]) {
+      const rx = px + sx * 0.55;
+      add(root, cylG(0.04, 0.04, 0.75, 4), shut, rx, 0.62, dz + 0.2); add(root, cylG(0.04, 0.04, 0.55, 4), shut, rx, 0.3, dz + 0.95);
+      add(root, boxG(0.06, 0.05, 0.9), shut, rx, 0.6, dz + 0.6, 0.38, 0, 0);
+    }
+    // каменная труба
+    add(root, boxG(0.5, 1.1, 0.5), M.stoneDk, 1.0, eaveY + 0.95, MZc - 0.55); add(root, boxG(0.62, 0.1, 0.62), M.stone, 1.0, eaveY + 1.55, MZc - 0.55);
+    // дровишки у стены
+    add(root, cylG(0.08, 0.08, 0.7, 5), M.wood, 1.2, 0.3, zf + 0.8, 0, 0, Math.PI / 2); add(root, cylG(0.08, 0.08, 0.7, 5), M.wood, 1.2, 0.46, zf + 0.8, 0, 0, Math.PI / 2);
+    g.userData.smoke = [[1.0, eaveY + 1.8, MZc - 0.55 - 0.35]];
   },
   manor(g) {
     cabin(g, 4.6, 3.0, 1.9, -0.3, -0.8, M.thatch, true);

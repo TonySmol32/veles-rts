@@ -8,7 +8,7 @@ import { Check, Circle, Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Le
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
 
-export function TopBar({ g, onHelp }: { g: Game; onHelp: () => void }) {
+export function TopBar({ g, onHelp, onRes, onPop, openRes, popOpen }: { g: Game; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; openRes: Res | null; popOpen: boolean }) {
   const SI = SEASON_ICON[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
@@ -34,28 +34,24 @@ export function TopBar({ g, onHelp }: { g: Game; onHelp: () => void }) {
           const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = rate(r.id);
           const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
           return (
-            <Tip key={r.id} side="bottom" tip={<div><b style={{ color: r.color }}>{r.name}</b><div className="text-slate-300">{r.hint}</div><div className="mt-1 text-slate-400">Вместимость: {cap}. Баланс: {rt >= 0 ? '+' : ''}{rt.toFixed(1)}/мин</div>{r.id === 'food' && <div className="text-slate-400">Потребление: {(g.foodUse * 60).toFixed(1)}/мин</div>}</div>}>
-              <div className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg ${low ? 'pulse-red bg-red-900/30' : 'bg-white/5'} border border-white/5 min-w-[74px]`}>
-                <ResIcon r={r.id} size={20} />
-                <div className="leading-none">
-                  <div className={`text-sm font-bold tabular-nums ${full ? 'text-amber-300' : 'text-white'}`}>{v}<span className="text-[10px] text-slate-500 font-medium">/{cap}</span></div>
-                  <div className={`text-[10px] tabular-nums font-semibold ${rt > 0.05 ? 'text-emerald-400' : rt < -0.05 ? 'text-red-400' : 'text-slate-500'}`}>{rt >= 0 ? '+' : ''}{rt.toFixed(1)}/м</div>
-                </div>
+            <button key={r.id} title={`${r.name}: нажмите, чтобы увидеть подробности`} onClick={() => onRes(r.id)} className={`text-left flex items-center gap-1.5 px-2 py-0.5 rounded-lg transition cursor-pointer ${low ? 'pulse-red bg-red-900/30' : openRes === r.id ? 'bg-amber-300/20' : 'bg-white/5 hover:bg-white/15'} border ${openRes === r.id ? 'border-amber-300/70' : 'border-white/5'} min-w-[74px]`}>
+              <ResIcon r={r.id} size={20} />
+              <div className="leading-none">
+                <div className={`text-sm font-bold tabular-nums ${full ? 'text-amber-300' : 'text-white'}`}>{v}<span className="text-[10px] text-slate-500 font-medium">/{cap}</span></div>
+                <div className={`text-[10px] tabular-nums font-semibold ${rt > 0.05 ? 'text-emerald-400' : rt < -0.05 ? 'text-red-400' : 'text-slate-500'}`}>{rt >= 0 ? '+' : ''}{rt.toFixed(1)}/м</div>
               </div>
-            </Tip>
+            </button>
           );
         })}
       </div>
 
       {/* население и скорость */}
       <div className="flex gap-2 pointer-events-auto">
-        <Tip side="bottom" tip={<div><b className="text-amber-200">Население</b><div className="text-slate-300">Свободных: {g.free} · Работают: {g.working} · Воины: {g.military}</div><div className="text-slate-400 mt-1">Расход еды: {(g.foodUse * 60).toFixed(1)}/мин. Жильё: {g.housing}</div></div>}>
-          <div className="panel panel-gold flex items-center gap-2 px-3 py-1.5 h-full">
-            <Users size={20} className="text-amber-200" />
-            <div className="leading-tight"><div className="text-base font-bold tabular-nums">{g.pop}<span className="text-xs text-slate-400">/{g.housing}</span></div>
-              <div className="text-[10px] text-slate-400 flex items-center gap-1"><Swords size={10} />{g.military} · свободных {g.free}</div></div>
-          </div>
-        </Tip>
+        <button title="Список населения" onClick={onPop} className={`panel panel-gold flex items-center gap-2 px-3 py-1.5 h-full cursor-pointer hover:brightness-125 ${popOpen ? 'ring-2 ring-amber-300/60' : ''}`}>
+          <Users size={20} className="text-amber-200" />
+          <div className="leading-tight text-left"><div className="text-base font-bold tabular-nums">{g.pop}<span className="text-xs text-slate-400">/{g.housing}</span></div>
+            <div className="text-[10px] text-slate-400 flex items-center gap-1"><Swords size={10} />{g.military} · свободных {g.free}</div></div>
+        </button>
         <div className="panel panel-gold flex items-center gap-1 px-2 py-1.5">
           <button className={`btn !p-1.5 ${g.paused ? 'gold' : ''}`} title="Пауза (P)" onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={15} /> : <Pause size={15} />}</button>
           {[1, 2, 4].map(s => <button key={s} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} className={`btn !px-2 !py-1.5 ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>{s === 1 ? '×1' : <>×{s}</>}</button>)}

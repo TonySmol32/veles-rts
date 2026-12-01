@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BDEFS, UDEFS, PROFS, type BDef, type ProfId, type Res, type UDef } from './defs';
+import { BDEFS, UDEFS, unitTitle, type BDef, type ProfId, type Res, type UDef } from './defs';
+import { makeName, makeBanditName, randomFemale } from './names';
 import { makeAnimal, makeLeshy, makeSoldierModel, makeVillagerModel, pose, setCarry, type Parts, boxG } from './models';
 import { makeBuildingModel, makeScaffold } from './buildings';
 import { CS } from './world';
@@ -52,8 +53,14 @@ export class Unit {
   attackPh = 0; swing = 0; speedMul = 1; zoneT = 0;
   flags: Record<string, any> = {};
   killedBy: Unit | null = null;
-  constructor(kind: string, team: Team, x: number, z: number) {
+  female = false; name = '';
+  constructor(kind: string, team: Team, x: number, z: number, female?: boolean) {
     this.kind = kind; this.def = UDEFS[kind]; this.team = team;
+    if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
+      this.female = team === 'player' ? (female ?? randomFemale()) : false;
+      this.name = team === 'player' ? makeName(this.female) : makeBanditName();
+    } else if (kind === 'leshy') this.name = 'Боровик';
+    if (kind === 'ataman') this.name = 'Кудеяр';
     this.x = x; this.z = z;
     this.hp = this.maxHp = this.def.hp;
     this.home = { x, z };
@@ -64,10 +71,10 @@ export class Unit {
   buildModel() {
     if (this.parts) this.group.remove(this.parts.root);
     const k = this.kind;
-    if (k === 'villager') this.parts = makeVillagerModel(this.prof, this.seed);
+    if (k === 'villager') this.parts = makeVillagerModel(this.prof, this.seed, this.female);
     else if (k === 'leshy') this.parts = makeLeshy();
     else if (['wolf', 'bear', 'deer', 'boar'].includes(k)) this.parts = makeAnimal(k);
-    else this.parts = makeSoldierModel(k);
+    else this.parts = makeSoldierModel(k, this.female);
     const sc = (this.def.scale ?? 1) * (k === 'leshy' ? 1 : 1.4);
     this.parts.root.scale.multiplyScalar(sc);
     this.group.add(this.parts.root);
@@ -81,6 +88,11 @@ export class Unit {
     this.buildModel();
   }
   setProf(p: ProfId) { if (this.prof === p) return; this.prof = p; if (this.kind === 'villager') this.buildModel(); }
+  /** Должность / вид с учётом пола: «Лесорубка», «Копейщик» */
+  get title() { return unitTitle(this.kind, this.prof, this.female); }
+  /** «Любава (Лесорубка)» */
+  get label() { return this.name ? `${this.name}` : this.def.name; }
+  get verbDied() { return this.female ? 'погибла' : 'погиб'; }
   get isSoldier() { return this.team === 'player' && this.kind !== 'villager'; }
   animate(dt: number, mode: string) {
     this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 10 : 8) : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);

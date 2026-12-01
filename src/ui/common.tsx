@@ -20,10 +20,11 @@ export function useGame(g: Game) {
 }
 
 const IMG: Record<string, string> = { woman, woodcutter, hunter, druzhinnik, volkhv, bogatyr, leshy, wolf, bear, bandit };
-export function portraitKey(kind: string, prof: string, seed = 0): string {
+export function portraitKey(kind: string, prof: string, seed = 0, female = false): string {
+  void seed;
+  if (female) return 'woman';
   switch (kind) {
     case 'villager':
-      if (['free', 'farmer', 'trader'].includes(prof) && seed % 2 === 0) return 'woman';
       if (prof === 'hunter') return 'hunter';
       if (prof === 'volkhv') return 'volkhv';
       if (prof === 'warrior') return 'druzhinnik';
@@ -39,8 +40,8 @@ export function portraitKey(kind: string, prof: string, seed = 0): string {
     default: return kind;
   }
 }
-export function Portrait({ kind, prof = 'free', seed = 0, size = 64, gold = false, hp }: { kind: string; prof?: string; seed?: number; size?: number; gold?: boolean; hp?: number }) {
-  const k = portraitKey(kind, prof, seed);
+export function Portrait({ kind, prof = 'free', seed = 0, size = 64, gold = false, hp, female = false }: { kind: string; prof?: string; seed?: number; size?: number; gold?: boolean; hp?: number; female?: boolean }) {
+  const k = portraitKey(kind, prof, seed, female);
   const src = IMG[k];
   return (
     <div className={`wc-frame ${gold ? 'gold' : ''} shrink-0`} style={{ width: size, height: size }}>
@@ -50,7 +51,7 @@ export function Portrait({ kind, prof = 'free', seed = 0, size = 64, gold = fals
   );
 }
 export function UnitPortrait({ u, size = 64, hp = false }: { u: Unit; size?: number; hp?: boolean }) {
-  return <Portrait kind={u.kind} prof={u.prof} seed={u.seed} size={size} hp={hp ? u.hp / u.maxHp : undefined} gold={u.isSoldier} />;
+  return <Portrait kind={u.kind} prof={u.prof} seed={u.seed} size={size} hp={hp ? u.hp / u.maxHp : undefined} gold={u.isSoldier} female={u.female} />;
 }
 
 export function ResIcon({ r, size = 18 }: { r: Res; size?: number }) {
@@ -101,3 +102,21 @@ export function Tip({ children, tip, side = 'top' }: { children: ReactNode; tip:
 }
 
 export const PROF_EMOJI: Record<string, string> = { free: '🏠', farmer: '🌾', lumberjack: '🪓', hunter: '🏹', fisher: '🎣', mason: '🧱', miner: '⛏️', craftsman: '⚒️', trader: '💰', volkhv: '🔮', warrior: '⚔️' };
+
+export function ModalShell({ title, icon, onClose, children, width = 760, footer }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode }) {
+  return (
+    <div className="absolute inset-x-0 top-[72px] bottom-[226px] z-40 flex items-start justify-center pt-3 pb-2 bg-black/30 pointer-events-auto" onMouseDown={onClose} onContextMenu={e => { e.preventDefault(); onClose(); }}>
+      <div className="panel panel-gold pop-in flex flex-col max-h-full overflow-hidden" style={{ width, maxWidth: '96vw' }} onMouseDown={e => e.stopPropagation()} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}>
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/10">
+          {icon}
+          <div className="font-title text-xl text-amber-200 flex-1 leading-none">{title}</div>
+          <button className="btn !p-1.5" onClick={onClose} title="Закрыть (Esc)">✕</button>
+        </div>
+        <div className="overflow-y-auto p-4 flex-1">{children}</div>
+        {footer && <div className="px-4 py-2.5 border-t border-white/10">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export const fmtTime = (s: number) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

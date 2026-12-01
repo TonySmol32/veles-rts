@@ -147,3 +147,17 @@ export const TRADE_PRICES: Partial<Record<Res, { buy: number; sell: number }>> =
   food: { buy: 1.4, sell: 0.5 }, wood: { buy: 1.2, sell: 0.4 }, stone: { buy: 2, sell: 0.8 }, iron: { buy: 3.5, sell: 1.6 },
   honey: { buy: 6, sell: 3 }, fur: { buy: 5, sell: 2.5 },
 };
+
+/* ---------- женские формы названий ---------- */
+export const PROF_F: Record<ProfId, string> = {
+  free: 'Крестьянка', farmer: 'Земледелка', lumberjack: 'Лесорубка', hunter: 'Охотница', fisher: 'Рыбачка', mason: 'Каменщица',
+  miner: 'Рудокопка', craftsman: 'Ремесленница', trader: 'Торговка', volkhv: 'Ведунья', warrior: 'Воительница',
+};
+export const UNIT_F: Record<string, string> = {
+  militia: 'Ополченка', spearman: 'Копейщица', archer: 'Лучница', swordsman: 'Мечница', bogatyr: 'Поляница', druzhinnik: 'Княжья дружинница',
+};
+export function profTitle(prof: ProfId, female: boolean) { return female ? PROF_F[prof] : PROFS[prof].name; }
+export function unitTitle(kind: string, prof: ProfId, female: boolean) {
+  if (kind === 'villager') return profTitle(prof, female);
+  return female && UNIT_F[kind] ? UNIT_F[kind] : UDEFS[kind].name;
+}
