@@ -105,12 +105,12 @@ export const PROF_EMOJI: Record<string, string> = { free: '🏠', farmer: '🌾'
 
 export function ModalShell({ title, icon, onClose, children, width = 760, footer }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode }) {
   return (
-    <div className="absolute inset-x-0 top-[72px] bottom-[226px] z-40 flex items-start justify-center pt-3 pb-2 bg-black/30 pointer-events-auto" onMouseDown={onClose} onContextMenu={e => { e.preventDefault(); onClose(); }}>
+    <div className="modal-area z-40 flex items-start justify-center pt-3 pb-2 bg-black/30 pointer-events-auto" onMouseDown={onClose} onContextMenu={e => { e.preventDefault(); onClose(); }}>
       <div className="panel panel-gold pop-in flex flex-col max-h-full overflow-hidden" style={{ width, maxWidth: '96vw' }} onMouseDown={e => e.stopPropagation()} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}>
         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/10">
           {icon}
           <div className="font-title text-xl text-amber-200 flex-1 leading-none">{title}</div>
-          <button className="btn !p-1.5" onClick={onClose} title="Закрыть (Esc)">✕</button>
+          <button className="btn !p-1.5 !min-w-[40px]" onClick={onClose} title="Закрыть (Esc)">✕</button>
         </div>
         <div className="overflow-y-auto p-4 flex-1">{children}</div>
         {footer && <div className="px-4 py-2.5 border-t border-white/10">{footer}</div>}

@@ -3,12 +3,12 @@ import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, SEASON_LEN, type Res } from '../game/defs';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { Bar, CostRow, ResIcon, Tip } from './common';
-import { Check, Circle, Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords } from 'lucide-react';
+import { Check, Circle, Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu } from 'lucide-react';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
 
-export function TopBar({ g, onHelp, onRes, onPop, openRes, popOpen }: { g: Game; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; openRes: Res | null; popOpen: boolean }) {
+export function TopBar({ g, onMenu, onHelp, onRes, onPop, openRes, popOpen }: { g: Game; onMenu: () => void; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; openRes: Res | null; popOpen: boolean }) {
   const SI = SEASON_ICON[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
@@ -57,6 +57,7 @@ export function TopBar({ g, onHelp, onRes, onPop, openRes, popOpen }: { g: Game;
           {[1, 2, 4].map(s => <button key={s} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} className={`btn !px-2 !py-1.5 ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>{s === 1 ? '×1' : <>×{s}</>}</button>)}
           <FastForward size={0} />
           <button className="btn !p-1.5" title="Справка" onClick={onHelp}><HelpCircle size={15} /></button>
+          <button className="btn !p-1.5" title="Главное меню" onClick={onMenu}><Menu size={15} /></button>
         </div>
       </div>
     </div>
@@ -98,14 +99,14 @@ export function Objectives({ g }: { g: Game }) {
   );
 }
 
-export function Notices({ g }: { g: Game }) {
+export function Notices({ g, max = 8 }: { g: Game; max?: number }) {
   const [, force] = useState(0);
   useEffect(() => { const id = setInterval(() => force(x => x + 1), 500); return () => clearInterval(id); }, []);
   const now = performance.now();
-  const list = g.notices.filter(n => now - n.t < 8000);
+  const list = g.notices.filter(n => now - n.t < 8000).slice(-max);
   const col = { info: 'border-sky-300/40', good: 'border-emerald-400/60', bad: 'border-red-400/70', warn: 'border-amber-300/70' };
   return (
-    <div className="flex flex-col gap-1.5 w-[300px]">
+    <div className="flex flex-col gap-1.5 w-[300px] max-w-full">
       {list.map(n => (
         <div key={n.id} className={`panel pop-in border-l-4 ${col[n.kind]} px-3 py-1.5 text-xs`} style={{ animation: 'pop .25s ease-out, fadeout 8s linear forwards' }}>{n.text}</div>
       ))}
@@ -117,7 +118,7 @@ export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
   const left = ev.expire !== undefined ? Math.max(0, ev.expire - g.time) : null;
   const tone = { good: '#7ee08a', bad: '#ff8a6a', neutral: '#e8c26a', mystic: '#b8a8ff' }[ev.kind];
   return (
-    <div className="panel panel-gold pop-in pointer-events-auto w-[540px] p-4" style={{ background: 'linear-gradient(180deg,#1b2532,#0c1119)', boxShadow: `0 0 40px ${tone}33, 0 10px 40px rgba(0,0,0,.6)` }}>
+    <div className="panel panel-gold pop-in pointer-events-auto w-[540px] max-w-[94vw] p-3 sm:p-4" style={{ background: 'linear-gradient(180deg,#1b2532,#0c1119)', boxShadow: `0 0 40px ${tone}33, 0 10px 40px rgba(0,0,0,.6)` }}>
       <div className="flex gap-3">
         <div className="text-4xl w-14 h-14 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${tone}22`, border: `1px solid ${tone}88` }}>{ev.icon}</div>
         <div className="flex-1">
@@ -151,28 +152,39 @@ export function PlacementBanner({ g }: { g: Game }) {
   );
 }
 
-export function StartScreen({ onStart }: { onStart: () => void }) {
+export function StartScreen({ onStart, onBack }: { onStart: () => void; onBack: () => void }) {
+  const K = ({ children }: { children: React.ReactNode }) => <b className="text-amber-200">{children}</b>;
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm pointer-events-auto">
-      <div className="panel panel-gold pop-in w-[820px] max-w-[94vw] p-8 text-center" style={{ background: 'radial-gradient(circle at 50% 0%, rgba(80,60,20,.55), rgba(10,14,20,.96) 70%)' }}>
-        <div className="text-amber-300/80 tracking-[0.4em] text-xs mb-1">СТРАТЕГИЯ В РЕАЛЬНОМ ВРЕМЕНИ</div>
-        <h1 className="font-title text-6xl font-bold text-amber-200" style={{ textShadow: '0 0 30px rgba(232,194,106,.5), 0 3px 0 #5a3d10' }}>СКАЗОЧНАЯ РУСЬ</h1>
-        <div className="font-title text-2xl text-slate-200 mt-1 mb-4">Миссия «Новая земля»</div>
-        <p className="text-sm text-slate-300 leading-relaxed max-w-[640px] mx-auto">
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto p-2">
+      <div className="panel panel-gold pop-in w-[820px] max-w-full max-h-full overflow-y-auto p-4 sm:p-8 text-center" style={{ background: 'radial-gradient(circle at 50% 0%, rgba(80,60,20,.55), rgba(10,14,20,.96) 70%)' }}>
+        <div className="text-amber-300/80 tracking-[0.3em] sm:tracking-[0.4em] text-[10px] sm:text-xs mb-1">СТРАТЕГИЯ В РЕАЛЬНОМ ВРЕМЕНИ</div>
+        <h1 className="font-title text-4xl sm:text-6xl font-bold text-amber-200" style={{ textShadow: '0 0 30px rgba(232,194,106,.5), 0 3px 0 #5a3d10' }}>ВЕЛЕС</h1>
+        <div className="font-title text-lg sm:text-2xl text-slate-200 mt-1 mb-3">Миссия «Новая земля»</div>
+        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-[640px] mx-auto">
           Князь отправил небольшую дружину переселенцев в неведомые земли. Основайте деревню, освойте окрестные леса, найдите древнее капище в чаще.
           Но земля не пуста: в лесах рыщут волки, в чаще хозяйничает Леший, а неподалёку встала лагерем шайка разбойников. Готовьтесь и к зиме — она не прощает безрассудных.
         </p>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-left text-xs text-slate-300 mt-5 max-w-[680px] mx-auto">
-          <div><b className="text-amber-200">ЛКМ</b> — выбрать · <b className="text-amber-200">рамка</b> — группа</div>
-          <div><b className="text-amber-200">ПКМ</b> — приказ · <b className="text-amber-200">ПКМ по зданию</b> — назначить профессию</div>
-          <div><b className="text-amber-200">WASD / края экрана / ПКМ-тяга</b> — двигать камеру</div>
-          <div><b className="text-amber-200">Колесо</b> — зум · <b className="text-amber-200">Q/E</b> — поворот</div>
-          <div><b className="text-amber-200">Средняя кнопка</b> — вращать и наклонять камеру</div>
-          <div><b className="text-amber-200">X</b> стоять · <b className="text-amber-200">H</b> держать · <b className="text-amber-200">F</b> атака-марш</div>
-          <div><b className="text-amber-200">Пробел</b> — к выбранному / поселению</div>
-          <div><b className="text-amber-200">P</b> пауза · <b className="text-amber-200">1/2/3</b> скорость ×1/×2/×4</div>
+        <div className="hidden [@media(pointer:fine)]:grid grid-cols-2 gap-x-6 gap-y-1 text-left text-xs text-slate-300 mt-5 max-w-[680px] mx-auto">
+          <div><K>ЛКМ</K> — выбрать · <K>рамка</K> — группа</div>
+          <div><K>ПКМ</K> — приказ · <K>ПКМ по зданию</K> — назначить профессию</div>
+          <div><K>WASD / края экрана / ПКМ-тяга</K> — двигать камеру</div>
+          <div><K>Колесо</K> — зум · <K>Q/E</K> — поворот</div>
+          <div><K>Средняя кнопка</K> — вращать и наклонять камеру</div>
+          <div><K>X</K> стоять · <K>H</K> держать · <K>F</K> атака-марш</div>
+          <div><K>Пробел</K> — к выбранному / поселению</div>
+          <div><K>P</K> пауза · <K>1/2/3</K> скорость ×1/×2/×4</div>
         </div>
-        <button className="btn gold !text-lg !px-10 !py-3 mt-6" onClick={onStart}>В путь!</button>
+        <div className="[@media(pointer:fine)]:hidden grid grid-cols-1 gap-y-1.5 text-left text-xs text-slate-300 mt-4 max-w-[420px] mx-auto">
+          <div>👆 <K>Тап</K> — выбрать жителя, здание или район</div>
+          <div>👆 <K>Тап по земле / врагу / зданию</K> с выбранными жителями — приказ</div>
+          <div>↔ <K>Свайп</K> — двигать камеру · 🤏 <K>щипок</K> — зум · <K>два пальца вращают</K> — поворот</div>
+          <div>⏺ <K>Долгое нажатие + протяжка</K> — выделить группу рамкой</div>
+          <div>🔨 Кнопка <K>«Строить»</K> раскрывает меню зодчества, <K>«Ещё»</K> — миссия, земли, дипломатия, скорость</div>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3 mt-5">
+          <button className="btn !text-base !px-5 !min-h-[46px]" onClick={onBack}>← В меню</button>
+          <button className="btn gold !text-lg !px-10 !py-3 !min-h-[46px]" onClick={onStart}>В путь!</button>
+        </div>
         <div className="text-[11px] text-slate-500 mt-3">Сутки длятся 24 минуты: ночь с 20:00 до 4:00. Один сезон — 4.5 минуты.</div>
       </div>
     </div>
@@ -192,7 +204,7 @@ export function EndScreen({ g }: { g: Game }) {
   ];
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto">
-      <div className="panel panel-gold pop-in w-[720px] max-w-[94vw] p-7" style={{ background: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.97) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.97) 70%)' }}>
+      <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ background: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.97) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.97) 70%)' }}>
         <div className="text-center">
           <div className="text-5xl mb-1">{win ? '🏆' : '💀'}</div>
           <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? 'Миссия выполнена!' : 'Поселение погибло'}</h2>

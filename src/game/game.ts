@@ -11,6 +11,7 @@ import { makeBuildingModel } from './buildings';
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, type GameEvent } from './story';
+import { settings, onSettings, pixelRatioFor } from './settings';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
 export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number }
@@ -69,7 +70,7 @@ export class Game {
     this.container = container;
     installFogPatch();
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -107,17 +108,26 @@ export class Game {
     this.resize();
     window.addEventListener('resize', this.resize);
     this.centerOn(this.townhall.x, this.townhall.z, true);
+    this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
     this.clock.start();
     this.loop();
   }
 
   dispose() {
-    this.disposed = true;
+    this.disposed = true; this.offSettings?.();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
     this.input.dispose();
     this.renderer.dispose();
     this.container.innerHTML = '';
+  }
+  hideScene = false; offSettings?: () => void;
+  applySettings() {
+    this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
+    this.sun.castShadow = settings.shadows && settings.quality !== 'low';
+    const sz = settings.quality === 'high' ? 2048 : 1024;
+    if (this.sun.shadow.mapSize.x !== sz) { this.sun.shadow.mapSize.set(sz, sz); this.sun.shadow.map?.dispose(); (this.sun.shadow as any).map = null; }
+    this.resize();
   }
   resize = () => {
     const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
@@ -931,7 +941,7 @@ export class Game {
     }
     const sdt = this.paused ? 0 : real * this.speed;
     this.visuals(real, sdt);
-    this.renderer.render(this.scene, this.camera);
+    if (!this.hideScene) this.renderer.render(this.scene, this.camera);
     this.uiT += real;
     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
   };

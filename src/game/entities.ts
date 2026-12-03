@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BDEFS, UDEFS, unitTitle, type BDef, type ProfId, type Res, type UDef } from './defs';
 import { makeName, makeBanditName, randomFemale } from './names';
-import { makeAnimal, makeLeshy, makeSoldierModel, makeVillagerModel, pose, setCarry, type Parts, boxG } from './models';
+import { makeAnimal, makeLeshy, pose, setCarry, type Parts, boxG } from './models';
+import { makeSoldierModel, makeVillagerModel } from './humans';
 import { makeBuildingModel, makeScaffold } from './buildings';
 import { CS } from './world';
 
@@ -74,7 +75,7 @@ export class Unit {
     if (k === 'villager') this.parts = makeVillagerModel(this.prof, this.seed, this.female);
     else if (k === 'leshy') this.parts = makeLeshy();
     else if (['wolf', 'bear', 'deer', 'boar'].includes(k)) this.parts = makeAnimal(k);
-    else this.parts = makeSoldierModel(k, this.female);
+    else this.parts = makeSoldierModel(k, this.female, this.seed);
     const sc = (this.def.scale ?? 1) * (k === 'leshy' ? 1 : 1.4);
     this.parts.root.scale.multiplyScalar(sc);
     this.group.add(this.parts.root);

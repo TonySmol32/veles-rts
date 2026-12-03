@@ -9,7 +9,7 @@ import { GW, GH, W, H, CS } from '../game/world';
 import { Crosshair, Hammer, Shield, Swords, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag } from 'lucide-react';
 
 /* ---------------- Миникарта ---------------- */
-export function Minimap({ g }: { g: Game }) {
+export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const fogCv = useRef<HTMLCanvasElement | null>(null);
   const ownCv = useRef<HTMLCanvasElement | null>(null);
@@ -71,10 +71,10 @@ export function Minimap({ g }: { g: Game }) {
   };
   return (
     <div className="panel panel-gold p-1.5 pointer-events-auto" onContextMenu={e => e.preventDefault()}>
-      <div className="wc-frame" style={{ width: Wp, height: Hp }}>
-        <canvas ref={ref} width={Wp} height={Hp} className="block cursor-crosshair"
-          onMouseDown={e => { drag.current = true; handle(e); }} onMouseMove={e => { if (drag.current && e.buttons === 1) handle(e); }}
-          onMouseUp={() => (drag.current = false)} onMouseLeave={() => (drag.current = false)} onContextMenu={handle} />
+      <div className="wc-frame" style={{ width: compact ? 200 : Wp, height: compact ? 138 : Hp }}>
+        <canvas ref={ref} width={Wp} height={Hp} className="block cursor-crosshair" style={{ width: '100%', height: '100%', touchAction: 'none' }}
+          onPointerDown={e => { drag.current = true; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); handle(e as any); }} onPointerMove={e => { if (drag.current && (e.buttons === 1 || e.pointerType === 'touch')) handle(e as any); }}
+          onPointerUp={() => (drag.current = false)} onPointerCancel={() => (drag.current = false)} onContextMenu={e => { if ((e.nativeEvent as any).pointerType !== 'touch') handle(e); else e.preventDefault(); }} />
       </div>
     </div>
   );
@@ -171,16 +171,26 @@ function UnitStats({ u, g }: { u: Unit; g: Game }) {
   );
 }
 
-export function SelectionPanel({ g }: { g: Game }) {
+export function selectionTitle(g: Game): { title: string; sub?: string } | null {
   const inp = g.input;
-  const content = (() => {
-    if (inp.selBuilding && !inp.selBuilding.dead) return <BuildingInfo g={g} b={inp.selBuilding} />;
-    if (inp.selUnits.length) return <UnitsInfo g={g} units={inp.selUnits.filter(u => !u.dead)} />;
-    if (inp.selOther && !inp.selOther.dead) return <OtherInfo g={g} u={inp.selOther} />;
-    if (inp.selZone !== null) return <ZoneInfo g={g} zi={inp.selZone} />;
-    return <Overview g={g} />;
-  })();
-  return <div className="panel panel-gold pointer-events-auto w-[640px] max-w-[48vw] h-[196px] p-3 overflow-y-auto">{content}</div>;
+  if (inp.selBuilding && !inp.selBuilding.dead) return { title: inp.selBuilding.def.name, sub: inp.selBuilding.done ? `ур. ${inp.selBuilding.level}` : 'строится' };
+  const us = inp.selUnits.filter(u => !u.dead);
+  if (us.length === 1) return { title: us[0].name, sub: us[0].title };
+  if (us.length > 1) return { title: `Выбрано: ${us.length}` };
+  if (inp.selOther && !inp.selOther.dead) return { title: inp.selOther.name || inp.selOther.def.name };
+  if (inp.selZone !== null) { const z = g.zones[inp.selZone]; return { title: z.explored > 0.05 ? z.def.name : 'Неизведанная земля', sub: z.owner ? 'ваша земля' : 'нейтральная' }; }
+  return null;
+}
+export function SelectionContent({ g }: { g: Game }) {
+  const inp = g.input;
+  if (inp.selBuilding && !inp.selBuilding.dead) return <BuildingInfo g={g} b={inp.selBuilding} />;
+  if (inp.selUnits.length) return <UnitsInfo g={g} units={inp.selUnits.filter(u => !u.dead)} />;
+  if (inp.selOther && !inp.selOther.dead) return <OtherInfo g={g} u={inp.selOther} />;
+  if (inp.selZone !== null) return <ZoneInfo g={g} zi={inp.selZone} />;
+  return <Overview g={g} />;
+}
+export function SelectionPanel({ g }: { g: Game }) {
+  return <div className="panel panel-gold pointer-events-auto w-[640px] max-w-[48vw] h-[196px] p-3 overflow-y-auto @container"><SelectionContent g={g} /></div>;
 }
 
 function Overview({ g }: { g: Game }) {
@@ -189,7 +199,7 @@ function Overview({ g }: { g: Game }) {
   const sold = g.units.filter(u => !u.dead && u.isSoldier);
   const th = g.townhall;
   return (
-    <div className="flex gap-3 h-full">
+    <div className="flex flex-col @lg:flex-row gap-3 @lg:h-full">
       <div className="flex-1 min-w-0">
         <div className="font-title text-amber-200 text-lg leading-none mb-1">Поселение «Новая земля»</div>
         <div className="text-xs text-slate-400 mb-2">ЛКМ — выбрать жителя, здание или район · ПКМ — приказ · Рамка — группа</div>
@@ -202,7 +212,7 @@ function Overview({ g }: { g: Game }) {
           {sold.length > 0 && <button className="btn !py-1 !px-2 !text-xs" onClick={() => g.input.selectUnits(sold)}>⚔️ Дружина <b className="text-amber-300">{sold.length}</b></button>}
         </div>
       </div>
-      <div className="w-52 shrink-0 space-y-1.5 text-xs">
+      <div className="w-full @lg:w-52 @lg:shrink-0 space-y-1.5 text-xs">
         <div className="chip p-2">
           <div className="flex justify-between"><span>Жители</span><b>{g.pop} / {g.housing}</b></div>
           <div className="text-slate-400">Свободных: {g.free} · Работают: {g.working} · Воинов: {g.military}</div>
@@ -311,7 +321,7 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
   const err = g.captureCheck(zi);
   const used = g.buildings.filter(b => b.zone === zi && !b.def.wall && !b.def.gate && b.type !== 'townhall' && !b.dead).length;
   return (
-    <div className="flex gap-3 h-full">
+    <div className="flex flex-col @lg:flex-row gap-3 @lg:h-full">
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-baseline gap-2">
           <div className="font-title text-xl text-amber-200 leading-none">{known ? d.name : 'Неизведанная земля'}</div>
@@ -330,7 +340,7 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
         ) : <div className="text-xs text-slate-400">Отправьте юнитов на разведку (ПКМ по карте), чтобы узнать, что здесь.</div>}
       </div>
       {!z.owner && known && (
-        <div className="w-52 shrink-0 space-y-1.5">
+        <div className="w-full @lg:w-52 @lg:shrink-0 space-y-1.5">
           <div className="text-xs flex justify-between"><span>Цена захвата</span><b className="inline-flex items-center gap-1"><ResIcon r="silver" size={14} />{d.cost}</b></div>
           <div className="text-[11px] text-slate-400">Нужен свободный поселенец. Лимит земель: {g.zonesOwned()}/{g.expansionLimit()}</div>
           {z.capUnit && <Bar v={z.capT} color="#e8c26a" h={14} label="Захват…" />}

@@ -6,6 +6,7 @@ import { CS, GW, GH, W, H } from './world';
 import { clamp, dist } from './util';
 import { makeBuildingModel } from './buildings';
 import { orderAttack, orderMove } from './ai';
+import { settings } from './settings';
 
 const ghostOk = new THREE.MeshStandardMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.55, emissive: 0x2a8a3a, emissiveIntensity: 0.6, depthWrite: false });
 const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.55, emissive: 0x8a2a1a, emissiveIntensity: 0.6, depthWrite: false });
@@ -25,6 +26,13 @@ export class Input {
   rings: THREE.Mesh[] = []; frame: THREE.Group; zoneRing: THREE.Mesh;
   boxEl: HTMLDivElement;
   raycaster = new THREE.Raycaster();
+  /* --- сенсорное управление --- */
+  touchMode = false;
+  tpts = new Map<number, { x: number; y: number }>();
+  tmode: 'none' | 'pending' | 'pan' | 'pinch' | 'box' = 'none';
+  tstart = { x: 0, y: 0, t: 0 }; tlast = { x: 0, y: 0 };
+  pinch = { dist: 0, ang: 0, mx: 0, my: 0 };
+  longT = 0;
 
   constructor(g: Game) {
     this.g = g; this.el = g.renderer.domElement;
@@ -37,6 +45,11 @@ export class Input {
     el.addEventListener('mouseenter', () => { this.mouse.inside = true; });
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('contextmenu', e => e.preventDefault());
+    el.style.touchAction = 'none';
+    el.addEventListener('touchstart', this.onTouchStart, { passive: false });
+    el.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    el.addEventListener('touchend', this.onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
     this.boxEl = document.createElement('div');
@@ -66,7 +79,7 @@ export class Input {
     const v = new THREE.Vector3(x, y, z).project(this.g.camera); const r = this.rect();
     return { x: (v.x * 0.5 + 0.5) * r.width + r.left, y: (-v.y * 0.5 + 0.5) * r.height + r.top, z: v.z };
   }
-  pickUnit(sx: number, sy: number, only?: (u: Unit) => boolean): Unit | null {
+  pickUnit(sx: number, sy: number, only?: (u: Unit) => boolean, pad = 0): Unit | null {
     let best: Unit | null = null, bd = 1e9;
     const camDist = this.g.cam.dist;
     for (const u of this.g.units) {
@@ -76,7 +89,7 @@ export class Input {
       const p = this.project(u.x, u.y + 0.9 * sc, u.z);
       if (p.z > 1) continue;
       const d = Math.hypot(p.x - sx, p.y - sy);
-      const rad = Math.max(13, (22 * sc * 46) / camDist + 4);
+      const rad = Math.max(13, (22 * sc * 46) / camDist + 4) + pad;
       if (d < rad && d < bd) { bd = d; best = u; }
     }
     return best;
@@ -109,6 +122,7 @@ export class Input {
     this.cancelPlacing();
     const def = BDEFS[id]; if (!def) return;
     this.placing = def; this.attackMode = false;
+    if (this.touchMode) this.centerMouse();
     const grp = makeBuildingModel(id);
     grp.traverse(o => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = ghostOk; o.castShadow = false; o.receiveShadow = false; } });
     grp.traverse(o => { if ((o as THREE.Light).isLight) (o as THREE.Light).intensity = 0; });
@@ -280,18 +294,18 @@ export class Input {
     if (this.rmb.down) {
       const dx = e.clientX - this.rmb.lx, dy = e.clientY - this.rmb.ly;
       if (!this.rmb.moved && Math.hypot(e.clientX - this.rmb.x, e.clientY - this.rmb.y) > 6) this.rmb.moved = true;
-      if (this.rmb.moved) this.pan(-dx, -dy);
+      if (this.rmb.moved) this.pan(-dx, -dy, settings.camSpeed);
       this.rmb.lx = e.clientX; this.rmb.ly = e.clientY;
     }
     if (this.mmb.down) {
       const c = this.g.cam;
-      c.ty -= (e.clientX - this.mmb.lx) * 0.006;
+      c.ty -= (e.clientX - this.mmb.lx) * 0.006 * settings.camSpeed;
       c.tp = clamp(c.tp + (e.clientY - this.mmb.ly) * 0.005, 0.32, 1.38);
       this.mmb.lx = e.clientX; this.mmb.ly = e.clientY;
     }
   };
-  pan(dx: number, dy: number) {
-    const c = this.g.cam, k = c.dist * 0.0021;
+  pan(dx: number, dy: number, mul = 1) {
+    const c = this.g.cam, k = c.dist * 0.0021 * mul;
     const fx = -Math.sin(c.ty), fz = -Math.cos(c.ty), rx = Math.cos(c.ty), rz = -Math.sin(c.ty);
     const fk = k / Math.max(0.35, Math.sin(c.tp));
     c.tx = clamp(c.tx + rx * dx * k - fx * dy * fk, 2, W - 2); c.tz = clamp(c.tz + rz * dx * k - fz * dy * fk, 2, H - 2);
@@ -340,8 +354,98 @@ export class Input {
   onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const c = this.g.cam;
-    c.td = clamp(c.td * Math.exp(e.deltaY * 0.0011), 14, 95);
+    c.td = clamp(c.td * Math.exp(e.deltaY * 0.0011 * settings.zoomSpeed), 14, 95);
   };
+
+  /* ---------- сенсорные события ---------- */
+  centerMouse() { const r = this.rect(); this.mouse.x = r.left + r.width / 2; this.mouse.y = r.top + r.height * 0.46; }
+  boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
+    const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
+    const list = this.g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + 0.8, u.z); return p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by; });
+    if (list.length) this.selectUnits(list, add);
+  }
+  /** Масштаб панорамирования «палец = карта» */
+  touchPanK() { const r = this.rect(); return (2 * Math.tan((this.g.camera.fov * Math.PI) / 360)) / (0.0021 * r.height); }
+  onTouchStart = (e: TouchEvent) => {
+    e.preventDefault(); this.touchMode = true; this.mouse.inside = false;
+    for (const t of Array.from(e.changedTouches)) this.tpts.set(t.identifier, { x: t.clientX, y: t.clientY });
+    if (this.tpts.size === 1) {
+      const t = e.changedTouches[0];
+      this.tmode = 'pending'; this.tstart = { x: t.clientX, y: t.clientY, t: performance.now() }; this.tlast = { x: t.clientX, y: t.clientY };
+      clearTimeout(this.longT);
+      if (!this.placing) this.longT = window.setTimeout(() => {
+        if (this.tmode === 'pending') { this.tmode = 'box'; try { navigator.vibrate?.(15); } catch { /* ignore */ } this.drawBox(this.tlast.x, this.tlast.y); }
+      }, 480);
+    } else if (this.tpts.size >= 2) {
+      clearTimeout(this.longT); this.boxEl.style.display = 'none';
+      this.tmode = 'pinch'; this.initPinch();
+    }
+  };
+  initPinch() {
+    const [a, b] = Array.from(this.tpts.values());
+    this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+  drawBox(x: number, y: number) {
+    const r = this.g.container.getBoundingClientRect();
+    const x0 = Math.min(this.tstart.x, x) - r.left, y0 = Math.min(this.tstart.y, y) - r.top;
+    Object.assign(this.boxEl.style, { display: 'block', left: x0 + 'px', top: y0 + 'px', width: Math.abs(x - this.tstart.x) + 'px', height: Math.abs(y - this.tstart.y) + 'px' });
+  }
+  onTouchMove = (e: TouchEvent) => {
+    e.preventDefault();
+    for (const t of Array.from(e.changedTouches)) if (this.tpts.has(t.identifier)) this.tpts.set(t.identifier, { x: t.clientX, y: t.clientY });
+    const c = this.g.cam;
+    if (this.tmode === 'pinch' && this.tpts.size >= 2) {
+      const [a, b] = Array.from(this.tpts.values());
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, ang = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const ratio = d / this.pinch.dist;
+      c.td = clamp(c.td / Math.pow(ratio, settings.zoomSpeed), 14, 95); c.dist = c.td;
+      let da = ang - this.pinch.ang; if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
+      c.ty += da * -1; c.yaw = c.ty;
+      this.pan(-(mx - this.pinch.mx), -(my - this.pinch.my), this.touchPanK() * settings.camSpeed);
+      this.pinch = { dist: d, ang, mx, my };
+      return;
+    }
+    const t = e.changedTouches[0]; if (!t || this.tpts.size !== 1) return;
+    const x = t.clientX, y = t.clientY;
+    if (this.tmode === 'pending' && Math.hypot(x - this.tstart.x, y - this.tstart.y) > 10) { this.tmode = 'pan'; clearTimeout(this.longT); }
+    if (this.tmode === 'pan') this.pan(-(x - this.tlast.x), -(y - this.tlast.y), this.touchPanK() * settings.camSpeed);
+    else if (this.tmode === 'box') this.drawBox(x, y);
+    this.tlast = { x, y };
+  };
+  onTouchEnd = (e: TouchEvent) => {
+    e.preventDefault();
+    const ended = Array.from(e.changedTouches);
+    for (const t of ended) this.tpts.delete(t.identifier);
+    clearTimeout(this.longT);
+    if (this.tpts.size >= 2) { this.initPinch(); return; }
+    if (this.tpts.size === 1) { this.tmode = 'none'; return; }
+    const mode = this.tmode; this.tmode = 'none';
+    const t = ended[0]; if (!t || e.type === 'touchcancel') { this.boxEl.style.display = 'none'; return; }
+    if (mode === 'box') { this.boxEl.style.display = 'none'; this.boxSelect(this.tstart.x, this.tstart.y, t.clientX, t.clientY, false); return; }
+    if (mode === 'pending') this.touchTap(t.clientX, t.clientY);
+  };
+  touchTap(x: number, y: number) {
+    this.mouse.x = x; this.mouse.y = y;
+    if (this.placing) return;
+    if (this.attackMode) { this.leftClick(x, y, false); return; }
+    const sel = this.selUnits.filter(u => !u.dead && u.team === 'player');
+    if (!sel.length) { this.leftClick(x, y, false); return; }
+    const vill = sel.filter(u => u.kind === 'villager'), sold = sel.filter(u => u.kind !== 'villager');
+    const own = this.pickUnit(x, y, u => u.team === 'player', 14);
+    if (own) { this.selectUnits([own]); return; }
+    const foe = this.pickUnit(x, y, u => u.team !== 'player', 14);
+    if (foe) { if (sold.length) this.commandAt(x, y); else this.leftClick(x, y, false); return; }
+    const b = this.pickBuilding(x, y);
+    if (b) {
+      if (!b.done && vill.length) this.commandAt(x, y);
+      else if (b.done && b.def.prof && vill.length) this.commandAt(x, y);
+      else if (b.type === 'townhall' && vill.some(u => u.job)) this.commandAt(x, y);
+      else this.selectBuilding(b);
+      return;
+    }
+    this.commandAt(x, y);
+  }
+  confirmPlace() { if (this.placing) { this.updateGhost(); this.tryPlace(); } }
   onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
@@ -369,7 +473,7 @@ export class Input {
     if (k.has('KeyS') || k.has('ArrowDown')) mz -= 1;
     if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
-    if (this.mouse.inside && !this.rmb.down && !this.mmb.down && !this.lmb.box && document.hasFocus()) {
+    if (settings.edgeScroll && !this.touchMode && this.mouse.inside && !this.rmb.down && !this.mmb.down && !this.lmb.box && document.hasFocus()) {
       const r = this.rect(), m = 10;
       if (this.mouse.x < r.left + m) mx -= 1; if (this.mouse.x > r.right - m) mx += 1;
       if (this.mouse.y < r.top + m) mz += 1; if (this.mouse.y > r.bottom - m) mz -= 1;
@@ -381,7 +485,7 @@ export class Input {
       const fx = -Math.sin(c.ty), fz = -Math.cos(c.ty), rx = Math.cos(c.ty), rz = -Math.sin(c.ty);
       c.tx = clamp(c.tx + (rx * mx + fx * mz) * sp, 2, W - 2); c.tz = clamp(c.tz + (rz * mx + fz * mz) * sp, 2, H - 2);
     }
-    if (this.placing) this.updateGhost();
+    if (this.placing) { if (this.touchMode) this.centerMouse(); this.updateGhost(); }
   }
   updateOverlays() {
     const g = this.g;

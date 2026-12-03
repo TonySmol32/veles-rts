@@ -17,7 +17,49 @@ function cabin(g: G, w: number, d: number, wh: number, x = 0, z = 0, roof: THREE
     add(g, boxG(0.14, 0.45, 0.5), M.win, x + w / 2 + 0.03, y0 + wh * 0.6, z);
     add(g, boxG(0.7, 0.07, 0.18), M.dark, x + w * 0.3, y0 + wh * 0.6 - 0.28, z + d / 2 + 0.08);
   }
+  houseDetails(g, w, d, wh, x, z, alongX, y0, door, rh);
   return y0 + wh + rh;
+}
+/** Резные причелины, коньки, ставни, венцы, труба, крылечко — общие детали для всех срубов */
+function houseDetails(g: G, w: number, d: number, wh: number, x: number, z: number, alongX: boolean, y0: number, door: boolean, rh: number) {
+  const trim = cm(0xe6d8b0, 0.8), shut = cm(0xd9822c, 0.8), flowerP = cm(0xc23a5a, 0.7), leaf = cm(0x4f8a35, 0.9);
+  // швы между венцами
+  for (let i = 1; i < 5; i++) add(g, boxG(w + 0.03, 0.035, d + 0.03), M.dark, x, y0 + (wh * i) / 5, z);
+  // кровля: причелины по скатам и конёк-«коник» (локальная группа повёрнута вдоль конька)
+  const W = alongX ? d : w, D = alongX ? w : d;
+  const gr = new THREE.Group(); gr.position.set(x, y0 + wh, z); gr.rotation.y = alongX ? PI / 2 : 0; g.add(gr);
+  const half = (W + 0.8) / 2, L = Math.hypot(half, rh), ang = Math.atan2(rh, half);
+  for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
+    add(gr, boxG(L + 0.05, 0.1, 0.07), trim, sx * half / 2, rh / 2 + 0.02, sz * ((D + 1.0) / 2 + 0.02), 0, 0, -sx * ang);
+    add(gr, boxG(0.06, 0.08, 0.09), M.dark, sx * (half - 0.05), 0.05, sz * ((D + 1.0) / 2 + 0.03));
+  }
+  for (const sz of [-1, 1]) {
+    const zz = sz * ((D + 1.0) / 2 + 0.05);
+    add(gr, boxG(0.12, 0.4, 0.1), M.dark, 0, rh + 0.02, zz, sz * -0.45, 0, 0);
+    add(gr, sphG(0.1, 1), M.dark, 0, rh + 0.22, zz + sz * 0.1); add(gr, boxG(0.05, 0.05, 0.18), M.dark, 0, rh + 0.2, zz + sz * 0.26);
+    add(gr, boxG(0.7, 0.05, 0.05), trim, 0, rh * 0.45, zz).rotation.z = 0;
+    add(gr, boxG(0.05, 0.4, 0.05), trim, 0, rh * 0.25, zz);
+  }
+  if (!door) return;
+  // окно, ставни, наличники, ящик с цветами
+  const fz = z + d / 2, wx = x + w * 0.3, wy = y0 + wh * 0.6;
+  for (const sx of [-1, 1]) add(g, boxG(0.2, 0.52, 0.05), shut, wx + sx * 0.38, wy, fz + 0.05);
+  add(g, boxG(0.7, 0.07, 0.1), trim, wx, wy + 0.32, fz + 0.06); add(g, boxG(0.8, 0.06, 0.16), trim, wx, wy - 0.3, fz + 0.1);
+  add(g, boxG(0.05, 0.5, 0.06), M.dark, wx, wy, fz + 0.04);
+  add(g, boxG(0.55, 0.12, 0.14), M.wood, wx, wy - 0.4, fz + 0.14);
+  for (let i = 0; i < 4; i++) { add(g, sphG(0.07, 0), i % 2 ? flowerP : cm(0xf2d23a, 0.6), wx - 0.2 + i * 0.13, wy - 0.28, fz + 0.15); add(g, boxG(0.05, 0.1, 0.05), leaf, wx - 0.2 + i * 0.13, wy - 0.33, fz + 0.15); }
+  // дверь: косяки, наличник, ручка, ступени
+  const dx = x, dw = Math.min(0.95, w * 0.3);
+  for (const sx of [-1, 1]) add(g, boxG(0.1, 1.5, 0.16), trim, dx + sx * (dw / 2 + 0.06), y0 + 0.78, fz + 0.06);
+  add(g, boxG(dw + 0.34, 0.12, 0.18), trim, dx, y0 + 1.5, fz + 0.07); add(g, boxG(dw + 0.5, 0.06, 0.24), shut, dx, y0 + 1.6, fz + 0.1);
+  add(g, sphG(0.05, 0), M.gold, dx + dw * 0.32, y0 + 0.72, fz + 0.13);
+  add(g, boxG(dw + 0.3, 0.1, 0.5), M.plank, dx, y0 + 0.05, fz + 0.32); add(g, boxG(dw + 0.5, 0.1, 0.4), M.stone, dx, y0 - 0.02, fz + 0.65);
+  // труба
+  const cx = x - w * 0.28, cz = z - d * 0.2;
+  add(g, boxG(0.5, rh + 0.7, 0.5), M.stoneDk, cx, y0 + wh + rh * 0.55, cz); add(g, boxG(0.64, 0.1, 0.64), M.stone, cx, y0 + wh + rh + 0.28, cz);
+  // дрова у стены и кадка
+  for (let i = 0; i < 3; i++) add(g, cylG(0.08, 0.08, 0.7, 5), M.wood, x + w / 2 + 0.2, 0.1 + i * 0.15, z + d * 0.1 + (i % 2) * 0.12, PI / 2, 0, 0);
+  add(g, cylG(0.22, 0.2, 0.4, 8), M.wood, x - w / 2 - 0.35, 0.2, fz - 0.1); add(g, cylG(0.22, 0.22, 0.04, 8), M.iron, x - w / 2 - 0.35, 0.3, fz - 0.1);
 }
 function fence(g: G, x1: number, z1: number, x2: number, z2: number, h = 0.8) {
   const L = Math.hypot(x2 - x1, z2 - z1), n = Math.max(2, Math.round(L / 0.8));
@@ -358,10 +400,53 @@ const makers: Record<string, (g: G) => void> = {
   },
 };
 
+const extras: Record<string, (g: G) => void> = {
+  townhall(g) {
+    const trim = cm(0xe6d8b0, 0.8);
+    // резные «кони» на коньке, красные стяги по фасаду, факелы и резные столбы
+    for (const sz of [-1, 1]) {
+      const z = -0.6 + sz * 3.0, y = 3.7;
+      add(g, boxG(0.22, 0.9, 0.2), M.dark, 0, y + 0.35, z, sz * -0.4, 0, 0);
+      add(g, sphG(0.22, 1), M.dark, 0, y + 0.85, z + sz * 0.22).scale.set(0.8, 1, 1.5);
+      add(g, boxG(0.1, 0.1, 0.3), M.dark, 0, y + 0.82, z + sz * 0.55);
+      add(g, boxG(0.06, 0.2, 0.06), M.gold, 0, y + 1.1, z + sz * 0.18, 0.3, 0, 0);
+    }
+    for (const sx of [-1.3, 1.3]) { add(g, boxG(0.5, 1.5, 0.05), M.cloth, sx, 1.7, 2.22); add(g, boxG(0.2, 0.2, 0.06), trim, sx, 1.9, 2.25, 0, 0, PI / 4); add(g, boxG(0.56, 0.06, 0.08), M.dark, sx, 2.48, 2.24); }
+    for (const sx of [-1, 1]) { add(g, cylG(0.05, 0.05, 1.4, 5), M.wood, sx * 2.9, 0.9, 4.9); flame(g, sx * 2.9, 1.5, 4.9, 0.6); }
+    for (let i = 0; i < 5; i++) add(g, boxG(0.25, 0.12, 0.22), M.dark, -1.6 + i * 0.8, 2.52, 2.4);
+    for (let i = 0; i < 4; i++) add(g, boxG(3.2 - i * 0.2, 0.12, 0.35), M.stone, 0, 0.1 + 0.1 * (3 - i) + 0.0, 4.35 + i * 0.3 - 0.2);
+  },
+  hut(g) {
+    // грядка, колодец-журавль и сушёные травы — обжитой двор
+    add(g, boxG(1.3, 0.12, 0.7), M.soil, 1.35, 0.06, 1.55);
+    for (let i = 0; i < 5; i++) { add(g, coneG(0.1, 0.35, 4), M.green, 0.9 + i * 0.22, 0.28, 1.55); }
+    add(g, cylG(0.05, 0.05, 1.5, 4), M.wood, -2.1, 0.75, 1.3); add(g, boxG(1.4, 0.05, 0.05), M.wood, -1.8, 1.45, 1.3, 0, 0, 0.18); add(g, cylG(0.12, 0.1, 0.2, 6), M.wood, -1.15, 1.2, 1.3);
+    for (let i = 0; i < 4; i++) add(g, cylG(0.02, 0.02, 0.28, 3), cm([0x6a8a3a, 0xb8a050, 0x8a6a9a, 0x6a8a3a][i]), -0.55 + i * 0.12, 1.55, 0.88);
+  },
+  manor(g) {
+    const trim = cm(0xe6d8b0, 0.8);
+    // галерея-гульбище с резными столбами на башенной части, стяг, колодец
+    for (let i = 0; i < 6; i++) add(g, cylG(0.05, 0.05, 0.6, 4), trim, 0.3 + i * 0.48, 1.9, 2.9);
+    add(g, boxG(2.8, 0.07, 0.07), trim, 1.5, 2.22, 2.9); add(g, boxG(2.8, 0.07, 0.07), trim, 1.5, 1.62, 2.9);
+    for (const sx of [0.1, 2.9]) add(g, cylG(0.1, 0.12, 2.2, 6), M.dark, sx, 1.1, 2.9);
+    add(g, boxG(0.5, 1.2, 0.05), M.cloth, 2.7, 4.0, 1.2); add(g, cylG(0.04, 0.04, 2.0, 4), M.dark, 2.4, 3.8, 1.2);
+    add(g, cylG(0.4, 0.45, 0.5, 8), M.stone, -2.4, 0.25, 2.1); for (const sx of [-1, 1]) add(g, cylG(0.04, 0.04, 1.0, 4), M.wood, -2.4 + sx * 0.4, 0.9, 2.1);
+    add(g, boxG(1.0, 0.06, 0.9), M.wood, -2.4, 1.45, 2.1, 0.4, 0, 0);
+    for (let i = 0; i < 6; i++) add(g, sphG(0.14, 0), cm([0xd8402a, 0xf2b33a, 0xf05a8a][i % 3]), -0.8 + i * 0.35, 0.15, 3.0);
+  },
+  craft(g) {
+    for (let i = 0; i < 3; i++) add(g, boxG(0.9, 0.05, 0.05), M.wood, -2.5, 0.5 + i * 0.4, 1.9);
+    for (const sx of [-1, 1]) add(g, cylG(0.04, 0.04, 1.3, 4), M.wood, -2.5 + sx * 0.45, 0.65, 1.9);
+    add(g, boxG(0.9, 0.5, 0.05), cm(0xb8865a), -2.5, 0.95, 1.9); add(g, boxG(0.7, 0.05, 0.4), M.plank, 2.0, 0.9, 1.7);
+    for (let i = 0; i < 4; i++) add(g, boxG(0.06, 0.3, 0.06), M.iron, 1.8 + i * 0.12, 1.1, 1.7, 0.2, 0, i * 0.2);
+    add(g, boxG(0.9, 0.5, 0.05), M.dark, 0.2, 2.35, 1.6); add(g, boxG(0.3, 0.12, 0.06), M.gold, 0.2, 2.35, 1.64);
+  },
+};
 export function makeBuildingModel(id: string): G {
   const g = new THREE.Group();
   const fn = makers[id];
   if (fn) fn(g);
+  const x = extras[id]; if (x) x(g);
   g.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }

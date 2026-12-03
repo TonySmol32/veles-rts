@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 :root {
@@ -7,7 +7,8 @@
   --ink: #0b1118;
   --panel: rgba(13, 19, 27, 0.86);
 }
-html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #05080c; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #05080c; overscroll-behavior: none; }
+body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 body { font-family: 'Inter', system-ui, sans-serif; color: #e9e4d6; user-select: none; -webkit-user-select: none; }
 .font-title { font-family: 'Philosopher', Georgia, 'Times New Roman', serif; }
 
@@ -57,3 +58,18 @@ body { font-family: 'Inter', system-ui, sans-serif; color: #e9e4d6; user-select:
 
 ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: rgba(232, 194, 106, .35); border-radius: 8px; } ::-webkit-scrollbar-track { background: transparent; }
 canvas { outline: none; }
+
+/* ---- адаптация под мобильные ---- */
+.no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
+.modal-area { position: absolute; left: 0; right: 0; top: 72px; bottom: 226px; }
+.mobile-ui .modal-area { top: 0; bottom: 0; padding: 6px; align-items: center; }
+.mobile-ui .btn { min-height: 40px; font-size: 14px; padding: 6px 12px; }
+.mobile-ui .btn.\!text-xs { font-size: 13px; }
+.mobile-ui .chip { font-size: 12px; }
+.fab { width: 62px; height: 58px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10px; font-weight: 700; color: #f3ecd6;
+  background: linear-gradient(180deg, rgba(40, 52, 68, .96), rgba(14, 20, 28, .96)); border: 1px solid rgba(232, 194, 106, .55); box-shadow: 0 6px 18px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .12); }
+.fab.gold { background: linear-gradient(180deg, #d8a93f, #8f6a1c); color: #1a1205; border-color: #ffe08a; }
+.fab.on { outline: 2px solid rgba(255, 224, 140, .9); }
+.fab:active { transform: scale(.95); }
+.mrow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 15px; font-weight: 600; color: #f3ecd6; background: rgba(255, 255, 255, .05); text-align: left; }
+.mrow:active { background: rgba(255, 255, 255, .15); }
