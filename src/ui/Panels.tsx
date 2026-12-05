@@ -90,7 +90,7 @@ export function BuildPanel({ g }: { g: Game }) {
   return (
     <div className="panel panel-gold p-2 pointer-events-auto w-[330px]">
       <div className="flex items-center justify-between px-1 pb-1.5">
-        <div className="font-title text-amber-200 text-base tracking-wide flex items-center gap-1.5"><Hammer size={15} /> Зодчество</div>
+        <div className="font-title text-amber-200 text-base tracking-wide flex items-center gap-1.5"><Hammer size={15} /> Строительство</div>
         <div className="text-[10px] text-slate-400">ЛКМ — поставить · Shift — серия</div>
       </div>
       <div className="flex gap-1 mb-2">
@@ -109,7 +109,7 @@ export function BuildPanel({ g }: { g: Game }) {
               <button onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
                 className={`relative w-full rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-2 ring-emerald-300/60' : 'border-amber-200/25 hover:border-amber-200/80'} ${afford ? '' : 'opacity-60'}`}
                 style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
-                {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-square object-cover" draggable={false} /> : <div className="aspect-square flex items-center justify-center text-2xl">🏠</div>}
+                {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-2xl">🏠</div>}
                 <div className="absolute bottom-0 inset-x-0 bg-black/70 px-1 py-0.5 text-[9px] leading-tight text-center truncate font-semibold">{d.name}</div>
               </button>
             </Tip>
@@ -240,7 +240,7 @@ function ProfPicker({ g, units }: { g: Game; units: Unit[] }) {
           const free = g.buildings.filter(b => b.done && b.def.prof === p).reduce((a, b) => a + b.slots - b.workers.length, 0);
           const has = g.buildings.some(b => b.done && b.def.prof === p);
           return (
-            <Tip key={p} tip={<div><b className="text-amber-200">{PROFS[p].name}</b><div className="text-slate-300">{PROFS[p].desc}</div><div className="text-slate-400 mt-1">{p === 'free' ? 'Вернуть к зодчеству' : has ? `Свободных мест: ${free}` : `Нужно здание: ${g.profBuilding(p).map(i => BDEFS[i].name).join(' / ')}`}</div></div>}>
+            <Tip key={p} tip={<div><b className="text-amber-200">{PROFS[p].name}</b><div className="text-slate-300">{PROFS[p].desc}</div><div className="text-slate-400 mt-1">{p === 'free' ? 'Вернуть в Градницу' : has ? `Свободных мест: ${free}` : `Нужно здание: ${g.profBuilding(p).map(i => BDEFS[i].name).join(' / ')}`}</div></div>}>
               <button onClick={() => set(p)} className={`btn !px-1.5 !py-1 !text-[11px] ${p !== 'free' && (!has || !free) ? 'off' : ''}`}>{PROF_EMOJI[p]} {PROFS[p].name}</button>
             </Tip>
           );
@@ -404,7 +404,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                     <Tip key={k} tip={<div className="space-y-1"><b className="text-amber-200">{ud.name}</b><div className="text-slate-300">{ud.desc}</div><CostRow cost={ud.cost} g={g} /><div className="text-slate-400">❤ {ud.hp} · ⚔ {ud.dmg} · 🛡 {ud.armor} · ⏱ {ud.train}с · {ud.range > 5 ? 'дальний бой' : 'ближний бой'}</div><div className="text-slate-400">Берёт 1 свободного жителя. Содержание: еда + серебро.</div></div>}>
                       <button className={`flex items-center gap-1.5 btn !p-1 !pr-2 ${can ? '' : 'off'}`} onClick={() => {
                         if (!g.canAfford(ud.cost)) return g.notify('Не хватает ресурсов', 'warn');
-                        if (g.free <= b.queue.length) return g.notify('Нужен свободный житель — освободите работника (ПКМ по Зодчеству)', 'warn');
+                        if (g.free <= b.queue.length) return g.notify('Нужен свободный житель — освободите работника (ПКМ по Граднице)', 'warn');
                         if (b.queue.length >= 4) return;
                         g.pay(ud.cost, 'train'); b.queue.push({ kind: k, t: 0, total: ud.train }); g.emit();
                       }}><Portrait kind={k} size={34} /><span className="text-left text-[11px] leading-tight"><b>{ud.name}</b><br /><CostRow cost={ud.cost} g={g} size={11} /></span></button>

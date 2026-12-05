@@ -1,3 +1,4 @@
+import { MOVE_K } from './scale';
 import { Building, Unit } from './entities';
 import { setCarry } from './models';
 import { dist, lerp } from './util';
@@ -33,7 +34,7 @@ function stepMove(g: Game, u: Unit, dt: number): boolean {
   if (u.pi >= u.path.length) { u.path = []; return false; }
   const p = u.path[u.pi];
   const dx = p.x - u.x, dz = p.z - u.z, d = Math.hypot(dx, dz);
-  let sp = u.def.speed * u.speedMul * g.seasonMul('move') * (g.coldT > 0 && u.team === 'player' ? 0.8 : 1);
+  let sp = u.def.speed * u.speedMul * MOVE_K * g.seasonMul('move') * (g.coldT > 0 && u.team === 'player' ? 0.8 : 1);
   if (u.carry) sp *= 0.92;
   if (u.fleeT > 0) sp *= 1.15;
   if (u.flags.slow) sp *= 0.5;
@@ -87,7 +88,7 @@ function engage(g: Game, u: Unit, t: Unit | Building, dt: number): 'moving' | 'a
   if (u.swing > 0) {
     u.swing -= dt;
     if (u.swing <= 0 && !(t as any).dead && d < reach + 1.2) {
-      if (u.def.ranged) g.shoot(u, t, u.def.dmg, u.x, u.y + 1.5, u.z);
+      if (u.def.ranged) g.shoot(u, t, u.def.dmg, u.x, u.y + u.bodyH * 0.7, u.z);
       else g.damage(u, t, u.def.dmg);
     }
   }

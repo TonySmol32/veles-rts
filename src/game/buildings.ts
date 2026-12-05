@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { add, boxG, cylG, sphG, coneG, prismG, M, cm } from './models';
+import { gltfOf } from './assets';
+import { BDEFS } from './defs';
+import { CS } from './world';
+import { FX, applySnow } from './fx';
 
 type G = THREE.Group;
 const PI = Math.PI;
@@ -442,12 +446,131 @@ const extras: Record<string, (g: G) => void> = {
     add(g, boxG(0.9, 0.5, 0.05), M.dark, 0.2, 2.35, 1.6); add(g, boxG(0.3, 0.12, 0.06), M.gold, 0.2, 2.35, 1.64);
   },
 };
+/* ---------- собственные GLB-здания ---------- */
+const GLB_FILE: Record<string, string> = {
+  townhall: 'grad', hut: 'izba', manor: 'usad', craft: 'remes', farm: 'ferma', lodge: 'ohot', sawmill: 'lesop', pier: 'ribak', warehouse: 'sklad', barracks: 'kazar', armory: 'oruj',
+  stable: 'konush', market: 'rinok', quarry: 'kamenol', mine: 'rudn',
+};
+/** дымоходы: [x, y, z] в долях габарита (ширина, высота, глубина) от центра, у основания — y=0 */
+const GLB_SMOKE: Record<string, number[][]> = {
+  townhall: [[-0.12, 0.92, -0.2]], hut: [[-0.1, 0.98, -0.12]], manor: [[-0.12, 0.95, -0.1]], craft: [[0.0, 0.95, -0.12]], farm: [[-0.3, 0.9, -0.12]],
+  lodge: [[-0.05, 0.95, -0.1]], sawmill: [], pier: [[-0.05, 0.92, -0.1]], warehouse: [], barracks: [[-0.3, 0.92, -0.05], [0, 0.92, -0.05], [0.3, 0.92, -0.05]], armory: [[0.0, 0.92, -0.12]],
+  stable: [], market: [], quarry: [[0.04, 0.9, -0.02]], mine: [],
+};
+const glbCache = new Map<string, THREE.Group>();
+function glbBuilding(id: string): THREE.Group | null {
+  const file = GLB_FILE[id]; if (!file) return null;
+  let base = glbCache.get(id);
+  if (!base) {
+    const gl = gltfOf(file); if (!gl) return null;
+    const src = gl.scene.clone(true);
+    const box = new THREE.Box3().setFromObject(src);
+    const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+    const def = BDEFS[id];
+    const fw = def.size[0] * CS, fd = def.size[1] * CS;
+    const k = Math.min(fw / size.x, fd / size.z) * 1.04;
+    const inner = new THREE.Group();
+    inner.add(src); src.position.set(-ctr.x, -box.min.y - 0.02 / k, -ctr.z);
+    inner.scale.setScalar(k);
+    base = new THREE.Group(); base.add(inner);
+    base.userData.size = new THREE.Vector3(size.x * k, size.y * k, size.z * k);
+    glbCache.set(id, base);
+  }
+  const g = base.clone(true);
+  const sz = base.userData.size as THREE.Vector3;
+  g.userData.smoke = (GLB_SMOKE[id] ?? []).map(p => [p[0] * sz.x, p[1] * sz.y, p[2] * sz.z]);
+  // у каждого здания свои материалы: ночью в окнах загорается тёплый свет (с дрожанием), зимой на крыше лежит снег
+  const wins: THREE.MeshStandardMaterial[] = [];
+  g.traverse(o => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    const mat = (me.material as THREE.MeshStandardMaterial).clone();
+    const em = mat.map ? windowEmissive(file, mat.map) : null;
+    if (em) { mat.emissiveMap = em; mat.emissive.setRGB(1, 1, 1); mat.emissiveIntensity = 0; wins.push(mat); }
+    applySnow(mat, { lo: 0.5, hi: 0.76 });
+    me.material = mat;
+  });
+  const ph = Math.random() * 100;
+  let li: THREE.PointLight | null = null;
+  if (id === 'townhall') {
+    // тёплый свет у крыльца градницы — вечером и ночью разгорается (яркость задаёт game.ts)
+    li = new THREE.PointLight(0xff9a40, 0.0, 16); li.position.set(0, 1.6, sz.z * 0.5 + 0.6); g.add(li);
+    li.userData.base = 0; g.userData.light = li;
+  }
+  g.userData.update = (t: number) => {
+    // лёгкое «дрожание» живого огня: несколько несинхронных синусов
+    const fl = 0.9 + Math.sin(t * 8.3 + ph) * 0.06 + Math.sin(t * 21.7 + ph * 1.7) * 0.045 + Math.sin(t * 3.1 + ph * 0.6) * 0.05 + (Math.sin(t * 47 + ph * 3.1) > 0.93 ? -0.07 : 0);
+    const e = FX.windowGlow * fl * 4.6;
+    for (const m of wins) m.emissiveIntensity = e;
+    if (li) li.intensity = li.userData.base * (0.85 + Math.sin(t * 17) * 0.1 + Math.sin(t * 7.3) * 0.08);
+  };
+  return g;
+}
+
+/** Эмиссивная карта окон: «стёкла» в текстуре модели — тёмно-синие пятна; на карте они светятся тёплым. */
+const emisCache = new Map<string, THREE.Texture | null>();
+function windowEmissive(file: string, map: THREE.Texture): THREE.Texture | null {
+  if (emisCache.has(file)) return emisCache.get(file)!;
+  let tex: THREE.Texture | null = null;
+  try {
+    const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const c = cv.getContext('2d', { willReadFrequently: true })!;
+    c.drawImage(map.image as any, 0, 0, S, S);
+    const im = c.getImageData(0, 0, S, S), d = im.data; let found = 0;
+    const n = S * S, mask = new Uint8Array(n), mxa = new Uint8Array(n);
+    for (let p = 0; p < n; p++) {
+      const o = p * 4, r = d[o], g = d[o + 1], b = d[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      mxa[p] = mx;
+      const glass = b > r * 1.12 && b > g * 0.98 && mx < 150 && mx > 26 && (mx - mn) / mx > 0.14;
+      if (glass) { mask[p] = Math.round(255 * Math.min(1, 0.72 + mx / 300)); found++; }
+    }
+    // свет «выплёскивается» на тёмные пятна вокруг стёкол (рамы, провалы плохой текстуры): условное расширение маски по тёмным пикселям
+    for (let it = 0; it < 4; it++) {
+      const nm = mask.slice();
+      for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+        const p = y * S + x; if (mask[p] || mxa[p] > 84) continue;
+        const nb = Math.max(mask[p - 1], mask[p + 1], mask[p - S], mask[p + S]);
+        if (nb) nm[p] = nb * 0.93;
+      }
+      mask.set(nm);
+    }
+    for (let p = 0; p < n; p++) { const o = p * 4, m = mask[p]; d[o] = m; d[o + 1] = m * 0.69; d[o + 2] = m * 0.3; d[o + 3] = 255; }
+    if (found > 40) {
+      c.putImageData(im, 0, 0);
+      const cv2 = document.createElement('canvas'); cv2.width = cv2.height = S;
+      const c2 = cv2.getContext('2d')!; c2.filter = 'blur(0.7px)'; c2.drawImage(cv, 0, 0);
+      tex = new THREE.CanvasTexture(cv2);
+      tex.flipY = map.flipY; tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = map.wrapS; tex.wrapT = map.wrapT; tex.channel = map.channel;
+    }
+  } catch (e) { console.warn('window emissive failed', file, e); }
+  emisCache.set(file, tex);
+  return tex;
+}
+
+/** снежные копии процедурных материалов (для зданий без GLB) */
+const snowCache = new Map<THREE.Material, THREE.Material>();
+function snowy(m: THREE.Material) {
+  let c = snowCache.get(m);
+  if (!c) { c = m.clone(); applySnow(c, { lo: 0.5, hi: 0.76 }); snowCache.set(m, c); }
+  return c;
+}
+
 export function makeBuildingModel(id: string): G {
+  const glb = glbBuilding(id);
+  if (glb) {
+    glb.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return glb;
+  }
   const g = new THREE.Group();
   const fn = makers[id];
   if (fn) fn(g);
   const x = extras[id]; if (x) x(g);
-  g.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const crops = (g.userData.crops ?? []) as THREE.Material[];
+  g.traverse(o => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    const m = me.material as THREE.MeshStandardMaterial;
+    if (m.isMeshStandardMaterial && m !== M.win && !crops.includes(m) && !(m.emissiveIntensity > 0)) me.material = snowy(m);
+  });
   return g;
 }
 export function makeScaffold(w: number, d: number, h: number) {

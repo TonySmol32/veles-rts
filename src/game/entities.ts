@@ -5,6 +5,7 @@ import { makeAnimal, makeLeshy, pose, setCarry, type Parts, boxG } from './model
 import { makeSoldierModel, makeVillagerModel } from './humans';
 import { makeBuildingModel, makeScaffold } from './buildings';
 import { CS } from './world';
+import { unitScale, unitHeight, MOVE_K } from './scale';
 
 export type Team = 'player' | 'enemy' | 'wild';
 export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number }
@@ -55,6 +56,8 @@ export class Unit {
   flags: Record<string, any> = {};
   killedBy: Unit | null = null;
   female = false; name = '';
+  /** высота тела в мировых единицах (для полосок здоровья, прицеливания, выбора) */
+  bodyH = 1;
   constructor(kind: string, team: Team, x: number, z: number, female?: boolean) {
     this.kind = kind; this.def = UDEFS[kind]; this.team = team;
     if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
@@ -76,10 +79,13 @@ export class Unit {
     else if (k === 'leshy') this.parts = makeLeshy();
     else if (['wolf', 'bear', 'deer', 'boar'].includes(k)) this.parts = makeAnimal(k);
     else this.parts = makeSoldierModel(k, this.female, this.seed);
-    const sc = (this.def.scale ?? 1) * (k === 'leshy' ? 1 : 1.4);
+    // размеры существ подобраны под двери GLB-зданий (см. scale.ts)
+    const sc = unitScale(k, this.def.scale ?? 1);
+    this.bodyH = unitHeight(k, this.def.scale ?? 1);
     this.parts.root.scale.multiplyScalar(sc);
     this.group.add(this.parts.root);
-    this.bar.position.y = (k === 'leshy' ? 4.4 : k === 'bear' ? 1.4 * sc + 0.6 : ['wolf', 'deer', 'boar'].includes(k) ? 1.1 * sc + 0.4 : 1.75 * sc + 0.3);
+    this.bar.position.y = this.bodyH + (k === 'leshy' ? 0.5 : 0.32);
+    this.bar.scale.setScalar(k === 'leshy' ? 1.2 : 0.7);
     if (this.carry) setCarry(this.parts, this.carry.res);
   }
   setKind(kind: string) {
@@ -96,7 +102,8 @@ export class Unit {
   get verbDied() { return this.female ? 'погибла' : 'погиб'; }
   get isSoldier() { return this.team === 'player' && this.kind !== 'villager'; }
   animate(dt: number, mode: string) {
-    this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 10 : 8) : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);
+    if (this.parts.rig) { if (this.group.visible) this.parts.rig.step(dt, mode, this.def.speed * this.speedMul); return; }
+    this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 13 : 10.5) * MOVE_K : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);
     pose(this.parts, mode, this.ph, undefined);
   }
 }
@@ -117,19 +124,26 @@ export class Building {
   cd = 0; growT = 0; spot: { x: number; z: number } | null = null; door = { x: 0, z: 0 };
   smokeT = 0; smokeAt: number[][] = []; selected = false; stallMsg = '';
   buff = 0; ritualT = 0;
-  constructor(type: string, cx: number, cz: number, preDone = false) {
+  /** поворот здания: 0..3 (×90°); при нечётном w и h меняются местами, «лицо» здания смотрит на +Z → +X → −Z → −X */
+  rot = 0;
+  constructor(type: string, cx: number, cz: number, preDone = false, rot = 0) {
     this.type = type; this.def = BDEFS[type];
-    this.cx = cx; this.cz = cz; this.w = this.def.size[0]; this.h = this.def.size[1];
+    this.rot = ((rot % 4) + 4) % 4;
+    const odd = this.rot % 2 === 1;
+    this.cx = cx; this.cz = cz; this.w = odd ? this.def.size[1] : this.def.size[0]; this.h = odd ? this.def.size[0] : this.def.size[1];
     this.x = (cx + this.w / 2) * CS; this.z = (cz + this.h / 2) * CS;
     this.maxHp = this.hp = this.def.hp;
-    this.door = { x: this.x, z: this.z + (this.h * CS) / 2 + 1.1 };
+    const ang = (this.rot * Math.PI) / 2, fs = Math.sin(ang), fc = Math.cos(ang);
+    const reach = ((odd ? this.w : this.h) * CS) / 2 + 1.1;
+    this.door = { x: this.x + fs * reach, z: this.z + fc * reach };
     this.model = makeBuildingModel(type);
+    this.model.rotation.y = ang;
     this.group.add(this.model);
     this.scaffold = makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, 3.2);
     this.group.add(this.scaffold);
     this.group.add(this.bar);
     this.bar.position.set(0, 4.6, 0);
-    this.smokeAt = this.model.userData.smoke ?? [];
+    this.smokeAt = ((this.model.userData.smoke ?? []) as number[][]).map(p => [p[0] * fc + p[2] * fs, p[1], -p[0] * fs + p[2] * fc]);
     this.group.userData.building = this;
     this.setProgress(preDone ? 1 : 0);
     if (preDone) { this.done = true; this.progress = 1; }

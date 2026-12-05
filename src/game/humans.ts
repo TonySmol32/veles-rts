@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './util';
 import { plankTex, buildTool, makeCarry, cm, type Parts, type HumanOpts } from './models';
+import { makeRigHuman, charactersReady, HAIR_PALETTE } from './rig';
 
 /* =====================================================================
    Люди: сглаженные «органичные» формы, процедурные текстуры, волосы, бороды.
@@ -104,6 +105,8 @@ const FEM_TORSO = [[0.001, 0.5], [0.2, 0.5], [0.215, 0.62], [0.185, 0.78], [0.18
 const SARAFAN = [[0.2, 1.13], [0.196, 1.07], [0.188, 0.96], [0.19, 0.84], [0.21, 0.7], [0.27, 0.5], [0.34, 0.3], [0.395, 0.12], [0.4, 0.06]];
 
 export function makeHumanoid(o: HumanOpts): Parts {
+  // основной путь — собственные модели krestyan / krestyan2 на скелете Mixamo; процедурный человечек — запасной
+  if (charactersReady()) { const rg = makeRigHuman(o); if (rg) return rg; }
   const seed = o.seed ?? 0, rs = rng(seed * 31 + 11);
   const fem = !!o.female, ch = o.chunky ?? 1;
   const skinC = o.skin ?? '#e8b890', shirtC = o.shirt, pantsC = o.pants, trimC = o.trim ?? '#b3302a';
@@ -346,7 +349,7 @@ export function makeHumanoid(o: HumanOpts): Parts {
 /* ---------- профессии и воины ---------- */
 export function makeVillagerModel(prof: string, seed: number, female = false): Parts {
   const skin = ['#e8b890', '#dba67a', '#efc7a0'][seed % 3];
-  const hair = female ? ['#6a4424', '#3a2a1a', '#a8742c', '#d2a85a', '#8a4a24'][seed % 5] : ['#6a4424', '#3a2a1a', '#a8742c', '#b88a44'][seed % 4];
+  const hair = HAIR_PALETTE[(seed + (female ? 5 : 0)) % HAIR_PALETTE.length];
   const base: HumanOpts = { shirt: '#ece4d0', pants: '#4a6a9a', skin, hair, hatKind: 'band', beard: seed % 3 !== 1 ? hair : undefined, seed };
   const fem = (o: HumanOpts): HumanOpts => {
     if (!female) return o;
@@ -355,7 +358,7 @@ export function makeVillagerModel(prof: string, seed: number, female = false): P
     return r;
   };
   switch (prof) {
-    case 'free': return makeHumanoid(fem(female ? { ...base, tool: 'basket' } : { ...base, pants: '#6a4a30', tool: undefined }));
+    case 'free': return makeHumanoid(fem(female ? { ...base, tool: 'basket', keepClothes: true } : { ...base, pants: '#6a4a30', tool: undefined, keepClothes: true }));
     case 'farmer': return makeHumanoid(fem(female ? { ...base, pants: '#9a4a30', tool: 'scythe', apron: '#e8dcc0' } : { ...base, shirt: '#e9dcb0', pants: '#6a4a30', hatKind: 'straw', tool: 'fork' }));
     case 'lumberjack': return makeHumanoid(fem({ ...base, hatKind: 'fur', hat: '#7a5a3a', tool: 'axe', beard: '#7a4a24', chunky: 1.12, shirt: '#d9c9a8', trim: '#3a5a8a' }));
     case 'hunter': return makeHumanoid(fem({ ...base, shirt: '#6a7a4a', pants: '#4a3a28', hatKind: 'hood', hat: '#4a5a34', tool: 'bow', quiver: true, cloak: '#5a4630', beard: seed % 2 ? hair : undefined, trim: '#d9d0b8' }));
@@ -386,7 +389,7 @@ function soldierBase(kind: string): HumanOpts {
 export function makeSoldierModel(kind: string, female = false, seed = 0): Parts {
   const p = soldierBase(kind);
   const skin = p.skin ?? ['#e8b890', '#dba67a', '#efc7a0'][seed % 3];
-  const hair = ['#6a4424', '#3a2a1a', '#a8742c', '#b88a44', '#8a4a24'][seed % 5];
+  const hair = HAIR_PALETTE[(seed * 3 + 1) % HAIR_PALETTE.length];
   const o: HumanOpts = { ...p, seed, skin, hair };
   return makeHumanoid(female ? { ...o, female: true, beard: undefined, chunky: Math.min(o.chunky ?? 1, 1.1) } : o);
 }

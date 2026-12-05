@@ -1,0 +1,416 @@
+import { MOVE_K } from './scale';
+import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { gltfOf } from './assets';
+import { add, boxG, buildTool, coneG, cylG, makeCarry, sphG, type HumanOpts, type Parts } from './models';
+import { rng } from './util';
+
+/* =====================================================================
+   Крестьяне из krestyan.glb (муж.) и krestyan2.glb (жен.) — скелет Mixamo.
+   В файлах есть только Walking/Running, поэтому остальные анимации
+   (покой, работа с разными орудиями, бой, танец) собираются здесь из
+   поворотов костей поверх «нейтральной» позы шага.
+   Профессии отличаются предметами в руках, шапками, бронёй, плащами и
+   перекраской рубахи / штанов / волос прямо в шейдере.
+   ===================================================================== */
+
+const BONES = {
+  hips: 'mixamorigHips', spine: 'mixamorigSpine', spine1: 'mixamorigSpine1', spine2: 'mixamorigSpine2', neck: 'mixamorigNeck', head: 'mixamorigHead',
+  lSh: 'mixamorigLeftShoulder', lArm: 'mixamorigLeftArm', lFore: 'mixamorigLeftForeArm', lHand: 'mixamorigLeftHand',
+  rSh: 'mixamorigRightShoulder', rArm: 'mixamorigRightArm', rFore: 'mixamorigRightForeArm', rHand: 'mixamorigRightHand',
+  lUp: 'mixamorigLeftUpLeg', lLeg: 'mixamorigLeftLeg', lFoot: 'mixamorigLeftFoot',
+  rUp: 'mixamorigRightUpLeg', rLeg: 'mixamorigRightLeg', rFoot: 'mixamorigRightFoot',
+} as const;
+type K = keyof typeof BONES;
+const KEYS = Object.keys(BONES) as K[];
+type V3 = [number, number, number];
+type Pose = Partial<Record<K, V3>>;
+
+interface CharData {
+  name: string; src: THREE.Object3D; mesh: THREE.SkinnedMesh;
+  walk: THREE.AnimationClip; run: THREE.AnimationClip;
+  nq: Record<K, THREE.Quaternion>;      // нейтральные локальные повороты
+  pwq: Record<K, THREE.Quaternion>;     // мировой поворот родителя в нейтральной позе
+  wq: Record<K, THREE.Quaternion>;      // мировой поворот кости
+  wp: Record<K, THREE.Vector3>;         // мировое положение кости
+  allNq: Map<string, THREE.Quaternion>; // все кости (пальцы и т.п.)
+  hipsPos: THREE.Vector3;
+  crown: number; crownZ: number;
+  headY: number; braid: boolean;
+  clips: Map<string, THREE.AnimationClip>;
+  mats: Map<string, THREE.Material>;
+}
+const chars = new Map<string, CharData | null>();
+
+/* ---------------- подготовка модели ---------------- */
+function prep(name: string): CharData | null {
+  const gl = gltfOf(name); if (!gl) return null;
+  const src = gl.scene; src.updateMatrixWorld(true);
+  let mesh: THREE.SkinnedMesh | null = null;
+  src.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+  if (!mesh) return null;
+  const sm = mesh as THREE.SkinnedMesh;
+  sm.skeleton.update();
+  // положение вершин в T-позе → для масок перекраски (волосы / рубаха / штаны)
+  const geo = sm.geometry, n = geo.attributes.position.count, arr = new Float32Array(n * 3), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { sm.getVertexPosition(i, v); arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z; }
+  geo.setAttribute('aRest', new THREE.BufferAttribute(arr, 3));
+  const byName = new Map<string, THREE.Object3D>(); sm.skeleton.bones.forEach(b => byName.set(b.name, b));
+  const walk = gl.animations.find(a => a.name === 'Walking') ?? gl.animations[0];
+  const run = gl.animations.find(a => a.name === 'Running') ?? walk;
+  // нейтральная поза: кадр шага, где ноги сведены
+  const mixer = new THREE.AnimationMixer(src), act = mixer.clipAction(walk); act.play();
+  const lf = byName.get(BONES.lFoot)!, rf = byName.get(BONES.rFoot)!, a = new THREE.Vector3(), b = new THREE.Vector3();
+  let best = 0, bd = 1e9;
+  for (let i = 0; i <= 48; i++) {
+    act.time = (walk.duration * i) / 48; mixer.update(0); src.updateMatrixWorld(true);
+    lf.getWorldPosition(a); rf.getWorldPosition(b);
+    const d = Math.abs(a.z - b.z) + Math.abs(a.y - b.y) * 0.6; if (d < bd) { bd = d; best = act.time; }
+  }
+  act.time = best; mixer.update(0); src.updateMatrixWorld(true);
+  const nq = {} as CharData['nq'], pwq = {} as CharData['pwq'], wq = {} as CharData['wq'], wp = {} as CharData['wp'];
+  for (const k of KEYS) {
+    const bone = byName.get(BONES[k])!;
+    nq[k] = bone.quaternion.clone(); wq[k] = bone.getWorldQuaternion(new THREE.Quaternion()); wp[k] = bone.getWorldPosition(new THREE.Vector3());
+    pwq[k] = bone.parent ? bone.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+  }
+  const allNq = new Map<string, THREE.Quaternion>(); sm.skeleton.bones.forEach(bn => allNq.set(bn.name, bn.quaternion.clone()));
+  const hipsPos = (byName.get(BONES.hips) as THREE.Object3D).position.clone();
+  const top = byName.get('mixamorigHeadTop_End')!.getWorldPosition(new THREE.Vector3());
+  mixer.stopAllAction(); mixer.uncacheRoot(src);
+  const female = name === 'krestyan2';
+  return {
+    name, src, mesh: sm, walk, run, nq, pwq, wq, wp, allNq, hipsPos,
+    crown: top.y - wp.head.y, crownZ: top.z - wp.head.z,
+    headY: female ? 1.33 : 1.25, braid: female,
+    clips: new Map(), mats: new Map(),
+  };
+}
+function data(name: string) { if (!chars.has(name)) chars.set(name, prep(name)); return chars.get(name) ?? null; }
+export function charactersReady() { return !!(gltfOf('krestyan') && gltfOf('krestyan2')); }
+
+/* ---------------- перекраска волос / рубахи / штанов ---------------- */
+const baseCol = (hex?: string) => new THREE.Color(hex ?? '#ffffff');
+const lumOf = (c: THREE.Color) => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+
+function charMaterial(d: CharData, hair?: string, shirt?: string, pants?: string): THREE.Material {
+  const key = `${hair ?? ''}|${shirt ?? ''}|${pants ?? ''}`;
+  let m = d.mats.get(key); if (m) return m;
+  const mat = (d.mesh.material as THREE.MeshStandardMaterial).clone();
+  mat.roughness = 1; mat.metalness = 0.0; mat.metalnessMap = null as any;
+  const U = {
+    uHair: { value: baseCol(hair) }, uShirt: { value: baseCol(shirt) }, uPants: { value: baseCol(pants) },
+    uFlags: { value: new THREE.Vector3(hair ? 1 : 0, shirt ? 1 : 0, pants ? 1 : 0) },
+    uHeadY: { value: d.headY }, uBraid: { value: d.braid ? 1 : 0 },
+  };
+  mat.customProgramCacheKey = () => 'rigchar';
+  mat.onBeforeCompile = function (shader: any, renderer: any) {
+    (THREE.Material.prototype as any).onBeforeCompile?.call(this, shader, renderer);
+    Object.assign(shader.uniforms, U);
+    shader.vertexShader = 'attribute vec3 aRest;\nvarying vec3 vRest;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = aRest;');
+    shader.fragmentShader = 'uniform vec3 uHair; uniform vec3 uShirt; uniform vec3 uPants; uniform vec3 uFlags; uniform float uHeadY; uniform float uBraid; varying vec3 vRest;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 c0 = diffuseColor.rgb, c = c0;
+        float lum = dot(c0, vec3(0.2126, 0.7152, 0.0722));
+        float mx = max(c0.r, max(c0.g, c0.b)), mn = min(c0.r, min(c0.g, c0.b));
+        float sat = (mx - mn) / max(mx, 1e-4);
+        if (uFlags.x > 0.5) {
+          float reg = step(uHeadY, vRest.y);
+          reg = max(reg, uBraid * step(0.86, vRest.y) * step(abs(vRest.x), 0.2) * step(vRest.z, -0.03));
+          float cls = (1.0 - smoothstep(0.10, 0.19, lum)) * smoothstep(0.10, 0.30, c0.g / max(c0.r, 1e-4));
+          c = mix(c, uHair * clamp(lum / 0.05, 0.35, 1.9), reg * cls);
+        }
+        if (uFlags.y > 0.5) {
+          float reg = step(vRest.y, 1.32) * step(0.3, vRest.y);
+          float gr = c0.g / max(c0.r, 1e-4);
+          float cls = smoothstep(0.22, 0.38, lum) * smoothstep(0.64, 0.78, gr);
+          c = mix(c, uShirt * clamp(lum / 0.55, 0.5, 1.3), reg * cls);
+        }
+        if (uFlags.z > 0.5) {
+          float reg = step(vRest.y, 0.95) * step(0.2, vRest.y);
+          float cls = (1.0 - smoothstep(0.07, 0.13, lum)) * (1.0 - smoothstep(0.22, 0.34, sat));
+          c = mix(c, uPants * clamp(lum / 0.035, 0.4, 1.7), reg * cls);
+        }
+        diffuseColor.rgb = c;
+      }`);
+  };
+  d.mats.set(key, mat);
+  return mat;
+}
+
+/* ---------------- генератор клипов ---------------- */
+const sm = (x: number) => x * x * (3 - 2 * x);
+function kf(u: number, pts: number[][]): number {
+  if (u <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) { const [u0, v0] = pts[i - 1], [u1, v1] = pts[i]; return v0 + (v1 - v0) * sm((u - u0) / Math.max(1e-6, u1 - u0)); }
+  return pts[pts.length - 1][1];
+}
+const S = (u: number, k = 1, ph = 0) => Math.sin((u * k + ph) * Math.PI * 2);
+
+interface PP { a: number; f: number; pitch: number; lean: number; twist: number; la: number; lf: number; lOut: number; rOut: number; crouch: number; hx: number; hy: number; roll: number; hipY: number; lWrist: number }
+const DEF: PP = { a: 0.3, f: 1.1, pitch: 0, lean: 0.04, twist: 0, la: 0.05, lf: 0.2, lOut: 0.1, rOut: 0.12, crouch: 0, hx: 0, hy: 0, roll: 0, hipY: 0, lWrist: 0 };
+/** параметры → позы костей. a/f — подъём плеча и сгиб локтя вперёд; pitch — желаемый наклон орудия (0 — вертикально) */
+function mkPose(p: Partial<PP>): { P: Pose; hip: number } {
+  const o = { ...DEF, ...p }, P: Pose = {};
+  P.rArm = [-o.a, 0, -o.rOut]; P.rFore = [-o.f, 0, 0]; P.rHand = [o.pitch + o.a + o.f - o.lean, 0, 0];
+  P.lArm = [-o.la, 0, o.lOut]; P.lFore = [-o.lf, 0, 0]; P.lHand = [o.lWrist, 0, 0];
+  P.spine = [o.lean * 0.35, o.twist / 3, o.roll * 0.3]; P.spine1 = [o.lean * 0.35, o.twist / 3, o.roll * 0.3]; P.spine2 = [o.lean * 0.3, o.twist / 3, o.roll * 0.4];
+  P.head = [o.hx - o.lean * 0.55, o.hy, -o.roll * 0.4];
+  let hip = o.hipY;
+  if (o.crouch) { const c = o.crouch * 0.6; P.lUp = [-c, 0, 0]; P.rUp = [-c, 0, 0]; P.lLeg = [c * 2, 0, 0]; P.rLeg = [c * 2, 0, 0]; P.lFoot = [-c, 0, 0]; P.rFoot = [-c, 0, 0]; hip -= 0.65 * (1 - Math.cos(c)); }
+  return { P, hip };
+}
+
+function quatsFor(d: CharData, P: Pose): Map<K, THREE.Quaternion> {
+  const out = new Map<K, THREE.Quaternion>(), e = new THREE.Euler(), D = new THREE.Quaternion();
+  for (const k of KEYS) {
+    const dl = P[k]; if (!dl) continue;
+    e.set(dl[0], dl[1], dl[2], 'XYZ'); D.setFromEuler(e);
+    out.set(k, d.pwq[k].clone().invert().multiply(D).multiply(d.pwq[k]).multiply(d.nq[k]));
+  }
+  return out;
+}
+
+function buildClip(d: CharData, name: string, dur: number, fn: (u: number) => { P: Pose; hip: number }): THREE.AnimationClip {
+  const N = Math.max(10, Math.round(dur * 24)), times: number[] = [], vals = new Map<K, number[]>(), hv: number[] = [];
+  KEYS.forEach(k => vals.set(k, []));
+  for (let i = 0; i <= N; i++) {
+    const u = i / N; times.push(u * dur);
+    const r = fn(u), qs = quatsFor(d, r.P);
+    for (const k of KEYS) { const q = qs.get(k) ?? d.nq[k]; vals.get(k)!.push(q.x, q.y, q.z, q.w); }
+    hv.push(d.hipsPos.x, d.hipsPos.y + r.hip, d.hipsPos.z);
+  }
+  const tracks: THREE.KeyframeTrack[] = [];
+  const keyNames = new Set<string>(KEYS.map(k => BONES[k]));
+  for (const k of KEYS) tracks.push(new THREE.QuaternionKeyframeTrack(`${BONES[k]}.quaternion`, times, vals.get(k)!));
+  tracks.push(new THREE.VectorKeyframeTrack(`${BONES.hips}.position`, times, hv));
+  d.allNq.forEach((q, bn) => { if (!keyNames.has(bn)) tracks.push(new THREE.QuaternionKeyframeTrack(`${bn}.quaternion`, [0, dur], [q.x, q.y, q.z, q.w, q.x, q.y, q.z, q.w])); });
+  return new THREE.AnimationClip(name, dur, tracks);
+}
+
+const GRIP: Record<string, number> = { sword: 0.8, bigsword: 0.35, axe: 0.3, hammer: 0.3, pick: 0.3, fork: 0, spear: 0, bow: 0, staff: 0, rod: -0.3, basket: 0, sack: 0, scythe: 0.15 };
+const LOWHOLD = new Set(['basket', 'sack']);
+const gripP = (tool?: string): Partial<PP> => !tool ? {} : LOWHOLD.has(tool) ? { a: 0.12, f: 0.5, pitch: 0 } : { a: 0.3, f: 1.1, pitch: GRIP[tool] ?? 0 };
+
+function clipFor(d: CharData, key: string): THREE.AnimationClip {
+  let c = d.clips.get(key); if (c) return c;
+  const [kind, t] = key.split(':'); const tool = t && t !== 'none' ? t : undefined;
+  const gp = gripP(tool);
+  switch (kind) {
+    case 'idle':
+      if (tool) c = buildClip(d, key, 3.6, u => mkPose({ ...gp, a: (gp.a ?? 0.05) + 0.02 * S(u), la: 0.04 + 0.03 * S(u, 1, 0.25), lean: 0.03 + 0.012 * S(u), hy: 0.3 * S(u) * (0.5 + 0.5 * S(u, 2)), hx: 0.03 * S(u, 2), roll: 0.02 * S(u), twist: 0.04 * S(u), hipY: 0.004 * S(u, 2) }));
+      else c = buildClip(d, key, 3.6, u => mkPose({ a: 0.04 + 0.03 * S(u, 1, 0.5), f: 0.18 + 0.03 * S(u), la: 0.04 + 0.03 * S(u, 1, 0.25), lean: 0.03 + 0.012 * S(u), hy: 0.3 * S(u) * (0.5 + 0.5 * S(u, 2)), hx: 0.03 * S(u, 2), roll: 0.02 * S(u), twist: 0.04 * S(u), hipY: 0.004 * S(u, 2) }));
+      break;
+    case 'walk': {
+      if (!tool) { c = d.walk; break; }
+      const clip = d.walk.clone(); clip.name = key;
+      const { P } = mkPose({ ...gp, lean: 0.03 }); const qs = quatsFor(d, P);
+      const drop = new Set<string>(['rSh', 'rArm', 'rFore', 'rHand'].map(k => `${BONES[k as K]}.quaternion`));
+      clip.tracks = clip.tracks.filter(tr => !drop.has(tr.name));
+      for (const k of ['rArm', 'rFore', 'rHand'] as K[]) { const q = qs.get(k)!; clip.tracks.push(new THREE.QuaternionKeyframeTrack(`${BONES[k]}.quaternion`, [0, clip.duration], [q.x, q.y, q.z, q.w, q.x, q.y, q.z, q.w])); }
+      c = clip; break;
+    }
+    case 'run': c = d.run; break;
+    case 'work':
+      switch (tool) {
+        case 'axe': c = buildClip(d, key, 1.15, u => mkPose({
+          a: kf(u, [[0, 0.3], [0.45, 2.3], [0.55, 2.35], [0.64, 0.4], [0.78, 0.45], [1, 0.3]]), f: kf(u, [[0, 1.1], [0.45, 0.6], [0.55, 0.55], [0.64, 0.05], [0.78, 0.2], [1, 1.1]]),
+          pitch: kf(u, [[0, 0.3], [0.45, -0.6], [0.55, -0.7], [0.64, 1.3], [0.78, 1.1], [1, 0.3]]), lean: kf(u, [[0, 0.05], [0.45, -0.12], [0.55, -0.12], [0.64, 0.5], [0.8, 0.4], [1, 0.05]]),
+          la: kf(u, [[0, 0.1], [0.5, 1.5], [0.64, 0.5], [1, 0.1]]), lf: kf(u, [[0, 0.3], [0.5, 1.0], [0.64, 0.3], [1, 0.3]]), crouch: kf(u, [[0, 0.1], [0.55, 0.0], [0.64, 0.6], [0.85, 0.3], [1, 0.1]]), twist: kf(u, [[0, 0], [0.5, -0.3], [0.64, 0.25], [1, 0]]),
+        })); break;
+        case 'pick': c = buildClip(d, key, 1.3, u => mkPose({
+          a: kf(u, [[0, 0.3], [0.5, 2.0], [0.6, 2.0], [0.7, 0.7], [0.85, 0.7], [1, 0.3]]), f: kf(u, [[0, 1.1], [0.5, 0.8], [0.6, 0.8], [0.7, 0.1], [1, 1.1]]),
+          pitch: kf(u, [[0, 0.3], [0.5, -0.4], [0.6, -0.5], [0.7, 1.5], [0.85, 1.3], [1, 0.3]]), lean: kf(u, [[0, 0.05], [0.5, -0.05], [0.6, -0.05], [0.7, 0.6], [0.88, 0.5], [1, 0.05]]),
+          la: kf(u, [[0, 0.1], [0.55, 1.4], [0.7, 0.6], [1, 0.1]]), lf: 0.6, crouch: kf(u, [[0, 0.1], [0.6, 0.0], [0.7, 0.7], [0.9, 0.4], [1, 0.1]]),
+        })); break;
+        case 'hammer': c = buildClip(d, key, 0.8, u => mkPose({
+          a: kf(u, [[0, 0.4], [0.4, 1.2], [0.5, 1.3], [0.6, 0.5], [0.8, 0.55], [1, 0.4]]), f: kf(u, [[0, 1.2], [0.4, 1.7], [0.5, 1.7], [0.6, 1.1], [1, 1.2]]),
+          pitch: kf(u, [[0, 0.3], [0.4, -0.1], [0.5, -0.2], [0.6, 1.0], [1, 0.3]]), lean: kf(u, [[0, 0.2], [0.5, 0.15], [0.6, 0.35], [1, 0.2]]), la: 0.7, lf: 1.2, crouch: 0.35,
+        })); break;
+        case 'fork': case 'scythe': case 'basket': case 'sack': c = buildClip(d, key, 2.2, u => mkPose({
+          a: 0.7 + 0.4 * S(u, 1, 0.25), f: 0.25 + 0.2 * S(u), pitch: 0.6 + 0.5 * S(u, 1, 0.25), lean: 0.5 + 0.25 * S(u), la: 0.6 + 0.4 * S(u, 1, 0.25), lf: 0.3, hx: 0.2, crouch: 0.4, twist: 0.2 * S(u, 1, 0.25),
+        })); break;
+        case 'rod': c = buildClip(d, key, 3.6, u => mkPose({
+          a: 0.9, f: 0.8, pitch: 0.35 + kf(u, [[0, 0], [0.55, 0], [0.62, -0.45], [0.72, 0.1], [0.8, 0], [1, 0]]) + 0.04 * S(u, 3), lean: 0.05, la: 0.45, lf: 1.0, hx: 0.22, hy: 0.15 * S(u), roll: 0.015 * S(u), hipY: 0.003 * S(u, 2),
+        })); break;
+        case 'staff': c = buildClip(d, key, 3.2, u => mkPose({
+          a: 0.3, f: 1.1, pitch: 0, lean: -0.05, la: 1.9 + 0.2 * S(u), lf: 0.3, lOut: 0.45, hx: -0.3, hy: 0.15 * S(u), hipY: 0.015 * S(u, 2), roll: 0.03 * S(u), twist: 0.08 * S(u),
+        })); break;
+        case 'bow': c = buildClip(d, key, 2.4, u => mkPose({
+          a: 1.45, f: 0.1, pitch: 0, lean: 0.0, la: kf(u, [[0, 0.4], [0.3, 1.4], [0.7, 1.4], [0.76, 0.5], [1, 0.4]]), lf: kf(u, [[0, 1.0], [0.3, 2.2], [0.7, 2.2], [0.76, 1.0], [1, 1.0]]), lOut: kf(u, [[0, 0.1], [0.3, -0.55], [0.7, -0.55], [0.76, 0.1], [1, 0.1]]), hy: -0.25, twist: -0.15,
+        })); break;
+        default: c = buildClip(d, key, 0.9, u => mkPose({
+          a: kf(u, [[0, 0.4], [0.35, 1.3], [0.5, 1.3], [0.62, 0.4], [1, 0.4]]), f: kf(u, [[0, 1.0], [0.35, 1.2], [0.5, 1.2], [0.62, 0.9], [1, 1.0]]),
+          pitch: 0, lean: kf(u, [[0, 0.3], [0.5, 0.3], [0.62, 0.5], [1, 0.3]]), la: 0.9, lf: 1.1, crouch: 0.3, hx: 0.15,
+        }));
+      }
+      break;
+    case 'attack': {
+      const bowT = tool === 'bow', spear = tool === 'spear';
+      if (bowT) c = buildClip(d, key, 1.5, u => mkPose({
+        a: 1.45, f: 0.1, pitch: 0, la: kf(u, [[0, 0.5], [0.4, 1.4], [0.7, 1.4], [0.76, 0.6], [1, 0.5]]), lf: kf(u, [[0, 1.0], [0.4, 2.2], [0.7, 2.2], [0.76, 1.0], [1, 1.0]]), lOut: kf(u, [[0, 0.1], [0.4, -0.55], [0.7, -0.55], [0.76, 0.1], [1, 0.1]]), twist: -0.2, hy: -0.25, crouch: 0.1,
+      }));
+      else if (spear) c = buildClip(d, key, 0.9, u => mkPose({
+        a: kf(u, [[0, 0.5], [0.35, 0.3], [0.5, 1.2], [0.65, 1.25], [1, 0.5]]), f: kf(u, [[0, 1.2], [0.35, 1.8], [0.5, 0.2], [0.65, 0.2], [1, 1.2]]), pitch: kf(u, [[0, 1.2], [0.35, 1.3], [0.5, 1.4], [1, 1.2]]),
+        lean: kf(u, [[0, 0.1], [0.35, -0.05], [0.5, 0.3], [0.65, 0.3], [1, 0.1]]), la: 0.9, lf: 1.2, crouch: 0.4, twist: kf(u, [[0, 0.2], [0.4, 0.3], [0.5, -0.2], [1, 0.2]]),
+      }));
+      else if (tool) c = buildClip(d, key, 0.85, u => mkPose({
+        a: kf(u, [[0, 0.4], [0.35, 2.2], [0.45, 2.2], [0.56, 0.5], [0.75, 0.55], [1, 0.4]]), f: kf(u, [[0, 1.1], [0.35, 0.7], [0.45, 0.7], [0.56, 0.1], [1, 1.1]]), pitch: kf(u, [[0, 0.5], [0.35, -0.5], [0.45, -0.6], [0.56, 1.3], [0.75, 1.1], [1, 0.5]]),
+        lean: kf(u, [[0, 0.08], [0.4, -0.1], [0.56, 0.45], [0.8, 0.3], [1, 0.08]]), la: 0.8, lf: 1.3, crouch: kf(u, [[0, 0.2], [0.56, 0.5], [1, 0.2]]), twist: kf(u, [[0, 0], [0.4, -0.35], [0.56, 0.35], [1, 0]]),
+      }));
+      else c = buildClip(d, key, 0.8, u => mkPose({
+        a: kf(u, [[0, 0.4], [0.3, 0.2], [0.45, 1.5], [0.6, 1.5], [1, 0.4]]), f: kf(u, [[0, 1.3], [0.3, 1.8], [0.45, 0.1], [0.6, 0.1], [1, 1.3]]), pitch: 0, lean: kf(u, [[0, 0.1], [0.3, 0.0], [0.45, 0.35], [1, 0.1]]), la: 0.8, lf: 1.4, crouch: 0.3, twist: kf(u, [[0, 0.15], [0.3, 0.3], [0.45, -0.25], [1, 0.15]]),
+      }));
+      break;
+    }
+    case 'dance': c = buildClip(d, key, 1.6, u => mkPose({
+      a: 2.2 + 0.4 * S(u, 2), f: 0.4, rOut: 0.5, la: 2.2 + 0.4 * S(u, 2, 0.5), lf: 0.4, lOut: 0.5, hipY: 0.05 * Math.abs(S(u, 2)) - 0.04, roll: 0.14 * S(u), twist: 0.3 * S(u), hy: 0.3 * S(u), crouch: 0.2 * Math.abs(S(u, 2)),
+    })); break;
+    default: c = clipFor(d, 'idle');
+  }
+  d.clips.set(key, c!); return c!;
+}
+
+/* ---------------- проигрыватель ---------------- */
+export class Rig {
+  mixer: THREE.AnimationMixer; cur: THREE.AnimationAction | null = null; curKey = ''; acts = new Map<string, THREE.AnimationAction>();
+  constructor(public d: CharData, root: THREE.Object3D, public tool?: string) { this.mixer = new THREE.AnimationMixer(root); }
+  play(key: string, ts: number) {
+    let a = this.acts.get(key);
+    if (!a) { a = this.mixer.clipAction(clipFor(this.d, key)); a.setLoop(THREE.LoopRepeat, Infinity); this.acts.set(key, a); }
+    if (a === this.cur) { a.setEffectiveTimeScale(ts); return; }
+    a.reset().setEffectiveWeight(1).setEffectiveTimeScale(ts).play();
+    const idle = key.startsWith('idle') || key.startsWith('walk') || key === 'run';
+    if (idle || !this.cur) a.time = Math.random() * a.getClip().duration;
+    if (this.cur) this.cur.crossFadeTo(a, 0.22, false);
+    this.cur = a; this.curKey = key;
+  }
+  step(dt: number, mode: string, speed: number) {
+    const t = this.tool ? ':' + this.tool : '';
+    let key = 'idle' + t, ts = 1;
+    if (mode === 'walk') {
+      // фигурки стали мельче (≈ в 2.4 раза) — шаг короче, поэтому темп анимации чуть выше, чтобы ноги не «скользили»
+      if (speed > 3.9) { key = 'run'; ts = Math.min(1.9, Math.max(0.9, (speed / 5.4) * 1.25)); }
+      else { key = this.tool ? 'walk:' + this.tool : 'walk:none'; ts = Math.min(2.3, Math.max(0.7, (speed / 2.1) * 1.25)); if (!this.tool) key = 'walk'; }
+    } else if (mode === 'work') key = 'work:' + (this.tool ?? 'none');
+    else if (mode === 'attack') key = 'attack:' + (this.tool ?? 'none');
+    else if (mode === 'dance') key = 'dance';
+    if (mode === 'walk') ts *= MOVE_K; // шаг синхронно с замедленным движением
+    this.play(key, ts);
+    this.mixer.update(dt);
+  }
+}
+
+/* ---------------- предметы: шапки, броня, плащи ---------------- */
+const pmCache = new Map<string, THREE.MeshStandardMaterial>();
+function pm(color: string | number, rough = 0.75, metal = 0.0, emissive?: number, ei = 0) {
+  const k = `${color}|${rough}|${metal}|${emissive}|${ei}`; let m = pmCache.get(k);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, side: THREE.DoubleSide }); if (emissive !== undefined) { m.emissive = new THREE.Color(emissive); m.emissiveIntensity = ei; } pmCache.set(k, m); }
+  return m;
+}
+const torusG = new Map<string, THREE.BufferGeometry>();
+function tor(r: number, t: number, seg = 18) { const k = `${r}_${t}_${seg}`; let g = torusG.get(k); if (!g) { g = new THREE.TorusGeometry(r, t, 6, seg); torusG.set(k, g); } return g; }
+const openCyl = new Map<string, THREE.BufferGeometry>();
+function oCyl(rt: number, rb: number, h: number, seg = 20) { const k = `${rt}_${rb}_${h}_${seg}`; let g = openCyl.get(k); if (!g) { g = new THREE.CylinderGeometry(rt, rb, h, seg, 1, true); openCyl.set(k, g); } return g; }
+
+function buildHat(kind: string, hc: string, g: THREE.Group) {
+  const A = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => add(g, geo, m, x, y, z, rx, ry, rz);
+  switch (kind) {
+    case 'straw': A(cylG(0.34, 0.34, 0.025, 20), pm('#d6b856', 0.95), 0, -0.07, 0); A(cylG(0.15, 0.19, 0.13, 18), pm('#d6b856', 0.95), 0, 0.0, 0); A(tor(0.17, 0.012), pm('#8a3a2a'), 0, -0.05, 0).rotation.x = Math.PI / 2; break;
+    case 'fur': A(cylG(0.2, 0.215, 0.14, 18), pm('#e8e0d0', 1), 0, -0.05, 0); A(cylG(0.16, 0.19, 0.12, 18), pm(hc, 0.9), 0, 0.05, 0); A(sphG(0.05, 1), pm('#e8e0d0', 1), 0, 0.12, 0); break;
+    case 'hood': A(sphG(0.2, 2), pm(hc, 0.95), 0, -0.07, -0.05).scale.set(1, 0.95, 1.0); A(coneG(0.1, 0.24, 8), pm(hc, 0.95), 0, 0.02, -0.19, -0.9, 0, 0); break;
+    case 'cap': A(cylG(0.19, 0.2, 0.08, 18), pm(hc, 0.9), 0, -0.05, 0); A(sphG(0.2, 2), pm(hc, 0.9), 0, -0.02, 0).scale.set(1, 0.55, 1.05); A(boxG(0.24, 0.016, 0.1), pm(hc, 0.7), 0, -0.08, 0.2, 0.15, 0, 0); break;
+    case 'helmet': A(coneG(0.2, 0.3, 14), pm('#a9b2be', 0.35, 0.7), 0, 0.07, 0); A(cylG(0.2, 0.205, 0.045, 18), pm('#6a7480', 0.4, 0.7), 0, -0.07, 0); A(boxG(0.026, 0.17, 0.02), pm('#a9b2be', 0.35, 0.7), 0, -0.17, 0.2); A(oCyl(0.19, 0.24, 0.2), pm('#8f98a4', 0.5, 0.6), 0, -0.2, -0.06); A(sphG(0.04, 1), pm('#b3302a'), 0, 0.24, 0); A(coneG(0.03, 0.14, 6), pm('#b3302a'), 0, 0.31, 0); break;
+    case 'goldhelm': A(coneG(0.21, 0.34, 14), pm('#e0b04a', 0.3, 0.8), 0, 0.09, 0); A(cylG(0.21, 0.215, 0.05, 18), pm('#b88a2a', 0.35, 0.8), 0, -0.07, 0); A(boxG(0.03, 0.18, 0.02), pm('#e0b04a', 0.3, 0.8), 0, -0.17, 0.21); A(oCyl(0.2, 0.25, 0.2), pm('#c8a860', 0.45, 0.6), 0, -0.2, -0.06); A(boxG(0.02, 0.1, 0.36), pm('#e0b04a', 0.3, 0.8), 0, 0.22, 0); A(sphG(0.05, 1), pm('#b3302a'), 0, 0.3, 0); for (const s of [-1, 1]) A(coneG(0.05, 0.24, 6), pm('#e0b04a', 0.3, 0.8), s * 0.22, 0.05, 0, 0, 0, s * -1.1); break;
+    case 'miner': A(sphG(0.2, 2), pm('#55555e', 0.45, 0.5), 0, -0.03, 0).scale.set(1, 0.8, 1.04); A(cylG(0.21, 0.21, 0.03, 18), pm('#3a3a42', 0.5, 0.4), 0, -0.07, 0); A(sphG(0.04, 1), pm('#ffe08a', 0.3, 0, 0xffcc44, 1), 0, 0.01, 0.2); break;
+    case 'wizard': A(sphG(0.2, 2), pm('#cfd8e6', 0.9), 0, -0.03, -0.02).scale.set(1, 0.85, 1.05); A(tor(0.17, 0.018), pm('#e0b04a', 0.3, 0.8), 0, -0.06, 0).rotation.x = Math.PI / 2; A(sphG(0.03, 1), pm('#9fe3ff', 0.3, 0, 0x3aaaff, 1), 0, -0.06, 0.18); break;
+    case 'merchant': A(cylG(0.18, 0.2, 0.16, 18), pm(hc, 0.9), 0, 0.01, 0); A(tor(0.2, 0.04, 16), pm('#6a1e1e', 1), 0, -0.06, 0).rotation.x = Math.PI / 2; A(cylG(0.11, 0.13, 0.06, 14), pm('#6a1e1e', 1), 0, 0.1, 0); break;
+    case 'iron': A(sphG(0.2, 2), pm('#7a8490', 0.4, 0.7), 0, -0.04, 0).scale.set(1, 0.85, 1.05); A(cylG(0.2, 0.2, 0.03, 18), pm('#5a636e', 0.4, 0.7), 0, -0.08, 0); A(boxG(0.026, 0.16, 0.02), pm('#7a8490', 0.4, 0.7), 0, -0.16, 0.2); break;
+  }
+}
+
+function buildArmor(g: THREE.Group, kind: 'mail') { void kind; add(g, oCyl(0.3, 0.33, 0.58, 24), pm('#8f98a4', 0.45, 0.6), 0, 0, 0).scale.set(1.05, 1, 0.82); add(g, oCyl(0.31, 0.3, 0.22, 24), pm('#a9b2be', 0.32, 0.7), 0, 0.2, 0).scale.set(1.05, 1, 0.84); add(g, tor(0.29, 0.03, 20), pm('#6a7480', 0.4, 0.7), 0, -0.27, 0).rotation.x = Math.PI / 2; }
+
+/* ---------------- сборка персонажа ---------------- */
+export function makeRigHuman(o: HumanOpts): Parts | null {
+  const d = data(o.female ? 'krestyan2' : 'krestyan'); if (!d) return null;
+  const seed = o.seed ?? 0, rs = rng(seed * 31 + 11);
+  const model = cloneSkinned(d.src) as THREE.Group;
+  const bones = new Map<string, THREE.Object3D>();
+  model.traverse(ob => { if ((ob as THREE.Bone).isBone) bones.set(ob.name, ob); });
+  // нейтральная поза у клона (пальцы и т.д.)
+  d.allNq.forEach((q, n) => bones.get(n)?.quaternion.copy(q));
+  // перекраска
+  const hexOn = (hex?: string) => hex ? new THREE.Color(hex) : null;
+  const shirtC = hexOn(o.shirt);
+  const hairTint = o.hair && o.hair.toLowerCase() !== '#6a4424' ? o.hair : undefined;
+  const shirtTint = !o.keepClothes && shirtC && lumOf(shirtC) < 0.55 ? o.shirt : undefined;
+  const pantsTint = !o.keepClothes ? o.pants : undefined;
+  const mat = charMaterial(d, hairTint, shirtTint, pantsTint);
+  model.traverse(ob => { const m = ob as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } });
+
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(model);
+  /** держатель на кости: в нейтральной позе его оси совпадают с осями модели, offset — в осях модели от начала кости */
+  const hold = (k: K, off: V3 = [0, 0, 0]) => {
+    const g = new THREE.Group(), inv = d.wq[k].clone().invert();
+    g.quaternion.copy(inv); g.position.set(off[0], off[1], off[2]).applyQuaternion(inv);
+    bones.get(BONES[k])!.add(g); return g;
+  };
+  /** то же, но точка задана абсолютной координатой в нейтральной позе */
+  const at = (k: K, x: number, y: number, z: number) => hold(k, [x - d.wp[k].x, y - d.wp[k].y, z - d.wp[k].z]);
+
+  // орудие в правой руке
+  if (o.tool) { const h = hold('rHand', [0, -0.09, 0.02]); const tg = new THREE.Group(); h.add(tg); buildTool(o.tool, tg); tg.scale.setScalar(1.0); tg.traverse(m => { (m as THREE.Mesh).castShadow = true; }); }
+  // шапка
+  const hk = o.hatKind ?? 'none';
+  if (['straw', 'fur', 'hood', 'cap', 'helmet', 'goldhelm', 'miner', 'wizard', 'merchant', 'iron'].includes(hk)) {
+    const h = hold('head', [0, d.crown - 0.04, d.crownZ]); h.scale.setScalar(d.crown / 0.31); buildHat(hk, o.hat ?? '#7a5a3a', h);
+  }
+  // броня
+  if (o.armor) {
+    buildArmor(at('spine1', 0, 1.1, -0.04), 'mail');
+    for (const s of [-1, 1]) { const sh = hold(s < 0 ? 'rArm' : 'lArm', [s * 0.03, 0.02, 0]); add(sh, sphG(0.15, 2), pm('#a9b2be', 0.32, 0.7), 0, 0, 0).scale.set(1.1, 0.75, 1.1); }
+  }
+  // щит на левом предплечье
+  if (o.shield) {
+    const sh = hold('lFore', [0.16, -0.13, 0.02]);
+    add(sh, cylG(0.32, 0.32, 0.045, 24), pm(o.shield, 0.8), 0, 0, 0, 0, 0, Math.PI / 2);
+    add(sh, tor(0.32, 0.026, 28), pm('#6a7480', 0.4, 0.7), 0.02, 0, 0, 0, Math.PI / 2, 0);
+    add(sh, sphG(0.085, 2), pm('#e0b04a', 0.3, 0.8), 0.05, 0, 0).scale.set(0.5, 1, 1);
+  }
+  // плащ
+  if (o.cloak) {
+    const cg = at('spine2', 0, 1.0, -0.2);
+    const geo = new THREE.PlaneGeometry(0.62, 0.95, 4, 6); geo.rotateY(Math.PI);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); pos.setZ(i, -(0.04 + 0.1 * ((0.475 - y) / 0.95)) + 0.07 * (x / 0.31) ** 2); }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, pm(o.cloak, 0.95)); m.castShadow = true; cg.add(m);
+    add(at('spine2', 0, 1.34, 0.08), sphG(0.035, 1), pm('#e0b04a', 0.3, 0.8));
+  }
+  // колчан
+  if (o.quiver) {
+    const q = at('spine2', 0.1, 1.15, -0.3);
+    add(q, cylG(0.06, 0.05, 0.5, 10), pm('#6a4424', 0.8), 0, 0, 0, 0.2, 0, 0.12);
+    for (let i = 0; i < 3; i++) add(q, cylG(0.008, 0.008, 0.24, 4), pm('#d9d0b8'), -0.02 + i * 0.03, 0.3, -0.03, 0.2, 0, 0.12);
+    add(at('spine2', 0, 1.15, 0.0), boxG(0.04, 0.9, 0.012), pm('#4a3220', 0.8), 0, 0, 0.0, 0, 0, 0.55).scale.set(1, 1, 1);
+  }
+  // фартук
+  if (o.apron) {
+    const ag = at('hips', 0, 0.9, 0.2), cl = pm(o.apron, 0.9);
+    add(ag, boxG(0.3, 0.42, 0.02), cl, 0, 0, 0, -0.05, 0, 0);
+  }
+  // груз на спине
+  const carry = makeCarry(); carry.position.set(0, 0, 0); carry.scale.setScalar(1.15);
+  at('spine1', 0, 1.02, -0.36).add(carry);
+
+  const ch = o.chunky ?? 1;
+  const sc = (o.scale ?? 1) * (o.female ? 0.95 : 1) * (0.97 + rs() * 0.07) * 1.03;
+  root.scale.set(sc * Math.pow(ch, 0.45), sc, sc * Math.pow(ch, 0.45));
+  const dummy = () => new THREE.Group();
+  const rig = new Rig(d, model, o.tool);
+  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig };
+}
+
+export const HAIR_PALETTE = ['#6a4424', '#6a4424', '#2a1d14', '#171210', '#8a5a2c', '#b98a3c', '#d9bb6e', '#a8441c', '#7a2e1e', '#4a3020', '#c9c4b8'];

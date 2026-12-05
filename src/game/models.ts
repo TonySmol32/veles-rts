@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './util';
+import type { Rig } from './rig';
+import { toneColor } from './palette';
 
 /* ---------- текстуры (рисуются процедурно, «рукописный» стиль) ---------- */
 function canvasTex(size: number, draw: (c: CanvasRenderingContext2D, s: number) => void) {
@@ -60,19 +61,23 @@ export const stoneTex = canvasTex(128, (c, s) => {
 
 /* ---------- материалы ---------- */
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Материал из цвета. Обычные цвета приводятся к общему тону мира (см. palette.ts);
+ *  светящиеся (emissive) — огонь, руны, кристаллы — остаются яркими. */
 export function cm(color: number | string, rough = 0.85, emissive?: number, ei = 0): THREE.MeshStandardMaterial {
   const key = `${color}|${rough}|${emissive}|${ei}`;
   let m = matCache.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.02, flatShading: true });
+    m = new THREE.MeshStandardMaterial({ color: emissive !== undefined ? new THREE.Color(color) : toneColor(color), roughness: rough, metalness: 0.02, flatShading: true });
     if (emissive !== undefined) { m.emissive = new THREE.Color(emissive); m.emissiveIntensity = ei; }
     matCache.set(key, m);
   }
   return m;
 }
-const tm = (map: THREE.Texture, color = 0xffffff, rough = 0.9) => new THREE.MeshStandardMaterial({ map, color, roughness: rough, flatShading: true });
+/** множитель в линейном пространстве — чтобы текстуры построек не светились ярче GLB-моделей */
+const lin = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b);
+const tm = (map: THREE.Texture, color: THREE.Color = lin(1, 1, 1), rough = 0.9) => new THREE.MeshStandardMaterial({ map, color, roughness: rough, flatShading: true });
 export const M = {
-  log: tm(logTex, 0xffe2c0), plank: tm(plankTex, 0xffffff), thatch: tm(thatchTex, 0xffffff), shingle: tm(shingleTex, 0xffffff), stone: tm(stoneTex, 0xffffff),
+  log: tm(logTex, lin(0.5, 0.42, 0.34)), plank: tm(plankTex, lin(0.6, 0.54, 0.5)), thatch: tm(thatchTex, lin(0.52, 0.47, 0.42)), shingle: tm(shingleTex, lin(0.85, 0.85, 0.85)), stone: tm(stoneTex, lin(0.55, 0.54, 0.52)),
   dark: cm(0x4a2f1a), wood: cm(0x8a5a30), stoneDk: cm(0x5d636c), iron: cm(0x6b7480, 0.5), gold: cm(0xe0b04a, 0.45), red: cm(0xb3302a), white: cm(0xeee6d4),
   win: new THREE.MeshStandardMaterial({ color: 0x2a1c10, emissive: 0xffb347, emissiveIntensity: 0.25, flatShading: true }),
   fire: new THREE.MeshBasicMaterial({ color: 0xff9a2a }),
@@ -135,81 +140,14 @@ export function add(parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Ma
   return o;
 }
 
-/* ---------- деревья и камни (инстансы) ---------- */
-function jitter(g: THREE.BufferGeometry, amt: number, seed: number) {
-  const r = rng(seed);
-  const p = g.attributes.position;
-  const map = new Map<string, THREE.Vector3>();
-  for (let i = 0; i < p.count; i++) {
-    const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-    let o = map.get(k);
-    if (!o) { o = new THREE.Vector3((r() - 0.5) * amt, (r() - 0.5) * amt, (r() - 0.5) * amt); map.set(k, o); }
-    p.setXYZ(i, p.getX(i) + o.x, p.getY(i) + o.y, p.getZ(i) + o.z);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-export function pineFoliageGeo() {
-  const parts: THREE.BufferGeometry[] = [];
-  const tiers = [[1.5, 1.7, 1.2], [1.2, 1.5, 2.1], [0.9, 1.3, 2.9], [0.55, 1.1, 3.6]];
-  tiers.forEach(([r, h, y], i) => { const c = new THREE.ConeGeometry(r, h, 7); c.translate(0, y, 0); jitter(c, 0.12, 5 + i); parts.push(c); });
-  return mergeGeometries(parts)!;
-}
-export function pineTrunkGeo() { const c = new THREE.CylinderGeometry(0.16, 0.26, 1.6, 6); c.translate(0, 0.8, 0); return c; }
-export function broadFoliageGeo() {
-  const parts: THREE.BufferGeometry[] = [];
-  [[0, 2.7, 0, 1.25], [0.7, 2.2, 0.3, 0.9], [-0.6, 2.3, -0.3, 0.95], [0.1, 3.4, 0.1, 0.85]].forEach(([x, y, z, r], i) => {
-    const s = new THREE.IcosahedronGeometry(r, 1); s.translate(x, y, z); jitter(s, 0.2, 30 + i); parts.push(s);
-  });
-  return mergeGeometries(parts)!;
-}
-export function broadTrunkGeo() {
-  const parts: THREE.BufferGeometry[] = [];
-  const t = new THREE.CylinderGeometry(0.2, 0.34, 2.4, 6); t.translate(0, 1.2, 0); parts.push(t);
-  const b = new THREE.CylinderGeometry(0.08, 0.14, 1.2, 5); b.rotateZ(0.7); b.translate(0.4, 2.3, 0); parts.push(b);
-  return mergeGeometries(parts)!;
-}
-export function deadTrunkGeo() {
-  const parts: THREE.BufferGeometry[] = [];
-  const t = new THREE.CylinderGeometry(0.1, 0.3, 3.2, 5); t.translate(0, 1.6, 0); parts.push(t);
-  [[0.5, 2.4, 0.8], [-0.5, 2.0, -0.7], [0.3, 2.9, -0.6]].forEach(([x, y, r]) => { const b = new THREE.CylinderGeometry(0.03, 0.08, 1.3, 4); b.rotateZ(r); b.translate(x, y, 0); parts.push(b); });
-  return mergeGeometries(parts)!;
-}
-export function rockGeo(seed = 3) { return jitter(new THREE.IcosahedronGeometry(1, 0), 0.5, seed); }
-
-export function makeStoneNode(kind: 'stone' | 'iron', seed: number) {
-  const g = new THREE.Group();
-  const r = rng(seed);
-  const n = 4 + Math.floor(r() * 3);
-  for (let i = 0; i < n; i++) {
-    const s = 0.6 + r() * 1.1;
-    const col = kind === 'stone' ? [0xa9b6c6, 0x93a2b6, 0xbac4d0][i % 3] : [0x7a6a62, 0x6a5a55, 0x8a766a][i % 3];
-    const rk = add(g, rockGeo(seed + i), cm(col, 0.8), (r() - 0.5) * 2.4, s * 0.45, (r() - 0.5) * 2.4, r() * 3, r() * 3, r() * 3);
-    rk.scale.set(s, s * (0.7 + r() * 0.4), s);
-  }
-  if (kind === 'iron') {
-    for (let i = 0; i < 5; i++) add(g, boxG(0.25, 0.7, 0.25), cm(0xc86a2c, 0.4, 0x5a2008, 0.5), (r() - 0.5) * 2, 0.9 + r() * 0.5, (r() - 0.5) * 2, r(), r(), r());
-    for (let i = 0; i < 4; i++) add(g, boxG(0.2, 0.6, 0.2), cm(0x8fb2e0, 0.3, 0x2a4a80, 0.5), (r() - 0.5) * 2, 0.9 + r() * 0.4, (r() - 0.5) * 2, r(), r(), r());
-  }
-  return g;
-}
-export function makeBush(berries: boolean) {
-  const g = new THREE.Group();
-  add(g, sphG(0.55, 1), cm(0x3f8a38), 0, 0.4, 0).scale.set(1, 0.8, 1);
-  add(g, sphG(0.4, 1), cm(0x4b9a40), 0.4, 0.3, 0.1);
-  add(g, sphG(0.4, 1), cm(0x357a30), -0.3, 0.3, -0.2);
-  if (berries) for (let i = 0; i < 7; i++) add(g, sphG(0.08, 0), cm(0xd02a3a, 0.5), Math.sin(i * 2.4) * 0.6, 0.35 + (i % 3) * 0.14, Math.cos(i * 2.4) * 0.6);
-  return g;
-}
-
 /* ---------- люди ---------- */
 export interface Parts {
   root: THREE.Group; body: THREE.Group; head: THREE.Object3D; armL: THREE.Group; armR: THREE.Group; legL: THREE.Group; legR: THREE.Group;
-  carry?: THREE.Group; legs4?: THREE.Group[]; tail?: THREE.Object3D; tool?: string; skirt?: THREE.Object3D; quad?: boolean; glow?: THREE.Object3D;
+  rig?: Rig; carry?: THREE.Group; legs4?: THREE.Group[]; tail?: THREE.Object3D; tool?: string; skirt?: THREE.Object3D; quad?: boolean; glow?: THREE.Object3D;
 }
 export interface HumanOpts {
   shirt: string; pants: string; skin?: string; hat?: string; hatKind?: string; tool?: string; female?: boolean; beard?: string; hair?: string;
-  armor?: boolean; seed?: number; shield?: string; cloak?: string; trim?: string; scale?: number; apron?: string; quiver?: boolean; chunky?: number;
+  armor?: boolean; keepClothes?: boolean; seed?: number; shield?: string; cloak?: string; trim?: string; scale?: number; apron?: string; quiver?: boolean; chunky?: number;
 }
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 

@@ -53,24 +53,24 @@ export interface BDef {
 }
 
 export const BDEFS: Record<string, BDef> = {
-  townhall: { id: 'townhall', name: 'Зодчество', cat: 'main', desc: 'Сердце поселения. Здесь живут зодчие-крестьяне, хранятся припасы и рождаются новые жители.', cost: {}, time: 1, size: [4, 4], slots: 0, housing: 6, storage: 200, hp: 1000, vision: 22 },
+  townhall: { id: 'townhall', name: 'Градница', cat: 'main', desc: 'Сердце поселения. Здесь живут первые поселенцы, хранятся припасы и рождаются новые жители.', cost: {}, time: 1, size: [4, 4], slots: 0, housing: 6, storage: 200, hp: 1000, vision: 22 },
   hut: { id: 'hut', name: 'Крестьянская изба', cat: 'housing', desc: 'Простой бревенчатый дом. +4 места для жителей.', cost: { wood: 25 }, time: 14, size: [2, 2], slots: 0, housing: 4, hp: 220, vision: 10 },
   manor: { id: 'manor', name: 'Усадьба', cat: 'housing', desc: 'Большой двор зажиточной семьи. +8 мест, немного серебра в казну.', cost: { wood: 60, stone: 20 }, time: 32, size: [3, 3], slots: 0, housing: 8, hp: 380, vision: 12 },
-  craft: { id: 'craft', name: 'Дом ремесленника', cat: 'housing', desc: 'Мастерская и жильё (+3). Ремесленник делает орудия (2 дерева + 1 железо). Здесь изучается ХОЗЯЙСТВО.', cost: { wood: 50, stone: 10 }, time: 26, size: [3, 2], slots: 1, prof: 'craftsman', housing: 3, hp: 300, research: 'farm', output: 'Орудия', vision: 10 },
+  craft: { id: 'craft', name: 'Дом ремесленника', cat: 'housing', desc: 'Мастерская и жильё (+3). Ремесленник делает орудия (2 дерева + 1 железо). Здесь изучается ХОЗЯЙСТВО.', cost: { wood: 50, stone: 10 }, time: 26, size: [2, 3], slots: 1, prof: 'craftsman', housing: 3, hp: 300, research: 'farm', output: 'Орудия', vision: 10 },
 
-  farm: { id: 'farm', name: 'Ферма', cat: 'economy', desc: 'Поле и амбар. Земледельцы выращивают еду. Зависит от плодородия района и сезона.', cost: { wood: 30 }, time: 18, size: [3, 3], slots: 2, prof: 'farmer', needs: 'fertile', hp: 200, output: 'Еда', vision: 10 },
-  lodge: { id: 'lodge', name: 'Охотничий двор', cat: 'economy', desc: 'Охотники добывают мясо и шкуры. Нужна дичь в районе.', cost: { wood: 35 }, time: 16, size: [3, 2], slots: 2, prof: 'hunter', needs: 'game', hp: 220, output: 'Еда, меха', vision: 14 },
-  sawmill: { id: 'sawmill', name: 'Лесопилка', cat: 'economy', desc: 'Лесорубы валят деревья рядом. Нужен лес.', cost: { wood: 40 }, time: 16, size: [3, 2], slots: 3, prof: 'lumberjack', needs: 'tree', hp: 220, output: 'Дерево', vision: 10 },
-  pier: { id: 'pier', name: 'Рыбацкая пристань', cat: 'economy', desc: 'Рыбаки ловят рыбу. Строится у воды.', cost: { wood: 40 }, time: 18, size: [3, 2], slots: 2, prof: 'fisher', needs: 'water', hp: 200, output: 'Еда', vision: 12 },
-  quarry: { id: 'quarry', name: 'Каменоломня', cat: 'economy', desc: 'Каменщики добывают камень из россыпей. Нужны орудия.', cost: { wood: 35, tools: 2 }, time: 22, size: [3, 2], slots: 2, prof: 'mason', needs: 'stone', hp: 260, output: 'Камень', vision: 10 },
+  farm: { id: 'farm', name: 'Ферма', cat: 'economy', desc: 'Поле и амбар. Земледельцы выращивают еду. Зависит от плодородия района и сезона.', cost: { wood: 30 }, time: 18, size: [4, 3], slots: 2, prof: 'farmer', needs: 'fertile', hp: 200, output: 'Еда', vision: 10 },
+  lodge: { id: 'lodge', name: 'Охотничий двор', cat: 'economy', desc: 'Охотники добывают мясо и шкуры. Нужна дичь в районе.', cost: { wood: 35 }, time: 16, size: [2, 3], slots: 2, prof: 'hunter', needs: 'game', hp: 220, output: 'Еда, меха', vision: 14 },
+  sawmill: { id: 'sawmill', name: 'Лесопилка', cat: 'economy', desc: 'Лесорубы валят деревья рядом. Нужен лес.', cost: { wood: 40 }, time: 16, size: [2, 3], slots: 3, prof: 'lumberjack', needs: 'tree', hp: 220, output: 'Дерево', vision: 10 },
+  pier: { id: 'pier', name: 'Рыбацкая пристань', cat: 'economy', desc: 'Рыбаки ловят рыбу. Строится у воды.', cost: { wood: 40 }, time: 18, size: [2, 3], slots: 2, prof: 'fisher', needs: 'water', hp: 200, output: 'Еда', vision: 12 },
+  quarry: { id: 'quarry', name: 'Каменоломня', cat: 'economy', desc: 'Каменщики добывают камень из россыпей. Нужны орудия.', cost: { wood: 35, tools: 2 }, time: 22, size: [3, 3], slots: 2, prof: 'mason', needs: 'stone', hp: 260, output: 'Камень', vision: 10 },
   mine: { id: 'mine', name: 'Рудник', cat: 'economy', desc: 'Рудокопы добывают железную руду. Нужны орудия.', cost: { wood: 45, tools: 3 }, time: 26, size: [3, 2], slots: 2, prof: 'miner', needs: 'iron', hp: 260, output: 'Железо', vision: 10 },
   apiary: { id: 'apiary', name: 'Пасека', cat: 'economy', desc: 'Колоды с пчёлами. Мёд — ценный торговый товар. Нужны цветущие луга.', cost: { wood: 30 }, time: 16, size: [2, 2], slots: 1, prof: 'farmer', needs: 'flowers', hp: 160, output: 'Мёд', vision: 8 },
   market: { id: 'market', name: 'Рынок', cat: 'economy', desc: 'Торговцы приносят серебро. Здесь можно менять товары.', cost: { wood: 60, stone: 10 }, time: 28, size: [3, 3], slots: 2, prof: 'trader', hp: 280, output: 'Серебро', vision: 12 },
-  warehouse: { id: 'warehouse', name: 'Склад', cat: 'economy', desc: '+150 к вместимости запасов. Рабочие района сдают добычу сюда без потерь.', cost: { wood: 40, stone: 5 }, time: 18, size: [3, 2], slots: 0, storage: 150, hp: 260, vision: 10 },
+  warehouse: { id: 'warehouse', name: 'Склад', cat: 'economy', desc: '+150 к вместимости запасов. Рабочие района сдают добычу сюда без потерь.', cost: { wood: 40, stone: 5 }, time: 18, size: [2, 3], slots: 0, storage: 150, hp: 260, vision: 10 },
 
-  barracks: { id: 'barracks', name: 'Казармы', cat: 'military', desc: 'Здесь обучают ополченцев, копейщиков и лучников. Каждый воин — бывший житель.', cost: { wood: 70, stone: 15 }, time: 30, size: [3, 3], slots: 0, hp: 420, trains: ['militia', 'spearman', 'archer'], vision: 12 },
-  armory: { id: 'armory', name: 'Оружейная', cat: 'military', desc: 'Куют мечи и бронь. Обучает мечников. Здесь изучается ВОЕННОЕ ДЕЛО.', cost: { wood: 60, stone: 20, iron: 10 }, time: 32, size: [3, 2], slots: 0, hp: 380, trains: ['swordsman'], research: 'war', vision: 10 },
-  stable: { id: 'stable', name: 'Конюшня', cat: 'military', desc: 'Богатырские кони. Здесь является на службу Богатырь.', cost: { wood: 80, stone: 20, iron: 15 }, time: 36, size: [3, 3], slots: 0, hp: 380, trains: ['bogatyr'], vision: 12 },
+  barracks: { id: 'barracks', name: 'Казармы', cat: 'military', desc: 'Здесь обучают ополченцев, копейщиков и лучников. Каждый воин — бывший житель.', cost: { wood: 70, stone: 15 }, time: 30, size: [4, 2], slots: 0, hp: 420, trains: ['militia', 'spearman', 'archer'], vision: 12 },
+  armory: { id: 'armory', name: 'Оружейная', cat: 'military', desc: 'Куют мечи и бронь. Обучает мечников. Здесь изучается ВОЕННОЕ ДЕЛО.', cost: { wood: 60, stone: 20, iron: 10 }, time: 32, size: [3, 3], slots: 0, hp: 380, trains: ['swordsman'], research: 'war', vision: 10 },
+  stable: { id: 'stable', name: 'Конюшня', cat: 'military', desc: 'Богатырские кони. Здесь является на службу Богатырь.', cost: { wood: 80, stone: 20, iron: 15 }, time: 36, size: [2, 3], slots: 0, hp: 380, trains: ['bogatyr'], vision: 12 },
   tower: { id: 'tower', name: 'Дозорная башня', cat: 'military', desc: 'Открывает обзор и обстреливает врагов из лука.', cost: { wood: 40, stone: 15 }, time: 22, size: [2, 2], slots: 0, hp: 360, tower: true, vision: 24 },
   palisade: { id: 'palisade', name: 'Частокол', cat: 'military', desc: 'Звено ограды. Враги вынуждены ломать его.', cost: { wood: 6 }, time: 4, size: [1, 1], slots: 0, hp: 160, wall: true, vision: 3 },
   gate: { id: 'gate', name: 'Крепостные ворота', cat: 'military', desc: 'Проход в ограде для ваших; враги вынуждены ломать.', cost: { wood: 25, stone: 5 }, time: 10, size: [2, 1], slots: 0, hp: 260, gate: true, vision: 6 },
@@ -139,9 +139,11 @@ export const ZONES: ZoneDef[] = [
 ];
 
 export const SEASONS = ['Весна', 'Лето', 'Осень', 'Зима'];
-export const SEASON_LEN = 270; // секунд на сезон
-export const DAY_LEN = 1440; // 24 минуты — сутки
-export const START_HOUR = 11;
+/* Время идёт быстрее: сутки = 2 минуты, сезон = 3 суток (раньше сутки были 24 минуты, а сезон всего 4.5 — сезоны менялись быстрее дней). */
+export const DAY_LEN = 120; // секунд на сутки
+export const SEASON_DAYS = 3; // суток в сезоне
+export const SEASON_LEN = DAY_LEN * SEASON_DAYS; // 6 минут на сезон, год — 24 минуты
+export const START_HOUR = 8;
 
 export const TRADE_PRICES: Partial<Record<Res, { buy: number; sell: number }>> = {
   food: { buy: 1.4, sell: 0.5 }, wood: { buy: 1.2, sell: 0.4 }, stone: { buy: 2, sell: 0.8 }, iron: { buy: 3.5, sell: 1.6 },

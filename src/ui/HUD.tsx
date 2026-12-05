@@ -3,7 +3,7 @@ import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, SEASON_LEN, type Res } from '../game/defs';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { Bar, CostRow, ResIcon, Tip } from './common';
-import { Check, Circle, Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu } from 'lucide-react';
+import { Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw } from 'lucide-react';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
@@ -69,29 +69,23 @@ export function Objectives({ g }: { g: Game }) {
   const cur = g.objectives[Math.min(g.stageIdx, g.objectives.length - 1)];
   const doneStages = g.objectives.filter((_, i) => i < g.stageIdx);
   return (
-    <div className="panel pointer-events-auto w-[300px] p-3 text-sm">
-      <button className="w-full flex items-center justify-between" onClick={() => setOpen(!open)}>
-        <div className="font-title text-amber-200 text-base">Миссия: «Новая земля»</div>{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+    <div className="vm-obj pointer-events-auto">
+      <button className="vm-obj-head" onClick={() => setOpen(!open)}>
+        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Миссия: «Новая земля»</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
-        <div className="mt-2 space-y-2">
-          {doneStages.map(s => <div key={s.stage} className="text-xs text-emerald-300/80 flex items-center gap-1"><Check size={12} />{s.title}</div>)}
+        <div className="vm-obj-body">
+          {doneStages.map(st => <div key={st.stage} className="it done"><i /><span>{st.title}</span></div>)}
           {g.stageIdx < g.objectives.length && (
             <div>
-              <div className="text-xs font-bold text-amber-100 mb-1">{cur.title}</div>
-              <div className="space-y-1">
-                {cur.items.map(it => (
-                  <div key={it.id} className={`flex items-start gap-1.5 text-xs leading-snug ${it.done ? 'text-emerald-300' : 'text-slate-200'}`}>
-                    {it.done ? <Check size={13} className="mt-0.5 shrink-0" /> : <Circle size={13} className="mt-0.5 shrink-0 text-slate-500" />}<span className={it.done ? 'line-through opacity-70' : ''}>{it.text}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 text-[11px] text-slate-400 leading-snug border-l-2 border-amber-300/40 pl-2">{cur.hint}</div>
+              <div className="stage">{cur.title}</div>
+              {cur.items.map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
+              <div className="hint">{cur.hint}</div>
             </div>
           )}
-          <div className="pt-1 border-t border-white/10">
-            <div className="text-[11px] font-bold text-slate-300 mb-1">Условия победы</div>
-            {VICTORY.map(v => { const ok = v.check(g); return <div key={v.id} className={`text-[11px] flex items-center gap-1 ${ok ? 'text-emerald-300' : 'text-slate-400'}`}>{ok ? <Check size={11} /> : <Circle size={11} />}{v.text}</div>; })}
+          <div className="sep">
+            <div className="vt">Условия победы</div>
+            {VICTORY.map(v => { const ok = v.check(g); return <div key={v.id} className={`it ${ok ? 'done' : ''}`}><i /><span>{v.text}</span></div>; })}
           </div>
         </div>
       )}
@@ -148,44 +142,63 @@ export function PlacementBanner({ g }: { g: Game }) {
     <div className="panel pointer-events-none px-4 py-2 text-center text-sm">
       <div className="font-title text-amber-200">{p.name}</div>
       {g.input.placeMsg ? <div className="text-red-300 text-xs font-semibold">✖ {g.input.placeMsg}</div> : <div className="text-emerald-300 text-xs font-semibold">✔ Можно строить · ЛКМ — поставить · ПКМ / Esc — отмена</div>}
+      <div className="mt-1 flex items-center justify-center gap-2 text-[11px] text-slate-300">
+        <span><b className="text-amber-200">Колесо мыши</b> / <b className="text-amber-200">R</b> — повернуть здание на 90°</span>
+        <button className="vm-cbtn dark pointer-events-auto !min-h-0 !py-0.5 !px-2 !text-xs inline-flex items-center gap-1" onClick={() => g.input.rotatePlacing()} title="Повернуть (колесо мыши / R)"><RotateCw size={12} /> {(g.input.placeRot * 90) % 360}°</button>
+      </div>
     </div>
   );
 }
 
-export function StartScreen({ onStart, onBack }: { onStart: () => void; onBack: () => void }) {
-  const K = ({ children }: { children: React.ReactNode }) => <b className="text-amber-200">{children}</b>;
+function HudOrn() {
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto p-2">
-      <div className="panel panel-gold pop-in w-[820px] max-w-full max-h-full overflow-y-auto p-4 sm:p-8 text-center" style={{ background: 'radial-gradient(circle at 50% 0%, rgba(80,60,20,.55), rgba(10,14,20,.96) 70%)' }}>
-        <div className="text-amber-300/80 tracking-[0.3em] sm:tracking-[0.4em] text-[10px] sm:text-xs mb-1">СТРАТЕГИЯ В РЕАЛЬНОМ ВРЕМЕНИ</div>
-        <h1 className="font-title text-4xl sm:text-6xl font-bold text-amber-200" style={{ textShadow: '0 0 30px rgba(232,194,106,.5), 0 3px 0 #5a3d10' }}>ВЕЛЕС</h1>
-        <div className="font-title text-lg sm:text-2xl text-slate-200 mt-1 mb-3">Миссия «Новая земля»</div>
-        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-[640px] mx-auto">
-          Князь отправил небольшую дружину переселенцев в неведомые земли. Основайте деревню, освойте окрестные леса, найдите древнее капище в чаще.
-          Но земля не пуста: в лесах рыщут волки, в чаще хозяйничает Леший, а неподалёку встала лагерем шайка разбойников. Готовьтесь и к зиме — она не прощает безрассудных.
-        </p>
-        <div className="hidden [@media(pointer:fine)]:grid grid-cols-2 gap-x-6 gap-y-1 text-left text-xs text-slate-300 mt-5 max-w-[680px] mx-auto">
-          <div><K>ЛКМ</K> — выбрать · <K>рамка</K> — группа</div>
-          <div><K>ПКМ</K> — приказ · <K>ПКМ по зданию</K> — назначить профессию</div>
-          <div><K>WASD / края экрана / ПКМ-тяга</K> — двигать камеру</div>
-          <div><K>Колесо</K> — зум · <K>Q/E</K> — поворот</div>
-          <div><K>Средняя кнопка</K> — вращать и наклонять камеру</div>
-          <div><K>X</K> стоять · <K>H</K> держать · <K>F</K> атака-марш</div>
-          <div><K>Пробел</K> — к выбранному / поселению</div>
-          <div><K>P</K> пауза · <K>1/2/3</K> скорость ×1/×2/×4</div>
+    <svg viewBox="0 0 420 22" className="block w-full h-auto" style={{ overflow: 'visible' }}>
+      <defs>
+        <pattern id="hud-rh" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M5 0.8 L9.2 5 L5 9.2 L0.8 5Z" fill="none" stroke="#c2352b" strokeWidth="1.3" /><circle cx="5" cy="5" r="1" fill="#ead9b4" /></pattern>
+      </defs>
+      <rect x="6" y="3" width="408" height="2" fill="#a8261e" /><rect x="6" y="18" width="408" height="2" fill="#a8261e" />
+      <rect x="6" y="6.5" width="408" height="10" fill="url(#hud-rh)" opacity=".95" />
+      <g transform="translate(210 11.5)"><path d="M0 -11 L16 0 L0 11 L-16 0Z" fill="#a8261e" stroke="#2e0806" strokeWidth="2" /><path d="M0 -6 L7 0 L0 6 L-7 0Z" fill="#ead9b4" /></g>
+    </svg>
+  );
+}
+
+export function StartScreen({ onStart, onBack }: { onStart: () => void; onBack: () => void }) {
+  const K = ({ children }: { children: React.ReactNode }) => <b>{children}</b>;
+  return (
+    <div className="vm-modal-bg pointer-events-auto" style={{ zIndex: 60 }}>
+      <div className="vm-modal vm-brief">
+        <div className="vm-modal-head"><h2>ВЕЛЕС</h2></div>
+        <div className="vm-brief-body">
+          <div className="kicker">Стратегия в реальном времени</div>
+          <div className="mission">Миссия «Новая земля»</div>
+          <HudOrn />
+          <p>
+            Князь отправил небольшую дружину переселенцев в неведомые земли. Основайте деревню, освойте окрестные леса, найдите древнее капище в чаще.
+            Но земля не пуста: в лесах рыщут волки, в чаще хозяйничает Леший, а неподалёку встала лагерем шайка разбойников. Готовьтесь и к зиме — она не прощает безрассудных.
+          </p>
+          <div className="keys hidden [@media(pointer:fine)]:grid">
+            <div><K>ЛКМ</K> — выбрать · <K>рамка</K> — группа</div>
+            <div><K>ПКМ</K> — приказ / профессия</div>
+            <div><K>WASD</K> / края экрана — камера</div>
+            <div><K>Колесо</K> — зум · <K>Q/E</K> — поворот</div>
+            <div><K>Колесо при стройке</K> — повернуть здание</div>
+            <div><K>Средняя кнопка</K> — наклон камеры</div>
+            <div><K>X</K> стоять · <K>H</K> держать · <K>F</K> марш</div>
+            <div><K>P</K> пауза · <K>1/2/3</K> скорость</div>
+          </div>
+          <div className="keys grid [@media(pointer:fine)]:hidden" style={{ gridTemplateColumns: '1fr' }}>
+            <div>👆 <K>Тап</K> — выбрать; с выбранными жителями — приказ</div>
+            <div>↔ <K>Свайп</K> — камера · 🤏 <K>щипок</K> — зум</div>
+            <div>⏺ <K>Долгое нажатие + протяжка</K> — рамка</div>
+            <div>🔨 <K>«Строить»</K> — меню строительства, ⟳ — повернуть здание</div>
+          </div>
+          <div className="btns">
+            <button className="vm-cbtn dark" onClick={onBack}>← В меню</button>
+            <button className="vm-cbtn" onClick={onStart}>В путь!</button>
+          </div>
+          <div className="foot">Сутки — 24 минуты, ночь с 20:00 до 4:00. Один сезон — 4,5 минуты.</div>
         </div>
-        <div className="[@media(pointer:fine)]:hidden grid grid-cols-1 gap-y-1.5 text-left text-xs text-slate-300 mt-4 max-w-[420px] mx-auto">
-          <div>👆 <K>Тап</K> — выбрать жителя, здание или район</div>
-          <div>👆 <K>Тап по земле / врагу / зданию</K> с выбранными жителями — приказ</div>
-          <div>↔ <K>Свайп</K> — двигать камеру · 🤏 <K>щипок</K> — зум · <K>два пальца вращают</K> — поворот</div>
-          <div>⏺ <K>Долгое нажатие + протяжка</K> — выделить группу рамкой</div>
-          <div>🔨 Кнопка <K>«Строить»</K> раскрывает меню зодчества, <K>«Ещё»</K> — миссия, земли, дипломатия, скорость</div>
-        </div>
-        <div className="flex flex-wrap justify-center gap-3 mt-5">
-          <button className="btn !text-base !px-5 !min-h-[46px]" onClick={onBack}>← В меню</button>
-          <button className="btn gold !text-lg !px-10 !py-3 !min-h-[46px]" onClick={onStart}>В путь!</button>
-        </div>
-        <div className="text-[11px] text-slate-500 mt-3">Сутки длятся 24 минуты: ночь с 20:00 до 4:00. Один сезон — 4.5 минуты.</div>
       </div>
     </div>
   );
@@ -228,7 +241,7 @@ export function EndScreen({ g }: { g: Game }) {
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const rows: [string, string][] = [
-    ['Профессии', 'Выделите жителя и кликните ПРАВОЙ кнопкой по профессиональному зданию (Лесопилка → лесоруб, Охотничий двор → охотник, Пристань → рыбак…). Либо выберите профессию в панели жителя. Зодчество возвращает в свободные.'],
+    ['Профессии', 'Выделите жителя и кликните ПРАВОЙ кнопкой по профессиональному зданию (Лесопилка → лесоруб, Охотничий двор → охотник, Пристань → рыбак…). Либо выберите профессию в панели жителя. Градница возвращает в свободные.'],
     ['Строительство', 'Выберите здание в меню справа внизу и поставьте на землю вашего района. Каждый район даёт свои ресурсы, поэтому дома нужно ставить там, где есть лес, руда, вода, дичь или цветы. Строят свободные крестьяне.'],
     ['Территории', 'Кликните ЛКМ по соседнему району и нажмите «Захватить». Нужны серебро, свободный поселенец, разведанная земля и чтобы врагов не осталось. Число земель ограничено численностью населения.'],
     ['Война', 'Казармы, Оружейная и Конюшня обучают воинов из свободных жителей. Воины сами ищут врагов. ПКМ — идти/атаковать, X — стоять, H — держать позицию, F + ЛКМ — атака-марш.'],

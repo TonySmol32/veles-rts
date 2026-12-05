@@ -131,7 +131,8 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
             {g.input.placeMsg
               ? <div className="text-red-300 text-xs font-semibold leading-snug">✖ {g.input.placeMsg}</div>
               : <div className="text-emerald-300 text-xs font-semibold">✔ Здесь можно строить</div>}
-            <div className="text-[11px] text-slate-400 leading-snug">Двигайте карту — здание встаёт в центр экрана (круг).</div>
+            <div className="flex items-center gap-2"><div className="flex-1 text-[11px] text-slate-400 leading-snug">Двигайте карту — здание встаёт в центр экрана (круг).</div>
+              <button className="btn !min-h-[38px] !px-3 !text-xs" onClick={() => g.input.rotatePlacing()}>⟳ Повернуть</button></div>
             <div className="flex gap-2">
               <button className="btn red flex-1 !min-h-[48px] !text-sm" onClick={() => g.input.cancelPlacing()}><X size={18} /> Отмена</button>
               <button className={`btn gold flex-[2] !min-h-[48px] !text-base ${g.input.placeOk ? '' : 'off'}`} onClick={() => g.input.confirmPlace()}><Check size={20} /> Построить</button>

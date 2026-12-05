@@ -7,6 +7,7 @@ import { clamp, dist } from './util';
 import { makeBuildingModel } from './buildings';
 import { orderAttack, orderMove } from './ai';
 import { settings } from './settings';
+import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 
 const ghostOk = new THREE.MeshStandardMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.55, emissive: 0x2a8a3a, emissiveIntensity: 0.6, depthWrite: false });
 const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.55, emissive: 0x8a2a1a, emissiveIntensity: 0.6, depthWrite: false });
@@ -21,6 +22,8 @@ export class Input {
   mmb = { down: false, lx: 0, ly: 0 };
   selUnits: Unit[] = []; selBuilding: Building | null = null; selZone: number | null = null; selOther: Unit | null = null;
   placing: BDef | null = null; placeMsg = ''; placeOk = false;
+  /** поворот призрака здания (×90°), меняется колесом мыши / клавишей R */
+  placeRot = 0;
   attackMode = false;
   ghost: THREE.Group | null = null; ghostPlane: THREE.Mesh | null = null; ghostCell = { cx: 0, cz: 0 };
   rings: THREE.Mesh[] = []; frame: THREE.Group; zoneRing: THREE.Mesh;
@@ -56,7 +59,7 @@ export class Input {
     this.boxEl.style.cssText = 'position:absolute;border:1px solid #7dff9a;background:rgba(125,255,154,.12);display:none;pointer-events:none;z-index:5';
     g.container.appendChild(this.boxEl);
     this.frame = new THREE.Group(); this.frame.visible = false; g.scene.add(this.frame);
-    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.12, 0.2), new THREE.MeshBasicMaterial({ color: 0x7dff9a, depthTest: false, transparent: true, opacity: 0.9 })); m.renderOrder = 10; this.frame.add(m); }
+    for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: 0xffe2a8, depthTest: false, transparent: true, opacity: 0.38 })); m.renderOrder = 10; this.frame.add(m); }
     this.zoneRing = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.8, depthWrite: false }));
     this.zoneRing.visible = false; g.scene.add(this.zoneRing);
   }
@@ -85,11 +88,11 @@ export class Input {
     for (const u of this.g.units) {
       if (u.dead || !u.group.visible) continue;
       if (only && !only(u)) continue;
-      const sc = u.def.scale ?? 1;
-      const p = this.project(u.x, u.y + 0.9 * sc, u.z);
+      const sc = u.bodyH / 2.5; // 1.0 ≈ прежний «крупный» человек; сейчас фигуры мельче — но кликабельная зона не меньше 15 px
+      const p = this.project(u.x, u.y + u.bodyH * 0.45, u.z);
       if (p.z > 1) continue;
       const d = Math.hypot(p.x - sx, p.y - sy);
-      const rad = Math.max(13, (22 * sc * 46) / camDist + 4) + pad;
+      const rad = Math.max(15, (22 * sc * 46) / camDist + 5) + pad;
       if (d < rad && d < bd) { bd = d; best = u; }
     }
     return best;
@@ -136,8 +139,15 @@ export class Input {
     if (this.ghost) this.g.scene.remove(this.ghost); if (this.ghostPlane) this.g.scene.remove(this.ghostPlane);
     this.ghost = null; this.ghostPlane = null; this.placing = null; this.placeMsg = ''; this.g.emit();
   }
+  /** габарит в клетках с учётом поворота */
+  footprint(def: BDef, rot = this.placeRot): [number, number] { return rot % 2 === 1 ? [def.size[1], def.size[0]] : [def.size[0], def.size[1]]; }
+  rotatePlacing(dir = 1) {
+    if (!this.placing) return;
+    this.placeRot = (this.placeRot + (dir > 0 ? 1 : 3)) % 4;
+    this.updateGhost(); this.g.emit();
+  }
   check(def: BDef, cx: number, cz: number): string | null {
-    const g = this.g, w = def.size[0], h = def.size[1];
+    const g = this.g, [w, h] = this.footprint(def);
     if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return 'За пределами карты';
     let zone = -1, hmin = 99, hmax = -99;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -177,11 +187,14 @@ export class Input {
     const def = this.placing;
     const p = this.groundAt(this.mouse.x, this.mouse.y);
     if (!p) return;
-    const cx = Math.round(p.x / CS - def.size[0] / 2), cz = Math.round(p.z / CS - def.size[1] / 2);
+    const [fw, fh] = this.footprint(def);
+    const cx = Math.round(p.x / CS - fw / 2), cz = Math.round(p.z / CS - fh / 2);
     this.ghostCell = { cx, cz };
-    const x = (cx + def.size[0] / 2) * CS, z = (cz + def.size[1] / 2) * CS, y = this.g.world.heightAt(x, z);
+    const x = (cx + fw / 2) * CS, z = (cz + fh / 2) * CS, y = this.g.world.heightAt(x, z);
     this.ghost.position.set(x, y, z);
+    this.ghost.rotation.y = (this.placeRot * Math.PI) / 2;
     this.ghostPlane!.position.set(x, y + 0.25, z);
+    this.ghostPlane!.rotation.y = (this.placeRot * Math.PI) / 2;
     const err = this.check(def, cx, cz);
     this.placeOk = !err; this.placeMsg = err ?? '';
     const mat = err ? ghostBad : ghostOk;
@@ -195,7 +208,7 @@ export class Input {
     if (!this.placeOk) { this.g.notify(this.placeMsg, 'warn'); return; }
     const { cx, cz } = this.ghostCell;
     this.g.pay(def.cost);
-    const b = this.g.spawnBuilding(def.id, cx, cz);
+    const b = this.g.spawnBuilding(def.id, cx, cz, false, this.placeRot);
     this.g.puff(b.x, 0.5, b.z, 'dust', 8);
     if (!(def.wall || def.gate) && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.cancelPlacing();
     else this.updateGhost();
@@ -227,7 +240,7 @@ export class Input {
       }
       if (b.type === 'townhall' && vill.some(u => u.job)) {
         vill.forEach(u => { g.unassign(u); orderMove(g, u, b.door.x + (Math.random() - 0.5) * 4, b.door.z + 1 + Math.random() * 2); });
-        g.notify('Жители вернулись к зодчеству и снова свободны', 'info'); return;
+        g.notify('Жители вернулись в Градницу и снова свободны', 'info'); return;
       }
       if (b.done && b.def.prof && vill.length) {
         let ok = 0, full = 0;
@@ -319,7 +332,7 @@ export class Input {
       if (e.target !== this.el && !wasBox) return;
       if (wasBox) {
         const x0 = Math.min(this.lmb.x, e.clientX), x1 = Math.max(this.lmb.x, e.clientX), y0 = Math.min(this.lmb.y, e.clientY), y1 = Math.max(this.lmb.y, e.clientY);
-        const list = g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + 0.8, u.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
+        const list = g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + u.bodyH * 0.45, u.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
         if (list.length) {
           const soldiers = list.filter(u => u.kind !== 'villager');
           this.selectUnits(soldiers.length && !e.shiftKey && list.length > soldiers.length && false ? soldiers : list, e.shiftKey);
@@ -353,15 +366,17 @@ export class Input {
   }
   onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    // пока держим призрак здания — колесо поворачивает его на 90°, а не приближает камеру
+    if (this.placing) { const now = performance.now(); if (now - this.wheelT > 90) { this.wheelT = now; this.rotatePlacing(e.deltaY > 0 ? 1 : -1); } return; }
     const c = this.g.cam;
-    c.td = clamp(c.td * Math.exp(e.deltaY * 0.0011 * settings.zoomSpeed), 14, 95);
+    c.td = clamp(c.td * Math.exp(e.deltaY * 0.0011 * settings.zoomSpeed), CAM_MIN_DIST, CAM_MAX_DIST);
   };
 
   /* ---------- сенсорные события ---------- */
   centerMouse() { const r = this.rect(); this.mouse.x = r.left + r.width / 2; this.mouse.y = r.top + r.height * 0.46; }
   boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
     const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
-    const list = this.g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + 0.8, u.z); return p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by; });
+    const list = this.g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + u.bodyH * 0.45, u.z); return p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by; });
     if (list.length) this.selectUnits(list, add);
   }
   /** Масштаб панорамирования «палец = карта» */
@@ -398,7 +413,7 @@ export class Input {
       const [a, b] = Array.from(this.tpts.values());
       const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, ang = Math.atan2(b.y - a.y, b.x - a.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       const ratio = d / this.pinch.dist;
-      c.td = clamp(c.td / Math.pow(ratio, settings.zoomSpeed), 14, 95); c.dist = c.td;
+      c.td = clamp(c.td / Math.pow(ratio, settings.zoomSpeed), CAM_MIN_DIST, CAM_MAX_DIST); c.dist = c.td;
       let da = ang - this.pinch.ang; if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
       c.ty += da * -1; c.yaw = c.ty;
       this.pan(-(mx - this.pinch.mx), -(my - this.pinch.my), this.touchPanK() * settings.camSpeed);
@@ -446,6 +461,7 @@ export class Input {
     this.commandAt(x, y);
   }
   confirmPlace() { if (this.placing) { this.updateGhost(); this.tryPlace(); } }
+  wheelT = 0;
   onKey = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
@@ -453,6 +469,7 @@ export class Input {
     const g = this.g;
     if (e.code === 'Escape') { if (this.placing) this.cancelPlacing(); else if (this.attackMode) { this.attackMode = false; g.emit(); } else this.clearSel(); }
     if (e.code === 'Space') { e.preventDefault(); const b = this.selBuilding; if (b) g.centerOn(b.x, b.z); else if (this.selUnits[0]) g.centerOn(this.selUnits[0].x, this.selUnits[0].z); else g.centerOn(g.townhall.x, g.townhall.z); }
+    if (e.code === 'KeyR' && this.placing) this.rotatePlacing(e.shiftKey ? -1 : 1);
     if (e.code === 'KeyX') this.stop();
     if (e.code === 'KeyH') this.hold();
     if (e.code === 'KeyF') this.toggleAttackMove();
@@ -494,7 +511,7 @@ export class Input {
     this.rings.forEach((r, i) => {
       const u = i < this.selUnits.length ? this.selUnits[i] : i === this.selUnits.length ? this.selOther : null;
       if (!u || u.dead) { r.visible = false; return; }
-      r.visible = true; const sc = (u.def.scale ?? 1) * (u.kind === 'leshy' ? 1.3 : 1);
+      r.visible = true; const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : 0.5));
       r.position.set(u.x, u.y + 0.12, u.z); r.scale.setScalar(sc);
       (r.material as THREE.MeshBasicMaterial).color.set(u.team === 'player' ? 0x7dff9a : u.team === 'enemy' || u.flags.hostile ? 0xff5a4a : 0xffd24a);
     });
@@ -503,10 +520,10 @@ export class Input {
       this.frame.visible = true;
       const w = b.w * CS, h = b.h * CS, y = b.group.position.y + 0.3;
       const f = this.frame.children as THREE.Mesh[];
-      f[0].position.set(b.x, y, b.z - h / 2); f[0].scale.set(w, 1, 1);
-      f[1].position.set(b.x, y, b.z + h / 2); f[1].scale.set(w, 1, 1);
-      f[2].position.set(b.x - w / 2, y, b.z); f[2].scale.set(h, 1, 1); f[2].rotation.y = Math.PI / 2;
-      f[3].position.set(b.x + w / 2, y, b.z); f[3].scale.set(h, 1, 1); f[3].rotation.y = Math.PI / 2;
+      f[0].position.set(b.x, y, b.z - h / 2); f[0].scale.set(w + 0.07, 1, 1);
+      f[1].position.set(b.x, y, b.z + h / 2); f[1].scale.set(w + 0.07, 1, 1);
+      f[2].position.set(b.x - w / 2, y, b.z); f[2].scale.set(h + 0.07, 1, 1); f[2].rotation.y = Math.PI / 2;
+      f[3].position.set(b.x + w / 2, y, b.z); f[3].scale.set(h + 0.07, 1, 1); f[3].rotation.y = Math.PI / 2;
     } else this.frame.visible = false;
     if (this.selZone !== null) {
       const z = ZONES[this.selZone]; const p = g.zonePoint(this.selZone);

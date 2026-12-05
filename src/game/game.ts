@@ -12,6 +12,11 @@ import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, type GameEvent } from './story';
 import { settings, onSettings, pixelRatioFor } from './settings';
+import { terrainTone, toneColor } from './palette';
+import { FX, SNOW_U, TREE_U } from './fx';
+import { Post } from './post';
+import { BUILDING_ICONS } from './icons';
+import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
 export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number }
@@ -21,6 +26,7 @@ interface Puff { m: THREE.Mesh; vx: number; vy: number; vz: number; life: number
 export class Game {
   container: HTMLElement;
   renderer!: THREE.WebGLRenderer;
+  post!: Post; usePost = true;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(42, 1, 0.5, 400);
   sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight;
@@ -72,7 +78,7 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // в three r187 PCF — мягкий (радиус задаёт sun.shadow.radius)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.domElement.style.display = 'block';
@@ -81,13 +87,14 @@ export class Game {
     this.floatLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
     container.appendChild(this.floatLayer);
     this.scene.background = new THREE.Color(0x070b10);
+    this.post = new Post(this.renderer, this.scene, this.camera, settings.quality === 'high' ? 4 : 2);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera; sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
-    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.06;
-    this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 0.9);
+    this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.07; this.sun.shadow.radius = 3.4;
+    this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 1.0);
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
     this.icons = this.makeIcons();
@@ -118,6 +125,7 @@ export class Game {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
     this.input.dispose();
+    this.post.dispose();
     this.renderer.dispose();
     this.container.innerHTML = '';
   }
@@ -125,6 +133,9 @@ export class Game {
   applySettings() {
     this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
     this.sun.castShadow = settings.shadows && settings.quality !== 'low';
+    this.usePost = settings.quality !== 'low';
+    this.world?.setGrassQuality(settings.quality);
+    this.sun.shadow.radius = settings.quality === 'high' ? 3.4 : 2.4;
     const sz = settings.quality === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== sz) { this.sun.shadow.mapSize.set(sz, sz); this.sun.shadow.map?.dispose(); (this.sun.shadow as any).map = null; }
     this.resize();
@@ -133,13 +144,20 @@ export class Game {
     const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.post?.setSize(w, h);
   };
+  /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
+  renderFrame(dt = 0.016) {
+    if (this.usePost) this.post.render(dt); else this.renderer.render(this.scene, this.camera);
+  }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   emit() { this.version++; this.listeners.forEach(f => f()); }
 
   /* ---------- иконки зданий (рендер 3D-моделей) ---------- */
   makeIcons() {
-    const out: Record<string, string> = {};
+    // арты из папки icons — для всех зданий, у которых они есть; остальным рисуем иконку с 3D-модели
+    const out: Record<string, string> = { ...BUILDING_ICONS };
+    if (Object.keys(BDEFS).every(id => out[id])) return out;
     try {
       const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
       const S = 160; r.setSize(S, S); r.setPixelRatio(1);
@@ -147,8 +165,9 @@ export class Game {
       const sc = new THREE.Scene();
       sc.add(new THREE.HemisphereLight(0xdfeeff, 0x7a7a4a, 1.5));
       const dl = new THREE.DirectionalLight(0xfff0d8, 2.6); dl.position.set(-6, 10, 8); sc.add(dl);
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.1, 24), new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1 }));
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.1, 24), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...terrainTone(0.43, 0.62, 0.24)), roughness: 1 }));
       for (const id of Object.keys(BDEFS)) {
+        if (out[id]) continue;
         const m = makeBuildingModel(id);
         const box = new THREE.Box3().setFromObject(m);
         const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
@@ -173,12 +192,14 @@ export class Game {
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const c = cv.getContext('2d')!; const img = c.createImageData(W, H);
     const w = this.world;
+    // цвета зон — те же, что у земли в игре (в тон моделям), переведённые в sRGB
+    const zc = ZONES.map(z => { const [r, g, b] = terrainTone(z.color[0], z.color[1], z.color[2]); const hex = new THREE.Color().setRGB(r * 1.15, g * 1.15, b * 1.15).getHex(); return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255]; });
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const h = w.heightAt(i + 0.5, j + 0.5), o = (j * W + i) * 4;
-      if (h < 0.05) { img.data[o] = 30; img.data[o + 1] = 80; img.data[o + 2] = 110; }
+      if (h < 0.05) { img.data[o] = 30; img.data[o + 1] = 70; img.data[o + 2] = 88; }
       else {
-        const z = ZONES[w.zoneAt(i, j)].color; const sh = 0.75 + Math.min(1, h / 4) * 0.35;
-        img.data[o] = z[0] * 255 * sh; img.data[o + 1] = z[1] * 255 * sh; img.data[o + 2] = z[2] * 255 * sh;
+        const z = zc[w.zoneAt(i, j)]; const sh = 0.8 + Math.min(1, h / 4) * 0.35;
+        img.data[o] = z[0] * sh; img.data[o + 1] = z[1] * sh; img.data[o + 2] = z[2] * sh;
       }
       img.data[o + 3] = 255;
     }
@@ -240,26 +261,33 @@ export class Game {
     const t = clamp((h - 5) / 14, 0, 1);
     const elev = Math.sin(Math.PI * t) * 0.85 + 0.15;
     const az = (t - 0.5) * Math.PI * 1.1;
-    const dayDir = new THREE.Vector3(Math.sin(az) * 0.9, elev * 1.1, -Math.cos(az) * 0.3 + 0.5).normalize();
+    const dayDir = new THREE.Vector3(Math.sin(az) * 0.9, 0.3 + elev * 0.85, -Math.cos(az) * 0.3 + 0.55).normalize();
     const moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize();
     const dir = dayDir.clone().lerp(moonDir, night).normalize();
     const f = this.seasonF % 4; const sIdx = Math.floor(f); const nx = (sIdx + 1) % 4; const sf = smooth(0.8, 1, f - sIdx);
     const tintArr = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
     const tint = tintArr[sIdx].map((v, i) => lerp(v, tintArr[nx][i], sf));
-    const sunCol = new THREE.Color().setRGB(1, 0.62 + 0.38 * Math.min(1, elev * 1.4), 0.38 + 0.62 * Math.min(1, elev * 1.6));
+    const sunCol = new THREE.Color().setRGB(1, (0.6 + 0.4 * Math.min(1, elev * 1.4)) * 0.97, (0.34 + 0.66 * Math.min(1, elev * 1.6)) * 0.86);
     const moonCol = new THREE.Color(0x8fb0ff);
     const col = sunCol.clone().lerp(moonCol, night);
     col.r *= tint[0]; col.g *= tint[1]; col.b *= tint[2];
     this.sun.color.copy(col);
-    this.sun.intensity = lerp(1.0, 2.5 * (0.45 + 0.55 * Math.min(1, elev * 1.5)), d);
+    this.sun.intensity = lerp(1.0, 2.9 * (0.5 + 0.5 * Math.min(1, elev * 1.5)), d);
     const tg = new THREE.Vector3(this.cam.x, 0, this.cam.z);
     this.sun.target.position.copy(tg);
     this.sun.position.copy(tg).addScaledVector(dir, 110);
-    this.hemi.color.setRGB(lerp(0.4, 0.78, d), lerp(0.5, 0.88, d), lerp(0.75, 1.0, d));
-    this.hemi.groundColor.setRGB(lerp(0.2, 0.42, d), lerp(0.24, 0.48, d), lerp(0.3, 0.3, d));
-    this.hemi.intensity = lerp(0.85, 0.95, d) * (this.season === 3 ? 1.08 : 1);
+    this.hemi.color.setRGB(lerp(0.34, 0.62, d), lerp(0.46, 0.8, d), lerp(0.78, 1.0, d)); // небо — голубая тень
+    this.hemi.groundColor.setRGB(lerp(0.18, 0.5, d), lerp(0.22, 0.5, d), lerp(0.26, 0.27, d)); // отсвет тёплой травы
+    this.hemi.intensity = lerp(0.85, 0.84, d) * (this.season === 3 ? 1.08 : 1);
     this.renderer.toneMappingExposure = lerp(1.15, 1.0, d);
-    M.win.emissiveIntensity = 0.25 + night * 1.9;
+    // ночью в окнах загорается свет с лёгким дрожанием (GLB-дома — см. buildings.ts, процедурные — M.win)
+    const nightK = smooth(0.15, 0.85, night), ts = performance.now() / 1000;
+    FX.night = night; FX.windowGlow = nightK;
+    M.win.emissiveIntensity = (0.2 + nightK * 2.1) * (nightK > 0.05 ? 0.92 + Math.sin(ts * 8.1) * 0.05 + Math.sin(ts * 19.3) * 0.04 : 1);
+    // снег ложится в конце осени и тает к концу зимы
+    SNOW_U.value = sIdx === 3 ? 1 - sf : sIdx === 2 ? sf : 0;
+    TREE_U.uTime.value = (ts % 1000); TREE_U.uSunDir.value.copy(dir); TREE_U.uSunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1, this.sun.intensity / 2.4));
+    this.post?.update(night, ts);
     const li = this.townhall?.model.userData.light as THREE.PointLight | undefined;
     if (li) li.userData.base = 1.0 + night * 3.2;
     void dt;
@@ -276,8 +304,8 @@ export class Game {
     if (team === 'player') this.applyTechsTo(u);
     return u;
   }
-  spawnBuilding(type: string, cx: number, cz: number, preDone = false) {
-    const b = new Building(type, cx, cz, preDone);
+  spawnBuilding(type: string, cx: number, cz: number, preDone = false, rot = 0) {
+    const b = new Building(type, cx, cz, preDone, rot);
     let hsum = 0, n = 0;
     for (let i = 0; i <= 2; i++) for (let j = 0; j <= 2; j++) { hsum += this.world.heightAt(b.x + (i - 1) * b.w * 0.9, b.z + (j - 1) * b.h * 0.9); n++; }
     b.group.position.set(b.x, Math.max(0, hsum / n - 0.05), b.z);
@@ -531,11 +559,11 @@ export class Game {
     if (b.type === 'townhall') this.finish('lose');
   }
   shoot(from: Unit | Building, target: Unit | Building, dmg: number, fx: number, fy: number, fz: number) {
-    const m = new THREE.Mesh(cylG(0.025, 0.025, 0.9, 3), cm(0xe8d9a0));
+    const m = new THREE.Mesh(cylG(0.02, 0.02, 0.6, 3), cm(0xe8d9a0));
     m.rotation.x = Math.PI / 2; m.castShadow = false;
     const g = new THREE.Group(); g.add(m); this.scene.add(g);
     const tx = target.x, tz = target.z;
-    const ty = target instanceof Unit ? target.y + 1.1 : (target as Building).group.position.y + 1.5;
+    const ty = target instanceof Unit ? target.y + target.bodyH * 0.55 : (target as Building).group.position.y + 1.5;
     const to = new THREE.Vector3(tx, ty, tz), fr = new THREE.Vector3(fx, fy, fz);
     const d = fr.distanceTo(to);
     this.projectiles.push({ m: g as any, from: fr, to, t: 0, dur: Math.max(0.2, d / 22), target, dmg, attacker: from });
@@ -544,8 +572,8 @@ export class Game {
     for (const p of this.projectiles) {
       p.t += dt;
       const k = Math.min(1, p.t / p.dur);
-      if (!(p.target as any).dead && p.target instanceof Unit) { p.to.set(p.target.x, p.target.y + 1.1, p.target.z); }
-      const pos = new THREE.Vector3().lerpVectors(p.from, p.to, k); pos.y += Math.sin(k * Math.PI) * 0.8;
+      if (!(p.target as any).dead && p.target instanceof Unit) { p.to.set(p.target.x, p.target.y + p.target.bodyH * 0.55, p.target.z); }
+      const pos = new THREE.Vector3().lerpVectors(p.from, p.to, k); pos.y += Math.sin(k * Math.PI) * 0.5;
       const prev = p.m.position.clone();
       p.m.position.copy(pos);
       p.m.lookAt(pos.clone().add(pos.clone().sub(prev).add(new THREE.Vector3(0, -0.001, 0))));
@@ -798,11 +826,15 @@ export class Game {
     const c = this.cam;
     const k = Math.min(1, dt * 9);
     c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
+    c.td = clamp(c.td, CAM_MIN_DIST, CAM_MAX_DIST);
     c.dist += (c.td - c.dist) * k; c.yaw += (c.ty - c.yaw) * k; c.pitch += (c.tp - c.pitch) * k;
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
     this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
     this.camera.lookAt(c.x, gy, c.z);
+    // область карты теней подстраивается под зум: ближе камера — резче тени (карта та же, а покрывает меньше)
+    const ext = clamp(c.dist * 0.85 + 10, 34, 72), sc = this.sun.shadow.camera;
+    if (Math.abs(sc.right - ext) > 0.75) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); }
   }
 
   /* ---------- экономика (раз в секунду) ---------- */
@@ -850,7 +882,7 @@ export class Game {
     if (su > 0) this.addRes('silver', -su, undefined, undefined, 'upkeep');
     // зима: дрова
     if (this.season === 3) {
-      this.addRes('wood', -0.016 * this.pop, undefined, undefined, 'fire');
+      this.addRes('wood', -0.012 * this.pop, undefined, undefined, 'fire');
       this.coldT = this.res.wood <= 0.01 ? this.coldT + 1 : 0;
       if (this.coldT === 1) this.notify('Нет дров! Люди мёрзнут, добыча падает', 'bad');
     } else this.coldT = 0;
@@ -941,7 +973,7 @@ export class Game {
     }
     const sdt = this.paused ? 0 : real * this.speed;
     this.visuals(real, sdt);
-    if (!this.hideScene) this.renderer.render(this.scene, this.camera);
+    if (!this.hideScene) this.renderFrame(real);
     this.uiT += real;
     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
   };
@@ -950,13 +982,14 @@ export class Game {
     this.updateLighting(real);
     const sf = this.seasonF % 4;
     if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); }
+    this.world.updateForestView(this.camera); // рисуем только деревья в кадре, дальние — упрощённым LOD
     this.world.update(this.time + performance.now() / 1000 * 0.0);
     for (const b of this.buildings) {
       const u = b.model.userData.update as ((t: number) => void) | undefined;
       if (u && b.done) u(performance.now() / 1000);
       b.bar.quaternion.copy(this.camera.quaternion);
       if (b.model.userData.crops) for (const m of b.model.userData.crops as THREE.MeshStandardMaterial[]) {
-        const s = this.season; m.color.set([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][s]);
+        const s = this.season; toneColor([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][s], m.color);
       }
     }
     for (const z of this.zones) {
@@ -975,8 +1008,9 @@ export class Game {
         u.deadT += sdt;
         const k = Math.min(1, u.deadT / 0.6);
         u.parts.root.rotation.z = k * (Math.PI / 2) * (u.team === 'player' ? 1 : 0.95);
-        u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 + (k * 0.12);
-        u.parts.root.position.x = k * 0.3;
+        const dk = Math.max(0.3, u.bodyH / 2.5);
+        u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk + (k * 0.12 * dk);
+        u.parts.root.position.x = k * 0.3 * dk;
         continue;
       }
       const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : 'idle';

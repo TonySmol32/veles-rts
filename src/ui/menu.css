@@ -184,3 +184,35 @@
 .vm-slot { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 8px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .08); border-radius: 3px; color: #8d8574; }
 
 @media (max-height: 480px) { .vm-modal-body { padding: 8px 12px 10px; } .vm-row { padding: 6px 0; } .vm-modal-head { padding: 6px 12px; } }
+
+/* ===== экран брифинга перед стартом (в стиле главного меню) ===== */
+.vm-brief { font-family: 'Philosopher', Georgia, serif; width: min(470px, 100%); color: #efe6d2; }
+.vm-brief .vm-modal-head { justify-content: center; padding: 6px 14px; }
+.vm-brief .vm-modal-head h2 { flex: none; margin: 0; font-family: 'Podkova', 'Philosopher', Georgia, serif; font-weight: 800; font-size: 24px; letter-spacing: .16em; color: #f3eee2; text-shadow: 0 2px 0 #3b0b08, 0 3px 6px rgba(0, 0, 0, .7); }
+.vm-brief-body { padding: 10px 18px 14px; text-align: center; overflow-y: auto; }
+.vm-brief .kicker { font-size: 10px; letter-spacing: .34em; color: #d8c79d; opacity: .85; text-transform: uppercase; }
+.vm-brief .mission { font-size: 17px; font-weight: 700; color: #f1e6c8; margin: 1px 0 5px; text-shadow: 0 2px 3px #000; }
+.vm-brief p { font-size: 12.5px; line-height: 1.45; color: #cfc6b0; margin: 8px 0 0; }
+.vm-brief .keys { grid-template-columns: 1fr 1fr; gap: 3px 14px; text-align: left; font-size: 11.5px; color: #b8ae98; margin-top: 10px; padding: 8px 10px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .07); border-radius: 3px; }
+.vm-brief .keys b { color: #e8c26a; font-weight: 700; }
+.vm-brief .btns { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+.vm-brief .vm-cbtn { min-height: 38px; padding: 7px 22px; font-size: 15px; }
+.vm-brief .foot { font-size: 10.5px; color: #8d8574; margin-top: 8px; }
+
+/* ===== окно квестов ===== */
+.vm-obj { width: 236px; font-family: 'Philosopher', Georgia, serif; color: #e6dcc6; border-radius: 4px; border: 2px solid #15130f;
+  background: repeating-linear-gradient(88deg, rgba(255, 255, 255, .025) 0 2px, rgba(0, 0, 0, .05) 2px 5px, transparent 5px 11px), linear-gradient(180deg, rgba(52, 51, 58, .95), rgba(34, 33, 40, .95));
+  box-shadow: 0 0 0 1px rgba(200, 160, 90, .3), 0 8px 24px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08); }
+.vm-obj-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-bottom: 2px solid #15130f; cursor: pointer; color: #fff0d8;
+  background: linear-gradient(180deg, #8f1d18, #5d0e0b); font: 700 12.5px 'Philosopher', Georgia, serif; letter-spacing: .03em; text-shadow: 0 1px 2px #000; }
+.vm-obj-head:hover { filter: brightness(1.12); }
+.vm-obj-body { padding: 6px 9px 8px; max-height: min(40vh, 330px); overflow-y: auto; font-size: 11px; line-height: 1.3; scrollbar-width: thin; scrollbar-color: #6a2a24 transparent; }
+.vm-obj .stage { font-weight: 700; font-size: 11.5px; color: #e8c26a; margin-bottom: 3px; letter-spacing: .02em; }
+.vm-obj .it { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0; color: #ddd3bd; }
+.vm-obj .it i { flex: none; width: 7px; height: 7px; margin: 4px 1px 0 1px; transform: rotate(45deg); border: 1px solid #c2352b; }
+.vm-obj .it.done { color: #9fd49a; }
+.vm-obj .it.done i { background: #7fc47a; border-color: #3a6a36; }
+.vm-obj .it.done span { text-decoration: line-through; opacity: .7; }
+.vm-obj .hint { margin-top: 5px; padding-left: 6px; border-left: 2px solid #a8261e; font-style: italic; color: #a89f8a; font-size: 10.5px; }
+.vm-obj .sep { margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, .14); }
+.vm-obj .vt { font-size: 10px; font-weight: 700; color: #b8aa88; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 2px; }

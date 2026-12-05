@@ -11,6 +11,7 @@ import type { Res } from './game/defs';
 import { Globe2, Handshake } from 'lucide-react';
 import { EndScreen, EventCard, HelpModal, Notices, Objectives, PlacementBanner, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
+import { loadAssets } from './game/assets';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 
 const NEW_KEY = 'veles-new-game';
@@ -87,18 +88,30 @@ export default function App() {
   const ref = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [err, setErr] = useState('');
+  const [ready, setReady] = useState(false);
+  const [prog, setProg] = useState(0);
+  // сначала грузим собственные модели (здания, крестьяне), потом создаём игру
+  useEffect(() => { let on = true; loadAssets((d, t) => on && setProg(d / t)).catch(e => console.warn(e)).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
+    if (!ready) return;
     let g: Game | null = null;
     try { g = new Game(ref.current!); (window as any).__game = g; setGame(g); }
     catch (e: any) { console.error(e); setErr(String(e?.stack ?? e)); }
     const prevent = (e: Event) => e.preventDefault();
     document.addEventListener('gesturestart', prevent as any);
     return () => { document.removeEventListener('gesturestart', prevent as any); g?.dispose(); };
-  }, []);
+  }, [ready]);
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />
       {game && <Hud g={game} />}
+      {!ready && (
+        <div className="absolute inset-0 z-[90] flex flex-col items-center justify-center gap-4" style={{ background: 'radial-gradient(ellipse at 50% 40%, #1c1a1f, #05080c 75%)', fontFamily: "'Philosopher', Georgia, serif" }}>
+          <div className="text-4xl font-bold tracking-[0.2em] text-[#e9e0cb]" style={{ fontFamily: "'Podkova', 'Philosopher', serif", textShadow: '0 3px 0 #3b3228' }}>ВЕЛЕС</div>
+          <div className="w-56 h-2 rounded-sm overflow-hidden bg-black/60 border border-[#15130f]"><div className="h-full" style={{ width: `${Math.max(6, prog * 100)}%`, background: 'linear-gradient(180deg,#d4413a,#7c1612)', transition: 'width .25s' }} /></div>
+          <div className="text-xs tracking-[0.3em] text-[#b8aa88] uppercase">Загрузка моделей…</div>
+        </div>
+      )}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}
     </div>
   );
