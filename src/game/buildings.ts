@@ -449,13 +449,13 @@ const extras: Record<string, (g: G) => void> = {
 /* ---------- собственные GLB-здания ---------- */
 const GLB_FILE: Record<string, string> = {
   townhall: 'grad', hut: 'izba', manor: 'usad', craft: 'remes', farm: 'ferma', lodge: 'ohot', sawmill: 'lesop', pier: 'ribak', warehouse: 'sklad', barracks: 'kazar', armory: 'oruj',
-  stable: 'konush', market: 'rinok', quarry: 'kamenol', mine: 'rudn',
+  stable: 'konush', market: 'rinok', quarry: 'kamenol', mine: 'rudn', apiary: 'paseka',
 };
 /** дымоходы: [x, y, z] в долях габарита (ширина, высота, глубина) от центра, у основания — y=0 */
 const GLB_SMOKE: Record<string, number[][]> = {
   townhall: [[-0.12, 0.92, -0.2]], hut: [[-0.1, 0.98, -0.12]], manor: [[-0.12, 0.95, -0.1]], craft: [[0.0, 0.95, -0.12]], farm: [[-0.3, 0.9, -0.12]],
   lodge: [[-0.05, 0.95, -0.1]], sawmill: [], pier: [[-0.05, 0.92, -0.1]], warehouse: [], barracks: [[-0.3, 0.92, -0.05], [0, 0.92, -0.05], [0.3, 0.92, -0.05]], armory: [[0.0, 0.92, -0.12]],
-  stable: [], market: [], quarry: [[0.04, 0.9, -0.02]], mine: [],
+  stable: [], market: [], quarry: [[0.04, 0.9, -0.02]], mine: [], apiary: [],
 };
 const glbCache = new Map<string, THREE.Group>();
 function glbBuilding(id: string): THREE.Group | null {

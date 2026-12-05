@@ -54,8 +54,10 @@ function barkColor(p: Pal3, seed: number) {
 /** Вершина яруса: положение и «смещение света» (apex светлее, складки и низ — темнее). */
 interface FV { p: V3; b: number }
 export function firParts(H: number, lod: number, seed: number): TreeParts {
-  const rnd = rng(seed * 7 + 1), TAU = Math.PI * 2;
-  const T = [9, 7, 5][lod], K0 = [11, 9, 7][lod]; // ярусов; лап на нижнем ярусе
+  const TAU = Math.PI * 2;
+  // ФОРМА дерева одна на всех LOD: число ярусов, их высота, радиус, поворот и наклон зависят только от seed.
+  // Дальний LOD отличается лишь числом зубчатых лап на ярус (K0) и отсутствием тёмного «низа» ярусов — силуэт тот же.
+  const T = 9, K0 = [11, 9, 7][lod]; // ярусов (всегда 9); лап на нижнем ярусе
   const Rmax = H * 0.25;
   const pos: number[] = [], cl: number[] = [], nr: number[] = [];
   const col = new THREE.Color(), P = new THREE.Vector3(), nn = new THREE.Vector3(), rn = new THREE.Vector3();
@@ -89,9 +91,10 @@ export function firParts(H: number, lod: number, seed: number): TreeParts {
     const top = i === T - 1 ? H : yb + H * (0.27 - 0.08 * t);         // вершина яруса — острие; у последнего — вершина дерева
     const h = top - yb;
     const ri = Rmax * (1 - 0.88 * Math.pow(t, 0.8));                  // радиус по кончикам лап
-    const K = Math.max(4, Math.round(K0 * (1 - 0.42 * t) + (rnd() - 0.5) * 1.1));
-    const N = K * 2, rot = rnd() * TAU;
-    const lx = (rnd() - 0.5) * H * 0.016, lz = (rnd() - 0.5) * H * 0.016; // лёгкий наклон оси яруса
+    const rnd = rng(seed * 7 + 1 + i * 977);                          // свой поток случайных чисел у каждого яруса
+    const rot = rnd() * TAU, lx = (rnd() - 0.5) * H * 0.016, lz = (rnd() - 0.5) * H * 0.016, kj = rnd(); // поворот, лёгкий наклон оси (не зависят от LOD)
+    const K = Math.max(4, Math.round(K0 * (1 - 0.42 * t) + (kj - 0.5) * 1.1));
+    const N = K * 2;
     const yA = yb + h * 0.5;
     const droop = Math.min(H * (0.035 + 0.02 * (1 - t)), ri * 0.55 + H * 0.01);
     const apex: FV = { p: [lx, top, lz], b: 0.16 };
@@ -117,7 +120,7 @@ export function firParts(H: number, lod: number, seed: number): TreeParts {
       const hx = (a0.p[0] + a1.p[0] + b0.p[0] + b1.p[0]) * 0.25 - lx, hz = (a0.p[2] + a1.p[2] + b0.p[2] + b1.p[2]) * 0.25 - lz;
       tri(a0, b0, b1, [hx, 0.25, hz]); tri(a0, b1, a1, [hx, 0.25, hz]);
       // низ яруса — тёмный, снизу почти не виден
-      tri(b0, b1, base, [0, -1, 0]);
+      if (lod < 2) tri(b0, b1, base, [0, -1, 0]);
     }
   }
 
@@ -136,21 +139,22 @@ export function oakParts(H: number, lod: number, seed: number): TreeParts {
   const rnd = rng(seed * 5 + 3), parts: THREE.BufferGeometry[] = [];
   const Rc = H * 0.3, cc: V3 = [0, H * 0.66, 0], d0 = lod === 0 ? 2 : lod === 1 ? 1 : 0, d1 = lod === 0 ? 1 : 0;
   const col = foliageColor(TREE_PAL.oak, H * 0.4, H, seed, 0.7, 0.55);
-  const add = (x: number, y: number, z: number, r: number, sq: number, det: number, amp = 0.22) =>
-    parts.push(blob({ detail: det, amp, seed: seed + parts.length * 3, scale: [r, r * sq, r], pos: [x, y, z], q: yawPitch(rnd() * 6), crown: cc, normK: 0.72, color: col }));
-  add(0, H * 0.68, 0, Rc, 0.86, d0);
-  if (lod < 2) {
-    const nRing = lod === 0 ? 6 : 5;
-    for (let k = 0; k < nRing; k++) { const a = (k / nRing) * 6.283 + rnd() * 0.5; add(Math.cos(a) * H * 0.235, H * (0.6 + rnd() * 0.14), Math.sin(a) * H * 0.235, H * 0.2 * (0.9 + rnd() * 0.25), 0.85, d0); }
-    add(H * 0.04, H * 0.89, -H * 0.03, H * 0.17, 0.85, d1); if (lod === 0) add(-H * 0.07, H * 0.84, H * 0.06, H * 0.15, 0.85, d1);
-    const nLow = lod === 0 ? 4 : 3;
-    for (let k = 0; k < nLow; k++) { const a = (k / nLow) * 6.283 + 0.8; add(Math.cos(a) * H * 0.31, H * 0.52, Math.sin(a) * H * 0.31, H * 0.14, 0.8, d1); }
-    if (lod === 0) for (let k = 0; k < 11; k++) {
-      const a = rnd() * 6.283, e = (rnd() - 0.3) * 1.3, rr = Rc * 1.08;
-      add(cc[0] + Math.cos(a) * Math.cos(e) * rr, cc[1] + Math.sin(e) * rr * 0.9, cc[2] + Math.sin(a) * Math.cos(e) * rr, H * (0.075 + rnd() * 0.03), 0.9, 1, 0.28);
-    }
-  } else {
-    add(H * 0.14, H * 0.8, H * 0.05, H * 0.18, 0.85, 0); add(-H * 0.15, H * 0.6, -H * 0.05, H * 0.2, 0.85, 0);
+  // ФОРМА кроны одна на всех LOD: расположение и размер каждого комка берутся в одном и том же порядке (случайные числа
+  // расходуются всегда), а LOD меняет только детализацию комков и отбрасывает самые мелкие (maxLod — до какого LOD комок рисуется).
+  let bi = 0; const gk = lod === 2 ? 1.06 : 1; // на дальнем LOD крупные комки чуть больше — вместо отброшенных нижних
+  const add = (x: number, y: number, z: number, r: number, sq: number, det: number, amp = 0.22, maxLod = 2, big = false) => {
+    const q = yawPitch(rnd() * 6), sd = seed + (bi++) * 3;
+    if (lod > maxLod) return;
+    const rr = big ? r * gk : r;
+    parts.push(blob({ detail: det, amp, seed: sd, scale: [rr, rr * sq, rr], pos: [x, y, z], q, crown: cc, normK: 0.72, color: col }));
+  };
+  add(0, H * 0.68, 0, Rc, 0.86, d0, 0.22, 2, true);
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283 + rnd() * 0.5; add(Math.cos(a) * H * 0.235, H * (0.6 + rnd() * 0.14), Math.sin(a) * H * 0.235, H * 0.2 * (0.9 + rnd() * 0.25), 0.85, d0, 0.22, 2, true); }
+  add(H * 0.04, H * 0.89, -H * 0.03, H * 0.17, 0.85, d1, 0.22, 2, true); add(-H * 0.07, H * 0.84, H * 0.06, H * 0.15, 0.85, d1, 0.22, 1);
+  for (let k = 0; k < 4; k++) { const a = (k / 4) * 6.283 + 0.8; add(Math.cos(a) * H * 0.31, H * 0.52, Math.sin(a) * H * 0.31, H * 0.14, 0.8, d1, 0.22, 1); }
+  for (let k = 0; k < 11; k++) {
+    const a = rnd() * 6.283, e = (rnd() - 0.3) * 1.3, rr = Rc * 1.08;
+    add(cc[0] + Math.cos(a) * Math.cos(e) * rr, cc[1] + Math.sin(e) * rr * 0.9, cc[2] + Math.sin(a) * Math.cos(e) * rr, H * (0.075 + rnd() * 0.03), 0.9, 1, 0.28, 0);
   }
   const seg = lod === 0 ? 8 : 5, N = 6, hp: V3[] = [], rd: number[] = [];
   for (let i = 0; i < N; i++) { const t = i / (N - 1); hp.push([Math.sin(t * 2.4 + seed) * H * 0.025, -H * 0.04 + t * H * 0.7, Math.cos(t * 1.9 + seed) * H * 0.02]); rd.push(H * (0.062 - 0.03 * t)); }
@@ -167,11 +171,16 @@ export function oakParts(H: number, lod: number, seed: number): TreeParts {
 export function birchParts(H: number, lod: number, seed: number): TreeParts {
   const rnd = rng(seed * 3 + 9), parts: THREE.BufferGeometry[] = [];
   const cc: V3 = [0, H * 0.68, 0], det = lod === 0 ? 1 : 0, col = foliageColor(TREE_PAL.birch, H * 0.4, H, seed, 0.65, 0.5);
-  const N = [9, 6, 3][lod];
+  // ФОРМА кроны одна на всех LOD: те же 9 комков в тех же местах (случайные числа берутся всегда одинаково).
+  // На дальнем LOD рисуется каждый второй комок, чуть крупнее — по высоте и ширине крона та же.
+  const N = 9;
   for (let k = 0; k < N; k++) {
-    const t = N === 1 ? 0 : k / (N - 1), a = k * 2.4 + rnd();
+    const t = k / (N - 1), a = k * 2.4 + rnd();
     const r = H * (0.115 + 0.07 * rnd()), ring = H * 0.15 * (k === 0 ? 0 : 0.5 + 0.5 * rnd());
-    parts.push(blob({ detail: det, amp: 0.32, seed: seed + k * 4, scale: [r, r * 1.1, r], pos: [Math.cos(a) * ring, H * (0.46 + 0.46 * t), Math.sin(a) * ring], q: yawPitch(rnd() * 6), crown: cc, normK: 0.65, color: col }));
+    const q = yawPitch(rnd() * 6);
+    if (lod === 2 && k % 2 === 1) continue;
+    const rr = lod === 2 ? r * 1.22 : r;
+    parts.push(blob({ detail: det, amp: 0.32, seed: seed + k * 4, scale: [rr, rr * 1.1, rr], pos: [Math.cos(a) * ring, H * (0.46 + 0.46 * t), Math.sin(a) * ring], q, crown: cc, normK: 0.65, color: col }));
   }
   if (lod < 2) parts.push(blob({ detail: det, amp: 0.2, seed: seed + 77, scale: [H * 0.12, H * 0.13, H * 0.12], pos: [H * 0.02, H * 0.97, 0], crown: cc, normK: 0.6, color: col }));
   const hp: V3[] = [], rd: number[] = [], Nn = 6, seg = lod === 0 ? 6 : 4;

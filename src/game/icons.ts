@@ -1,7 +1,8 @@
 /* =====================================================================
-   Иконки зданий — ваши арты из папки «icons» (src/assets/icons, 320×240, WebP).
-   Здания без арта (башня, частокол, ворота, капище, святилище) по-прежнему
-   получают иконку-рендер 3D-модели (см. Game.makeIcons).
+   Иконки зданий — ваши арты из папки «icons» (src/assets/icons, 320×240, WebP;
+   делаются из исходных PNG скриптом tools/build-icons.mjs).
+   Теперь арт есть у всех зданий. Если для нового здания арта ещё нет — оно по-прежнему
+   получит иконку-рендер 3D-модели (см. Game.makeIcons).
    ===================================================================== */
 const urls = import.meta.glob('../assets/icons/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
@@ -11,7 +12,8 @@ const ICON_FILE: Record<string, string> = {
   farm: 'ferma', lodge: 'ohot', sawmill: 'lesop', pier: 'ribak', quarry: 'kamenol', mine: 'rudn',
   apiary: 'paseka', market: 'rinok', warehouse: 'sklad',
   barracks: 'kazar', armory: 'oruj', stable: 'konush',
-  volkhvhut: 'izba_volhva',
+  tower: 'bashnya', palisade: 'chastokol', gate: 'vorota',
+  idol: 'kapish', shrine: 'svyat', volkhvhut: 'izba_volhva',
 };
 
 const byName = new Map<string, string>();

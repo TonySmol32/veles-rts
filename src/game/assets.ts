@@ -15,7 +15,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
    Модели сжаты meshopt + webp-текстуры (glTF-Transform) — декодер встроен в three.
    Рядом с каждым зданием лежит маска окон <имя>.win.webp (см. tools/build-window-masks.mjs).
    ===================================================================== */
-const ASSET_VER = '2';
+const ASSET_VER = '3'; // поднимать при замене файлов в public/models (иначе браузер отдаст старое из кэша)
 const modelUrl = (n: string) => new URL(`models/${n}.glb?v=${ASSET_VER}`, document.baseURI).href;
 const maskUrl = (n: string) => new URL(`models/${n}.win.webp?v=${ASSET_VER}`, document.baseURI).href;
 

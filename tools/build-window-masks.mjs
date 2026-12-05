@@ -35,9 +35,24 @@ const MODELS = path.join(root, 'public/models'), OUT = path.join(root, 'tools/ou
 const S = 1024;               // разрешение маски
 const WALL_NY = 0.32;         // грань считается стеной, если |n.y| меньше
 const MIN_AREA = 22;          // меньше (в пикселях маски) — пылинка
-const MAX_AREA = 5200;        // больше — это не окно
-const MIN_FILL = 0.42;        // доля заполнения габаритного прямоугольника пятна
+const MAX_AREA = 1500;         // больше — это не окно (крупные тёмно-синие участки атласа — тени и доски, а не стёкла)
+const MIN_FILL = 0.5;         // доля заполнения габаритного прямоугольника пятна
 const MAX_ASPECT = 4.2;       // допустимое отношение сторон пятна
+
+/** Лёгкое гауссово растушевание (σ≈0.8, ядро 1-4-6-4-1/16 по строкам и столбцам) одноканального буфера S×S. */
+function blur1(src, n) {
+  if (src.length !== n * n) throw new Error(`blur1: ожидался буфер ${n * n} байт, получено ${src.length}`);
+  const k = [1, 4, 6, 4, 1], tmp = new Float32Array(n * n), out = Buffer.alloc(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let s = 0; for (let i = -2; i <= 2; i++) { const xx = x + i; if (xx >= 0 && xx < n) s += src[y * n + xx] * k[i + 2]; }
+    tmp[y * n + x] = s / 16;
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let s = 0; for (let i = -2; i <= 2; i++) { const yy = y + i; if (yy >= 0 && yy < n) s += tmp[yy * n + x] * k[i + 2]; }
+    out[y * n + x] = Math.round(s / 16);
+  }
+  return out;
+}
 
 await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
@@ -121,7 +136,10 @@ for (const f of files) {
   // 3) итоговая маска: только отобранные пятна, лёгкое растушевание внутри самого стекла (без расширения наружу)
   const mask = Buffer.alloc(S * S);
   for (let p = 0; p < S * S; p++) if (keep[p]) mask[p] = strength[p];
-  const soft = await sharp(mask, { raw: { width: S, height: S, channels: 1 } }).blur(0.8).raw().toBuffer();
+  // ВАЖНО: растушёвку считаем сами. Раньше тут было sharp(...).blur(0.8).raw() — а в новых версиях sharp (≥0.34) такой вызов
+  // для 1-канальной картинки отдаёт 3 канала (RGB), и soft[p] читал чужие байты: маска получалась «размазанной» в верхней трети
+  // атласа, а окна ниже неё пропадали совсем (свет в окнах ночью не горел). Теперь буфер не зависит от поведения sharp.
+  const soft = blur1(mask, S);
   const final = Buffer.alloc(S * S); let lit = 0;
   for (let p = 0; p < S * S; p++) { final[p] = Math.min(soft[p], keep[p] ? 255 : Math.round(soft[p] * 0.5)); if (final[p] > 8) lit++; }
   const areas = stats.filter(s => s.ok).map(s => s.area).sort((a, b) => a - b);
