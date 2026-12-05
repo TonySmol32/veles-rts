@@ -1,3 +1,4 @@
+import { ensureBuildingModel } from '../game/buildings';
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import type { Building, Unit } from '../game/entities';
@@ -106,7 +107,7 @@ export function BuildPanel({ g }: { g: Game }) {
           const afford = g.canAfford(d.cost);
           return (
             <Tip key={id} tip={<BuildTip id={id} g={g} />} side="top">
-              <button onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
+              <button onPointerEnter={() => void ensureBuildingModel(id)} onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
                 className={`relative w-full rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-2 ring-emerald-300/60' : 'border-amber-200/25 hover:border-amber-200/80'} ${afford ? '' : 'opacity-60'}`}
                 style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
                 {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-2xl">🏠</div>}

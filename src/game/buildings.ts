@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { add, boxG, cylG, sphG, coneG, prismG, M, cm } from './models';
-import { gltfOf } from './assets';
+import { gltfOf, windowMaskOf, loadModel, isModelLoaded } from './assets';
 import { BDEFS } from './defs';
 import { CS } from './world';
 import { FX, applySnow } from './fx';
@@ -481,12 +481,14 @@ function glbBuilding(id: string): THREE.Group | null {
   g.userData.smoke = (GLB_SMOKE[id] ?? []).map(p => [p[0] * sz.x, p[1] * sz.y, p[2] * sz.z]);
   // у каждого здания свои материалы: ночью в окнах загорается тёплый свет (с дрожанием), зимой на крыше лежит снег
   const wins: THREE.MeshStandardMaterial[] = [];
+  const mask = windowMaskOf(file);
   g.traverse(o => {
     const me = o as THREE.Mesh; if (!me.isMesh) return;
     const mat = (me.material as THREE.MeshStandardMaterial).clone();
-    const em = mat.map ? windowEmissive(file, mat.map) : null;
-    if (em) { mat.emissiveMap = em; mat.emissive.setRGB(1, 1, 1); mat.emissiveIntensity = 0; wins.push(mat); }
-    applySnow(mat, { lo: 0.5, hi: 0.76 });
+    // маска окон — готовый файл public/models/<имя>.win.webp (tools/build-window-masks.mjs), а не догадка по цвету пикселей
+    const lit = !!(mask && mat.map);
+    if (lit) { mat.emissiveMap = mask; mat.emissive.setRGB(1, 0.69, 0.3, THREE.SRGBColorSpace); mat.emissiveIntensity = 0; wins.push(mat); }
+    patchGlbMaterial(mat, lit);
     me.material = mat;
   });
   const ph = Math.random() * 100;
@@ -506,45 +508,38 @@ function glbBuilding(id: string): THREE.Group | null {
   return g;
 }
 
-/** Эмиссивная карта окон: «стёкла» в текстуре модели — тёмно-синие пятна; на карте они светятся тёплым. */
-const emisCache = new Map<string, THREE.Texture | null>();
-function windowEmissive(file: string, map: THREE.Texture): THREE.Texture | null {
-  if (emisCache.has(file)) return emisCache.get(file)!;
-  let tex: THREE.Texture | null = null;
-  try {
-    const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
-    const c = cv.getContext('2d', { willReadFrequently: true })!;
-    c.drawImage(map.image as any, 0, 0, S, S);
-    const im = c.getImageData(0, 0, S, S), d = im.data; let found = 0;
-    const n = S * S, mask = new Uint8Array(n), mxa = new Uint8Array(n);
-    for (let p = 0; p < n; p++) {
-      const o = p * 4, r = d[o], g = d[o + 1], b = d[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-      mxa[p] = mx;
-      const glass = b > r * 1.12 && b > g * 0.98 && mx < 150 && mx > 26 && (mx - mn) / mx > 0.14;
-      if (glass) { mask[p] = Math.round(255 * Math.min(1, 0.72 + mx / 300)); found++; }
-    }
-    // свет «выплёскивается» на тёмные пятна вокруг стёкол (рамы, провалы плохой текстуры): условное расширение маски по тёмным пикселям
-    for (let it = 0; it < 4; it++) {
-      const nm = mask.slice();
-      for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
-        const p = y * S + x; if (mask[p] || mxa[p] > 84) continue;
-        const nb = Math.max(mask[p - 1], mask[p + 1], mask[p - S], mask[p + S]);
-        if (nb) nm[p] = nb * 0.93;
-      }
-      mask.set(nm);
-    }
-    for (let p = 0; p < n; p++) { const o = p * 4, m = mask[p]; d[o] = m; d[o + 1] = m * 0.69; d[o + 2] = m * 0.3; d[o + 3] = 255; }
-    if (found > 40) {
-      c.putImageData(im, 0, 0);
-      const cv2 = document.createElement('canvas'); cv2.width = cv2.height = S;
-      const c2 = cv2.getContext('2d')!; c2.filter = 'blur(0.7px)'; c2.drawImage(cv, 0, 0);
-      tex = new THREE.CanvasTexture(cv2);
-      tex.flipY = map.flipY; tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = map.wrapS; tex.wrapT = map.wrapT; tex.channel = map.channel;
-    }
-  } catch (e) { console.warn('window emissive failed', file, e); }
-  emisCache.set(file, tex);
-  return tex;
+/** Шейдерные правки материала GLB-здания (вместо перекраски текстур на процессоре и догадок по цвету):
+ *  • цветокоррекция: «лавово»-красные и оранжевые участки (ковры, ставни, полосы) приглушаются и чуть темнеют;
+ *    дерево, кровля и камень почти не меняются. Раньше это делалось на canvas при загрузке (getImageData по всему атласу
+ *    + вторая копия текстуры в видеопамяти) — теперь 1 строка в шейдере, текстура одна;
+ *  • окна светятся только на вертикальных гранях: на крышах, коньках, карнизах и ступенях эмиссии нет, даже если маска там что-то зацепила. */
+function patchGlbMaterial(mat: THREE.MeshStandardMaterial, lit: boolean) {
+  applySnow(mat, { lo: 0.5, hi: 0.76 });
+  const snow = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
+    snow.call(this, shader, renderer);
+    let fs: string = shader.fragmentShader;
+    if (mat.map) fs = fs.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec3 s_ = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2)) * 255.0;
+        float mx_ = max(s_.r, max(s_.g, s_.b));
+        float k_ = clamp((s_.r / max(1.0, s_.g) - 1.5) / 0.9, 0.0, 1.0) * clamp((mx_ - 95.0) / 80.0, 0.0, 1.0) * step(s_.b * 1.8, s_.r);
+        float l_ = 0.3 * s_.r + 0.59 * s_.g + 0.11 * s_.b;
+        s_ = (s_ + (vec3(l_) - s_) * (0.5 * k_)) * (1.0 - 0.2 * k_);
+        diffuseColor.rgb = pow(s_ / 255.0, vec3(2.2));
+      }`);
+    if (lit) fs = fs.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance *= 1.0 - smoothstep(0.26, 0.5, abs(inverseTransformDirection( nonPerturbedNormal, viewMatrix ).y));`);
+    shader.fragmentShader = fs;
+  };
+  mat.customProgramCacheKey = () => key + (lit ? '|glbw' : '|glb');
+  mat.needsUpdate = true;
 }
+
+/** Файл GLB для здания (нет — здание процедурное) и состояние загрузки: модели грузятся по требованию. */
+export const buildingFile = (id: string): string | undefined => GLB_FILE[id];
+export const buildingModelReady = (id: string) => { const f = GLB_FILE[id]; return !f || isModelLoaded(f); };
+export function ensureBuildingModel(id: string): Promise<void> { const f = GLB_FILE[id]; return f ? loadModel(f) : Promise.resolve(); }
 
 /** снежные копии процедурных материалов (для зданий без GLB) */
 const snowCache = new Map<THREE.Material, THREE.Material>();

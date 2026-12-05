@@ -4,6 +4,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { gltfOf } from './assets';
 import { add, boxG, buildTool, coneG, cylG, makeCarry, sphG, type HumanOpts, type Parts } from './models';
 import { rng } from './util';
+import { simplifyGeometry, UNIT_LOD1_TRIS } from './lod';
 
 /* =====================================================================
    Крестьяне из krestyan.glb (муж.) и krestyan2.glb (жен.) — скелет Mixamo.
@@ -39,6 +40,8 @@ interface CharData {
   headY: number; braid: boolean;
   clips: Map<string, THREE.AnimationClip>;
   mats: Map<string, THREE.Material>;
+  /** упрощённое тело для LOD1 (~700 тр.): те же вершинные атрибуты и скиннинг, привязывается к скелету полной модели */
+  lowGeo: THREE.BufferGeometry | null;
 }
 const chars = new Map<string, CharData | null>();
 
@@ -55,6 +58,7 @@ function prep(name: string): CharData | null {
   const geo = sm.geometry, n = geo.attributes.position.count, arr = new Float32Array(n * 3), v = new THREE.Vector3();
   for (let i = 0; i < n; i++) { sm.getVertexPosition(i, v); arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z; }
   geo.setAttribute('aRest', new THREE.BufferAttribute(arr, 3));
+  const lowGeo = simplifyGeometry(geo, UNIT_LOD1_TRIS);
   const byName = new Map<string, THREE.Object3D>(); sm.skeleton.bones.forEach(b => byName.set(b.name, b));
   const walk = gl.animations.find(a => a.name === 'Walking') ?? gl.animations[0];
   const run = gl.animations.find(a => a.name === 'Running') ?? walk;
@@ -83,7 +87,7 @@ function prep(name: string): CharData | null {
     name, src, mesh: sm, walk, run, nq, pwq, wq, wp, allNq, hipsPos,
     crown: top.y - wp.head.y, crownZ: top.z - wp.head.z,
     headY: female ? 1.33 : 1.25, braid: female,
-    clips: new Map(), mats: new Map(),
+    clips: new Map(), mats: new Map(), lowGeo,
   };
 }
 function data(name: string) { if (!chars.has(name)) chars.set(name, prep(name)); return chars.get(name) ?? null; }
@@ -332,6 +336,26 @@ function buildHat(kind: string, hc: string, g: THREE.Group) {
 
 function buildArmor(g: THREE.Group, kind: 'mail') { void kind; add(g, oCyl(0.3, 0.33, 0.58, 24), pm('#8f98a4', 0.45, 0.6), 0, 0, 0).scale.set(1.05, 1, 0.82); add(g, oCyl(0.31, 0.3, 0.22, 24), pm('#a9b2be', 0.32, 0.7), 0, 0.2, 0).scale.set(1.05, 1, 0.84); add(g, tor(0.29, 0.03, 20), pm('#6a7480', 0.4, 0.7), 0, -0.27, 0).rotation.x = Math.PI / 2; }
 
+/* ---------------- LOD2: спрайты ---------------- */
+const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+let figTex: THREE.CanvasTexture | null = null;
+function figure() {
+  if (figTex) return figTex;
+  const cv = document.createElement('canvas'); cv.width = 32; cv.height = 64; const c = cv.getContext('2d')!;
+  c.fillStyle = '#d8d0c4'; c.beginPath(); c.arc(16, 9, 6.5, 0, 7); c.fill();                      // голова
+  const g = c.createLinearGradient(0, 17, 0, 62); g.addColorStop(0, '#f2f2f2'); g.addColorStop(0.5, '#cfcfcf'); g.addColorStop(0.52, '#7a7a7a'); g.addColorStop(1, '#5a5a5a');
+  c.fillStyle = g; c.beginPath(); c.moveTo(7, 20); c.lineTo(25, 20); c.lineTo(23, 38); c.lineTo(22, 62); c.lineTo(17, 62); c.lineTo(16, 42); c.lineTo(15, 62); c.lineTo(10, 62); c.lineTo(9, 38); c.closePath(); c.fill(); // тело и ноги
+  figTex = new THREE.CanvasTexture(cv); figTex.colorSpace = THREE.SRGBColorSpace; figTex.magFilter = THREE.LinearFilter; return figTex;
+}
+const spriteMats = new Map<string, { m: THREE.SpriteMaterial; base: THREE.Color }>();
+function spriteMat(hex: string) {
+  let e = spriteMats.get(hex);
+  if (!e) { const base = new THREE.Color(hex).lerp(new THREE.Color('#8a7a5a'), 0.35); e = { m: new THREE.SpriteMaterial({ map: figure(), color: base.clone(), alphaTest: 0.45, fog: false }), base }; spriteMats.set(hex, e); }
+  return e.m;
+}
+/** освещённость спрайтов (1 — день, 0 — ночь): они не освещаются сценой, поэтому подстраиваем цвет вручную */
+export function setSpriteLight(k: number) { const f = 0.22 + 0.7 * k; for (const e of spriteMats.values()) e.m.color.copy(e.base).multiplyScalar(f); }
+
 /* ---------------- сборка персонажа ---------------- */
 export function makeRigHuman(o: HumanOpts): Parts | null {
   const d = data(o.female ? 'krestyan2' : 'krestyan'); if (!d) return null;
@@ -348,14 +372,27 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   const shirtTint = !o.keepClothes && shirtC && lumOf(shirtC) < 0.55 ? o.shirt : undefined;
   const pantsTint = !o.keepClothes ? o.pants : undefined;
   const mat = charMaterial(d, hairTint, shirtTint, pantsTint);
-  model.traverse(ob => { const m = ob as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } });
+  let hi: THREE.SkinnedMesh | null = null;
+  model.traverse(ob => { const m = ob as THREE.SkinnedMesh; if (m.isSkinnedMesh) { m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; hi = m; } });
+  // LOD1: то же тело, но ~700 треугольников, на том же скелете. Он же — «двойник» для теней вблизи (полное тело 5–6 тыс. тр. в карту теней не идёт)
+  let lo: THREE.SkinnedMesh | null = null;
+  const hiMesh = hi as THREE.SkinnedMesh | null;
+  if (hiMesh && d.lowGeo && hiMesh.parent) {
+    lo = new THREE.SkinnedMesh(d.lowGeo, mat);
+    lo.position.copy(hiMesh.position); lo.quaternion.copy(hiMesh.quaternion); lo.scale.copy(hiMesh.scale);
+    lo.bind(hiMesh.skeleton, hiMesh.bindMatrix);
+    lo.frustumCulled = false; lo.receiveShadow = true; lo.castShadow = true; lo.visible = false;
+    hiMesh.parent.add(lo);
+  }
+  /** всё, что надето и носится (шапки, орудия, броня, щиты, плащи, колчаны, фартуки, груз) — на LOD1+ не рисуется */
+  const acc: THREE.Object3D[] = [];
 
   const root = new THREE.Group(), body = new THREE.Group(); root.add(model);
   /** держатель на кости: в нейтральной позе его оси совпадают с осями модели, offset — в осях модели от начала кости */
   const hold = (k: K, off: V3 = [0, 0, 0]) => {
     const g = new THREE.Group(), inv = d.wq[k].clone().invert();
     g.quaternion.copy(inv); g.position.set(off[0], off[1], off[2]).applyQuaternion(inv);
-    bones.get(BONES[k])!.add(g); return g;
+    bones.get(BONES[k])!.add(g); acc.push(g); return g;
   };
   /** то же, но точка задана абсолютной координатой в нейтральной позе */
   const at = (k: K, x: number, y: number, z: number) => hold(k, [x - d.wp[k].x, y - d.wp[k].y, z - d.wp[k].z]);
@@ -408,9 +445,22 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   const ch = o.chunky ?? 1;
   const sc = (o.scale ?? 1) * (o.female ? 0.95 : 1) * (0.97 + rs() * 0.07) * 1.03;
   root.scale.set(sc * Math.pow(ch, 0.45), sc, sc * Math.pow(ch, 0.45));
+  // LOD2: плоский спрайт-«силуэт» цвета рубахи (дальше ~80 ед. фигурка — несколько пикселей; скелет не анимируется)
+  const spr = new THREE.Sprite(spriteMat(o.shirt ?? '#9a8a6a')); spr.center.set(0.5, 0); spr.scale.set(0.72, 1.95, 1); spr.visible = false; root.add(spr);
+  let level = -1;
+  const setLod = (l: number) => {
+    if (l === level) return; level = l;
+    if (lo) {
+      hiMesh!.visible = l === 0; hiMesh!.castShadow = false;
+      lo.visible = l <= 1; lo.castShadow = l <= 1; lo.material = l === 0 ? SHADOW_ONLY : mat; // вблизи «двойник» только отбрасывает тень, на экран не рисуется
+    } else if (hiMesh) { hiMesh.visible = l <= 1; hiMesh.castShadow = l <= 1; }
+    for (const g of acc) g.visible = l === 0;
+    spr.visible = l === 2;
+  };
+  setLod(0);
   const dummy = () => new THREE.Group();
   const rig = new Rig(d, model, o.tool);
-  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig };
+  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod };
 }
 
 export const HAIR_PALETTE = ['#6a4424', '#6a4424', '#2a1d14', '#171210', '#8a5a2c', '#b98a3c', '#d9bb6e', '#a8441c', '#7a2e1e', '#4a3020', '#c9c4b8'];

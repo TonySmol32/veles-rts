@@ -8,7 +8,6 @@ import {
 } from './nature';
 import { oakParts } from './treegen';
 import { SNOW_U } from './fx';
-import { GLSL_NOISE } from './stylize';
 import { SEASON_TINT, WATER_COLOR, ICE_COLOR, TREE_TINT, ROCK_DECOR, FLOWER_COLORS, GRASS_PROP, terrainTone } from './palette';
 import { makeKits, softPlant, type Species, type TreeKit } from './trees';
 import { Fog, fogU, installFogPatch } from './fog';
@@ -18,8 +17,11 @@ export const W = 160, H = 110, CS = 2, GW = 80, GH = 55;
 const BORDER_PX = 6;
 /** Сколько деревьев растёт (множитель плотности): ≈ вдвое меньше прежнего. */
 const FOREST_K = 1.05;
-/** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2. */
-const LOD_NEAR = 62, LOD_MID = 108;
+/** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2.
+ *  Камера держится в пределах 28–95 ед. (CAM_MIN_DIST / CAM_MAX_DIST), поэтому прежние 62 / 108 означали «почти всё — LOD0/LOD1,
+ *  LOD2 не бывает никогда»: тысячи деревьев с полной геометрией и в тенях. Теперь LOD0 — только вблизи (≈ нижняя половина зума),
+ *  LOD2 (самый простой силуэт, без теней) — с середины карты и дальше. */
+const LOD_NEAR = 36, LOD_MID = 60;
 const SPI: Record<Species, number> = { elka: 0, bereza: 1, dub: 2, dead: 3 };
 
 /* ---------- туман войны: см. fog.ts ---------- */
@@ -39,14 +41,15 @@ export class World {
   nodes: RNode[] = [];
   treeBuckets = new Map<number, Tree[]>();
   baseColors!: Float32Array;
-  terrain!: THREE.Mesh;
+  /** земля — чанки 20×20 ед. с отсечением по камере; все чанки делят одни и те же атрибуты (terrainGeo) */
+  terrain!: THREE.Group; terrainGeo!: THREE.BufferGeometry; terrainChunks: THREE.Mesh[] = [];
+  terrainU = { uMacro: { value: null as THREE.Texture | null }, uBorder: { value: null as THREE.Texture | null }, uWorld: { value: new THREE.Vector2(W, H) } };
   water!: THREE.Mesh;
   waterMat!: THREE.MeshStandardMaterial;
   waterTex!: THREE.CanvasTexture;
   scene: THREE.Scene;
   fog = new Fog(GW, GH, W, H);
   kits!: Record<Species, TreeKit>;
-  borderMesh!: THREE.Mesh;
   borderSegs: [number, number][] = [];
   props = new THREE.Group();
   specials: Record<string, THREE.Object3D> = {};
@@ -82,7 +85,7 @@ export class World {
 
   /** Статичные меши с единичной матрицей не пересчитывают её каждый кадр. */
   private freezeStatics() {
-    const still: (THREE.Object3D | undefined)[] = [this.terrain, this.borderMesh, this.grassMesh, this.flowersMesh, ...this.rockMeshes, ...this.tMesh, ...this.fMesh];
+    const still: (THREE.Object3D | undefined)[] = [this.terrain, ...this.terrainChunks, ...this.grassChunks.map(c => c.mesh), this.flowersMesh, ...this.rockMeshes, ...this.tMesh, ...this.fMesh];
     for (const o of still) if (o) o.matrixAutoUpdate = false;
   }
 
@@ -208,31 +211,59 @@ export class World {
       for (let i = 0; i < 260; i++) { const x = r() * S, y = r() * S; c.fillStyle = `rgba(70,60,45,${0.06 + r() * 0.08})`; wrap(x, y, 4, (ox, oy) => { c.beginPath(); c.arc(x + ox, y + oy, 1 + r() * 2.2, 0, 7); c.fill(); }); }
       const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(W / 10, H / 10); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
     })();
+    /* Макро-пятна земли (тёплые поляны / тёмные заросли и общая «пятнистость») раньше считались в шейдере на КАЖДЫЙ пиксель:
+       два fbm2 (по 3 value-noise), ещё один value-noise и 2 выборки текстуры травы. Теперь они запечены один раз в маленькую текстуру
+       (R — доля «жёлтой» травы, G — яркость пятен; 3 пикселя на единицу карты), а в шейдере — выборка вместо ~7 шумов. */
+    const MS = 3, mw = W * MS, mh = H * MS, md = new Uint8Array(mw * mh * 4);
+    for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+      const wx = (x + 0.5) / MS, wz = (y + 0.5) / MS, o = (y * mw + x) * 4;
+      md[o] = Math.round(smooth(0.32, 0.68, fbm(wx * 0.032, wz * 0.032, 41)) * 255);
+      md[o + 1] = Math.round(clamp(fbm(wx * 0.11 + 5, wz * 0.11 + 5, 43), 0, 1) * 255);
+      md[o + 3] = 255;
+    }
+    const macro = new THREE.DataTexture(md, mw, mh, THREE.RGBAFormat); macro.magFilter = macro.minFilter = THREE.LinearFilter; macro.wrapS = macro.wrapT = THREE.ClampToEdgeWrapping; macro.needsUpdate = true;
+    this.terrainU.uMacro.value = macro;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 1, metalness: 0 });
     {
-      const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+      const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey(), TU = this.terrainU;
       mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
         prev.call(this, shader, renderer);
-        shader.uniforms.uSnowT = SNOW_U;
-        shader.fragmentShader = 'uniform float uSnowT;\n' + shader.fragmentShader
-          .replace('#include <common>', '#include <common>\n' + GLSL_NOISE)
-          .replace('#include <map_fragment>', `
-            vec4 t1_ = texture2D(map, vMapUv), t2_ = texture2D(map, vMapUv * 0.37 + vec2(0.31, 0.57));
-            diffuseColor.rgb *= mix(t1_.rgb, t2_.rgb, 0.5) * 1.14;`)
+        shader.uniforms.uSnowT = SNOW_U; shader.uniforms.uMacro = TU.uMacro; shader.uniforms.uBorder = TU.uBorder; shader.uniforms.uWorld = TU.uWorld;
+        shader.fragmentShader = 'uniform float uSnowT; uniform sampler2D uMacro; uniform sampler2D uBorder; uniform vec2 uWorld;\n' + shader.fragmentShader
+          // 1 выборка текстуры травы (стандартный map_fragment) вместо двух
+          .replace('#include <map_fragment>', '#include <map_fragment>\n            diffuseColor.rgb *= 1.14;')
           .replace('#include <color_fragment>', `#include <color_fragment>
             {
-              vec2 p_ = vWPos.xz;
-              float m1_ = fbm2_(p_ * 0.032), m2_ = fbm2_(p_ * 0.11 + 5.0), m3_ = vn2_(p_ * 2.3);
-              vec3 tint_ = mix(vec3(0.78, 0.97, 0.84), vec3(1.1, 1.05, 0.72), smoothstep(0.32, 0.68, m1_));
+              vec4 mc_ = texture2D(uMacro, vWPos.xz / uWorld);
+              vec3 tint_ = mix(vec3(0.78, 0.97, 0.84), vec3(1.1, 1.05, 0.72), mc_.r);
               tint_ = mix(tint_, vec3(1.0), uSnowT * 0.9);
-              diffuseColor.rgb *= tint_ * (0.82 + 0.36 * m2_) * (0.93 + 0.14 * m3_);
-            }`);
+              diffuseColor.rgb *= tint_ * (0.82 + 0.36 * mc_.g);
+            }`)
+          // границы зон читаются из той же канвас-текстуры одной выборкой (раньше — второй полноразмерный прозрачный меш на 35 тыс. треугольников)
+          .replace('#include <opaque_fragment>', `{
+              vec4 bd_ = texture2D(uBorder, vec2(vWPos.x / uWorld.x, 1.0 - vWPos.z / uWorld.y));
+              outgoingLight = mix(outgoingLight, bd_.rgb, bd_.a);
+            }
+            #include <opaque_fragment>`);
       };
-      mat.customProgramCacheKey = () => key + '|terrain';
+      mat.customProgramCacheKey = () => key + '|terrain2';
       mat.needsUpdate = true;
     }
-    this.terrain = new THREE.Mesh(g, mat);
-    this.terrain.receiveShadow = true;
+    /* Чанки земли 20×20 ед.: невидимые камере чанки не рисуются (раньше вся сетка 160×110 — 35 200 треугольников — шла каждый кадр).
+       Все чанки делят одни атрибуты (позиции, нормали, цвета) — сезонная перекраска меняет их разом. */
+    this.terrainGeo = g; this.terrain = new THREE.Group();
+    const CKT = 20, S1 = W + 1;
+    for (let j0 = 0; j0 < H; j0 += CKT) for (let i0 = 0; i0 < W; i0 += CKT) {
+      const i1 = Math.min(W, i0 + CKT), j1 = Math.min(H, j0 + CKT), idx: number[] = []; let hMin = 1e9, hMax = -1e9;
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const a = j * S1 + i, b = (j + 1) * S1 + i, c = (j + 1) * S1 + i + 1, d = j * S1 + i + 1; idx.push(a, b, d, b, c, d); }
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const h = this.hv[j * S1 + i]; hMin = Math.min(hMin, h); hMax = Math.max(hMax, h); }
+      const cg = new THREE.BufferGeometry();
+      for (const n of ['position', 'normal', 'uv', 'color']) cg.setAttribute(n, g.getAttribute(n));
+      cg.setIndex(idx);
+      cg.boundingSphere = new THREE.Sphere(new THREE.Vector3((i0 + i1) / 2, (hMin + hMax) / 2, (j0 + j1) / 2), Math.hypot((i1 - i0) / 2, (j1 - j0) / 2, (hMax - hMin) / 2) + 0.5);
+      const m = new THREE.Mesh(cg, mat); m.receiveShadow = true;
+      this.terrain.add(m); this.terrainChunks.push(m);
+    }
     this.scene.add(this.terrain);
   }
 
@@ -244,8 +275,8 @@ export class World {
     this.lastSeasonKey = key;
     const A = SEASON_TINT[a], B = SEASON_TINT[b];
     const T = A.map((v, i) => lerp(v, B[i], f));
-    const col = this.terrain.geometry.attributes.color as THREE.BufferAttribute;
-    const pos = this.terrain.geometry.attributes.position as THREE.BufferAttribute;
+    const col = this.terrainGeo.attributes.color as THREE.BufferAttribute;
+    const pos = this.terrainGeo.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < col.count; k++) {
       let r = this.baseColors[k * 3] * T[0], g = this.baseColors[k * 3 + 1] * T[1], bl = this.baseColors[k * 3 + 2] * T[2];
       const h = pos.getY(k);
@@ -380,7 +411,7 @@ export class World {
 
   /** «лесная трава» (как в Northgard): под рощами земля темнее и зеленее, на полянах — светлая трава */
   paintForestFloor() {
-    const pos = this.terrain.geometry.attributes.position as THREE.BufferAttribute, n = pos.count;
+    const pos = this.terrainGeo.attributes.position as THREE.BufferAttribute, n = pos.count;
     const vi = new Int32Array((W + 1) * (H + 1)).fill(-1);
     for (let k = 0; k < n; k++) vi[Math.round(pos.getZ(k)) * (W + 1) + Math.round(pos.getX(k))] = k;
     const dens = new Float32Array(n);
@@ -517,6 +548,7 @@ export class World {
         for (const at of [m.instanceMatrix, m.instanceColor!]) { at.clearUpdateRanges(); if (cnt[s] > 0) at.addUpdateRange(0, cnt[s] * at.itemSize); at.needsUpdate = true; }
       }
     }
+    this.updateGrassView(cx, cy, cz);
     return true;
   }
   rocks: { m: THREE.InstancedMesh; mat: number[]; col: THREE.Color; x: number; y: number; z: number; r: number }[] = []; rockMeshes: THREE.InstancedMesh[] = [];
@@ -740,13 +772,8 @@ export class World {
     const S = BORDER_PX;
     this.borderCv = document.createElement('canvas'); this.borderCv.width = W * S; this.borderCv.height = H * S;
     this.borderTex = new THREE.CanvasTexture(this.borderCv); this.borderTex.colorSpace = THREE.SRGBColorSpace; this.borderTex.anisotropy = 4;
-    // накладка повторяет рельеф (та же сетка, что у земли), чуть выше неё
-    const g = new THREE.PlaneGeometry(W, H, W, H); g.rotateX(-Math.PI / 2); g.translate(W / 2, 0, H / 2);
-    const pos = g.attributes.position as THREE.BufferAttribute;
-    for (let k = 0; k < pos.count; k++) pos.setY(k, this.hv[Math.round(pos.getZ(k)) * (W + 1) + Math.round(pos.getX(k))] + 0.07);
-    this.borderMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: this.borderTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-    this.borderMesh.renderOrder = 5;
-    this.scene.add(this.borderMesh);
+    // границы рисуются прямо в шейдере земли (см. buildTerrain): отдельного меша больше нет
+    this.terrainU.uBorder.value = this.borderTex;
     this.setBorderColors(ZONES.map(() => 0), ZONES.map(() => false));
   }
   setBorderColors(own: number[], hostile: boolean[]) {
@@ -772,54 +799,82 @@ export class World {
     this.borderTex.needsUpdate = true;
   }
 
-  /* ---------- трава: пучки травинок (как кисть художника) ---------- */
-  grassMesh!: THREE.InstancedMesh; grassIdx: number[] = []; grassCount = 0;
+  /* ---------- трава: пучки травинок (как кисть художника) ----------
+     Раньше: один InstancedMesh на 14 000 крупных однотонных пучков (210 000 треугольников), всегда целиком, без отсечения —
+     отсюда и нагрузка, и «пластиковый газон». Теперь:
+       • пучок — 9 тонких травинок по одному треугольнику (9 тр. вместо 15), мельче и с градиентом «тёмное основание → светлый кончик»;
+       • у каждого пучка свой оттенок (светлее / темнее, жёлто-зелёный, редкие сухие), своя высота и ширина;
+       • пучки разложены по чанкам 24×24 ед.: рисуются только чанки в кадре, дальше ~50 ед. — реже, дальше ~84 — совсем нет. */
+  grassChunks: { mesh: THREE.InstancedMesh; cx: number; cz: number; n: number; idx: Int32Array; jit: Float32Array }[] = [];
+  grassOn = true; grassQ = 1; grassCount = 0;
   genGrass() {
     const r = rng(31), parts: THREE.BufferGeometry[] = [];
-    const cols = [new THREE.Color(0.58, 0.68, 0.58), new THREE.Color(0.98, 1.0, 0.94), new THREE.Color(1.16, 1.14, 0.8)];
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * 6.283 + r() * 0.8, h = 0.34 + r() * 0.3, w = 0.05 + r() * 0.015, lean = 0.1 + r() * 0.2;
-      const ox = Math.cos(a) * 0.07, oz = Math.sin(a) * 0.07, dx = -Math.sin(a), dz = Math.cos(a), lx = Math.cos(a) * lean, lz = Math.sin(a) * lean;
-      const P = [ox - dx * w, 0, oz - dz * w, ox + dx * w, 0, oz + dz * w, ox + lx * 0.4 - dx * w * 0.7, h * 0.5, oz + lz * 0.4 - dz * w * 0.7, ox + lx * 0.4 + dx * w * 0.7, h * 0.5, oz + lz * 0.4 + dz * w * 0.7, ox + lx, h, oz + lz];
-      const C = [0, 0, 1, 1, 2].flatMap(k => [cols[k].r, cols[k].g, cols[k].b]);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * 6.283 + r() * 0.8, h = 0.2 + r() * 0.28, w = 0.02 + r() * 0.012, lean = 0.04 + r() * 0.17, rad = 0.015 + r() * 0.07;
+      const ox = Math.cos(a) * rad, oz = Math.sin(a) * rad, dx = -Math.sin(a), dz = Math.cos(a), lx = Math.cos(a) * lean, lz = Math.sin(a) * lean;
+      const bv = 0.46 + r() * 0.2, tv = 0.95 + r() * 0.25;
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
-      g.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 4]); parts.push(g);
+      g.setAttribute('position', new THREE.Float32BufferAttribute([ox - dx * w, 0, oz - dz * w, ox + dx * w, 0, oz + dz * w, ox + lx, h, oz + lz], 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute([bv, bv * 1.1, bv * 0.9, bv, bv * 1.1, bv * 0.9, tv * 1.1, tv * 1.08, tv * 0.74], 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+      g.setIndex([0, 1, 2]); parts.push(g);
     }
     const geo = mergeGeometries(parts, false)!;
     const mat = softPlant(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), false, 0.16);
-    const cap = 14000; this.grassMesh = new THREE.InstancedMesh(geo, mat, cap);
-    this.grassMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-    this.grassMesh.receiveShadow = true; this.grassMesh.frustumCulled = false;
-    const d = new THREE.Object3D(); let n = 0;
-    for (let tries = 0; tries < 90000 && n < cap; tries++) {
+    // раскладываем пучки по чанкам (порядок внутри чанка случайный — «первые k» всегда равномерная выборка для разрежения вдали)
+    const CK = 24, cols = Math.ceil(W / CK), rows = Math.ceil(H / CK);
+    const lists: { x: number; z: number; h: number; m: number[]; jit: number[] }[][] = Array.from({ length: cols * rows }, () => []);
+    const d = new THREE.Object3D(); let n = 0; const cap = 16000;
+    for (let tries = 0; tries < 100000 && n < cap; tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
       if (h < 0.42) continue;
       const zn = this.zoneAt(x, z);
       if ((zn === 3 || zn === 4) && r() > 0.45) continue;
       if (dist(x, z, 40, 62) < 8 && r() > 0.12) continue;
-      d.position.set(x, h - 0.02, z); d.rotation.set(0, r() * 6.28, 0); d.scale.setScalar(0.42 + r() * 0.6); d.updateMatrix();
-      this.grassMesh.setMatrixAt(n, d.matrix); this.grassIdx.push(Math.round(z) * (W + 1) + Math.round(x)); n++;
+      const s = 0.45 + r() * 0.6;
+      d.position.set(x, h - 0.02, z); d.rotation.set((r() - 0.5) * 0.14, r() * 6.28, (r() - 0.5) * 0.14); d.scale.set(s * (0.75 + r() * 0.5), s * (0.7 + r() * 0.75), s * (0.75 + r() * 0.5)); d.updateMatrix();
+      const dry = r() < 0.12 ? 0.4 + r() * 0.6 : 0, dark = r() < 0.14 ? 0.7 : 1;
+      lists[Math.min(rows - 1, Math.floor(z / CK)) * cols + Math.min(cols - 1, Math.floor(x / CK))].push({ x, z, h, m: d.matrix.toArray(), jit: [dark * (0.82 + r() * 0.36), (r() - 0.5) * 2, dry] });
+      n++;
     }
-    this.grassMesh.count = n; this.grassCount = n;
-    this.props.add(this.grassMesh);
+    lists.forEach((l, c) => {
+      if (!l.length) return;
+      const m = new THREE.InstancedMesh(geo, mat, l.length);
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3);
+      const idx = new Int32Array(l.length), jit = new Float32Array(l.length * 3);
+      l.forEach((t, i) => { m.instanceMatrix.array.set(t.m, i * 16); idx[i] = Math.round(t.z) * (W + 1) + Math.round(t.x); jit.set(t.jit, i * 3); });
+      m.receiveShadow = true; m.instanceMatrix.needsUpdate = true;
+      const ccx = ((c % cols) + 0.5) * CK, ccz = (Math.floor(c / cols) + 0.5) * CK;
+      m.boundingSphere = new THREE.Sphere(new THREE.Vector3(ccx, 2, ccz), CK * 0.75 + 3); // frustumCulled остаётся включённым — чанки вне кадра не рисуются
+      this.props.add(m);
+      this.grassChunks.push({ mesh: m, cx: ccx, cz: ccz, n: l.length, idx, jit });
+    });
+    this.grassCount = n;
   }
   /** густота травы по настройке качества: на слабых устройствах пучков меньше */
-  setGrassQuality(q: 'low' | 'medium' | 'high') {
-    if (this.grassMesh) this.grassMesh.count = Math.floor(this.grassCount * (q === 'high' ? 1 : q === 'medium' ? 0.55 : 0.25));
-  }
-  /** цвет пучков = цвет земли в этой точке (сезонный) × светлее; зимой под снегом травы не видно */
-  updateGrass(a: number, f: number) {
-    if (!this.grassMesh) return;
-    const snow = a === 3 ? 1 - f : a === 2 ? f : 0;
-    this.grassMesh.visible = snow < 0.55;
-    const col = this.terrain.geometry.attributes.color as THREE.BufferAttribute, ic = this.grassMesh.instanceColor!;
-    for (let i = 0; i < this.grassCount; i++) {
-      const k = this.grassIdx[i];
-      ic.setXYZ(i, col.getX(k) * 2.1, col.getY(k) * 2.35, col.getZ(k) * 1.7);
+  setGrassQuality(q: 'low' | 'medium' | 'high') { this.grassQ = q === 'high' ? 1 : q === 'medium' ? 0.55 : 0.25; this.forestDirty = true; }
+  /** разрежение травы по расстоянию до камеры (вызывается из updateForestView) */
+  private updateGrassView(cx: number, cy: number, cz: number) {
+    for (const c of this.grassChunks) {
+      const d = Math.hypot(cx - c.cx, cy - 1, cz - c.cz) - 12;
+      const cnt = Math.floor(c.n * this.grassQ * (d < 50 ? 1 : d < 84 ? 0.35 : 0));
+      c.mesh.count = cnt; c.mesh.visible = this.grassOn && cnt > 0;
     }
-    ic.needsUpdate = true;
+  }
+  /** цвет пучка = цвет земли в этой точке (сезонный) × светлее × свой оттенок; зимой под снегом травы не видно */
+  updateGrass(a: number, f: number) {
+    if (!this.grassChunks.length) return;
+    const snow = a === 3 ? 1 - f : a === 2 ? f : 0;
+    this.grassOn = snow < 0.55; this.forestDirty = true;
+    const col = this.terrainGeo.attributes.color as THREE.BufferAttribute;
+    for (const c of this.grassChunks) {
+      const ic = c.mesh.instanceColor!;
+      for (let i = 0; i < c.n; i++) {
+        const k = c.idx[i], j = c.jit[i * 3], hue = c.jit[i * 3 + 1], dry = c.jit[i * 3 + 2];
+        ic.setXYZ(i, col.getX(k) * 2.1 * j * (1 + hue * 0.1 + dry * 0.35), col.getY(k) * 2.35 * j * (1 + hue * 0.03 - dry * 0.08), col.getZ(k) * 1.7 * j * (1 - hue * 0.1 - dry * 0.4));
+      }
+      ic.needsUpdate = true;
+    }
   }
 
   update(t: number) {

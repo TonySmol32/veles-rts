@@ -4,7 +4,7 @@ import { Building, Unit } from './entities';
 import { BDEFS, NEED_TEXT, ZONES, type BDef } from './defs';
 import { CS, GW, GH, W, H } from './world';
 import { clamp, dist } from './util';
-import { makeBuildingModel } from './buildings';
+import { makeBuildingModel, buildingModelReady, ensureBuildingModel } from './buildings';
 import { orderAttack, orderMove } from './ai';
 import { settings } from './settings';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
@@ -137,6 +137,15 @@ export class Input {
     const def = BDEFS[id]; if (!def) return;
     this.placing = def; this.attackMode = false;
     if (this.touchMode) this.centerMouse();
+    // GLB здания грузится при первой постройке: кнопка подсвечивается сразу, «призрак» появляется, как только файл готов
+    if (!buildingModelReady(id)) {
+      this.g.emit();
+      ensureBuildingModel(id).then(() => { if (this.placing === def && !this.ghost) this.makeGhost(id, def); });
+      return;
+    }
+    this.makeGhost(id, def);
+  }
+  private makeGhost(id: string, def: BDef) {
     const grp = makeBuildingModel(id);
     grp.traverse(o => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = ghostOk; o.castShadow = false; o.receiveShadow = false; } });
     grp.traverse(o => { if ((o as THREE.Light).isLight) (o as THREE.Light).intensity = 0; });
@@ -213,7 +222,7 @@ export class Input {
     (this.ghostPlane!.material as THREE.MeshBasicMaterial).color.set(err ? 0xff5a4a : 0x7dff9a);
   }
   tryPlace() {
-    if (!this.placing) return;
+    if (!this.placing || !this.ghost) return; // модель здания ещё грузится
     this.updateGhost();
     const def = this.placing;
     if (!this.placeOk) { this.g.notify(this.placeMsg, 'warn'); return; }

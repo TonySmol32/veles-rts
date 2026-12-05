@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import bg from '../assets/menu-bg.jpg';
+import bg from '../assets/menu-bg.webp';
 import '@fontsource/podkova/cyrillic-800.css';
 import '@fontsource/podkova/latin-800.css';
 import '@fontsource/philosopher/cyrillic-400.css';

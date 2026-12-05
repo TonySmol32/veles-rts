@@ -144,6 +144,8 @@ export function add(parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Ma
 export interface Parts {
   root: THREE.Group; body: THREE.Group; head: THREE.Object3D; armL: THREE.Group; armR: THREE.Group; legL: THREE.Group; legR: THREE.Group;
   rig?: Rig; carry?: THREE.Group; legs4?: THREE.Group[]; tail?: THREE.Object3D; tool?: string; skirt?: THREE.Object3D; quad?: boolean; glow?: THREE.Object3D;
+  /** уровень детализации (0 — полный, 1 — тело ~700 тр. без аксессуаров, 2 — спрайт); есть только у людей на скелете */
+  setLod?: (level: number) => void;
 }
 export interface HumanOpts {
   shirt: string; pants: string; skin?: string; hat?: string; hatKind?: string; tool?: string; female?: boolean; beard?: string; hair?: string;

@@ -3,16 +3,16 @@ import { Wheat, TreePine, Mountain, Pickaxe, Coins, Hexagon, PawPrint, Sparkles,
 import type { Game } from '../game/game';
 import type { Unit } from '../game/entities';
 import { RES_LIST, type Cost, type Res } from '../game/defs';
-import woman from '../assets/woman.jpg';
-import woodcutter from '../assets/woodcutter.jpg';
-import hunter from '../assets/hunter.jpg';
-import druzhinnik from '../assets/druzhinnik.jpg';
-import volkhv from '../assets/volkhv.jpg';
-import bogatyr from '../assets/bogatyr.jpg';
-import leshy from '../assets/leshy.jpg';
-import wolf from '../assets/wolf.jpg';
-import bear from '../assets/bear.jpg';
-import bandit from '../assets/bandit.jpg';
+import woman from '../assets/woman.webp';
+import woodcutter from '../assets/woodcutter.webp';
+import hunter from '../assets/hunter.webp';
+import druzhinnik from '../assets/druzhinnik.webp';
+import volkhv from '../assets/volkhv.webp';
+import bogatyr from '../assets/bogatyr.webp';
+import leshy from '../assets/leshy.webp';
+import wolf from '../assets/wolf.webp';
+import bear from '../assets/bear.webp';
+import bandit from '../assets/bandit.webp';
 
 export function useGame(g: Game) {
   useSyncExternalStore(g.subscribe, () => g.version);

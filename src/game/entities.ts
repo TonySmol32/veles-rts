@@ -58,6 +58,8 @@ export class Unit {
   female = false; name = '';
   /** высота тела в мировых единицах (для полосок здоровья, прицеливания, выбора) */
   bodyH = 1;
+  /** уровень детализации модели (см. lod.ts) и накопленное время для редкой анимации на LOD1 */
+  lod = 0; lodAcc = 0; lodTick = 0;
   constructor(kind: string, team: Team, x: number, z: number, female?: boolean) {
     this.kind = kind; this.def = UDEFS[kind]; this.team = team;
     if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
@@ -82,7 +84,7 @@ export class Unit {
     // размеры существ подобраны под двери GLB-зданий (см. scale.ts)
     const sc = unitScale(k, this.def.scale ?? 1);
     this.bodyH = unitHeight(k, this.def.scale ?? 1);
-    this.parts.root.scale.multiplyScalar(sc);
+    this.parts.root.scale.multiplyScalar(sc); this.lod = 0; this.lodAcc = 0;
     this.group.add(this.parts.root);
     this.bar.position.y = this.bodyH + (k === 'leshy' ? 0.5 : 0.32);
     this.bar.scale.setScalar(k === 'leshy' ? 1.2 : 0.7);

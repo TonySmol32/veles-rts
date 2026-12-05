@@ -11,10 +11,12 @@ import { makeBuildingModel } from './buildings';
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, type GameEvent } from './story';
-import { settings, onSettings, pixelRatioFor } from './settings';
+import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
 import { Post } from './post';
+import { UNIT_LOD1, UNIT_LOD2 } from './lod';
+import { setSpriteLight } from './rig';
 import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 
@@ -83,8 +85,9 @@ export class Game {
   constructor(container: HTMLElement) {
     this.container = container;
     installFogPatch();
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
+    // MSAA у холста не нужен, когда картинка идёт через постобработку (сцена рисуется в свой MSAA-буфер, см. post.ts); он нужен только на «Низком»
+    this.renderer = new THREE.WebGLRenderer({ antialias: settings.quality === 'low', powerPreference: 'high-performance', stencil: false });
+    this.renderer.setPixelRatio(this.curPR());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // в three r187 PCF — мягкий (радиус задаёт sun.shadow.radius)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -95,7 +98,7 @@ export class Game {
     this.floatLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
     container.appendChild(this.floatLayer);
     this.scene.background = new THREE.Color(0x070b10);
-    this.post = new Post(this.renderer, this.scene, this.camera, settings.quality === 'high' ? 4 : 2);
+    this.post = new Post(this.renderer, this.scene, this.camera, msaaFor(settings.quality) || 2);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
@@ -170,10 +173,23 @@ export class Game {
   /* расписание обновления карты теней (см. updateShadowSchedule) */
   shForce = true; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
   private puffPool: Puff[] = [];
+  /* адаптивное разрешение: если кадр дольше ~25 мс, плотность пикселей плавно падает (до 0.65 от настройки), при запасе — возвращается */
+  private dynScale = 1; private ftAvg = 16; private dynT = 0;
+  curPR() { return Math.max(0.75, pixelRatioFor(settings.quality) * this.dynScale); }
+  private adaptRes(real: number) {
+    this.ftAvg += (real * 1000 - this.ftAvg) * 0.05;
+    this.dynT += real; if (this.dynT < 2) return; this.dynT = 0;
+    let s = this.dynScale;
+    if (this.ftAvg > 25 && s > 0.65) s = Math.max(0.65, s - 0.12);
+    else if (this.ftAvg < 14.5 && s < 1) s = Math.min(1, s + 0.06);
+    if (s !== this.dynScale) { this.dynScale = s; this.renderer.setPixelRatio(this.curPR()); this.resize(); }
+  }
   applySettings() {
-    this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
+    this.renderer.setPixelRatio(this.curPR());
+    this.post.setSamples(msaaFor(settings.quality) || 2);
     this.sun.castShadow = settings.shadows && settings.quality !== 'low';
     this.usePost = settings.quality !== 'low';
+    if (!this.usePost) this.post.release();
     this.world?.setGrassQuality(settings.quality);
     this.sun.shadow.radius = settings.quality === 'high' ? 3.4 : 2.4;
     const sz = settings.quality === 'high' ? 2048 : 1024;
@@ -185,7 +201,7 @@ export class Game {
     const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.post?.setSize(w, h);
+    if (this.usePost) this.post?.setSize(w, h);
   };
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
@@ -298,7 +314,7 @@ export class Game {
   updateLighting(dt: number) {
     const h = this.hour; this.hourNow = h;
     const d = h < 4 ? 0 : h < 6 ? smooth(4, 6, h) : h < 18 ? 1 : h < 20 ? 1 - smooth(18, 20, h) : 0;
-    const night = 1 - d; this.lightLevel = d;
+    const night = 1 - d; this.lightLevel = d; setSpriteLight(d);
     const t = clamp((h - 5) / 14, 0, 1);
     const elev = Math.sin(Math.PI * t) * 0.85 + 0.15;
     const az = (t - 0.5) * Math.PI * 1.1;
@@ -1041,6 +1057,7 @@ export class Game {
     this.visuals(real, sdt);
     this.updateShadowSchedule(real);
     this.renderFrame(real);
+    this.adaptRes(real);
     this.uiT += real;
     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
   };
@@ -1089,7 +1106,24 @@ export class Game {
       _sph.center.set(u.x, u.y + u.bodyH * 0.5, u.z); _sph.radius = u.bodyH * 0.8 + 1.5;
       const inView = u.group.visible && fr.intersectsSphere(_sph);
       const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : 'idle';
-      if (inView) { if (sdt > 0) u.animate(sdt, mode); if (mode !== 'idle') dyn = true; }
+      if (inView) {
+        // LOD юнита по расстоянию до камеры (с гистерезисом): <45 — полная модель, 45–80 — тело ~700 тр. без аксессуаров (анимация реже), >80 — спрайт
+        let step = sdt;
+        if (u.parts.setLod) {
+          const dx = u.x - cam.position.x, dy = u.y - cam.position.y, dz = u.z - cam.position.z, dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          let l = dd < UNIT_LOD1 ? 0 : dd < UNIT_LOD2 ? 1 : 2;
+          if (l !== u.lod) {
+            if (u.lod === 0 && dd < UNIT_LOD1 + 4) l = 0;
+            else if (u.lod === 1 && dd > UNIT_LOD1 - 4 && dd < UNIT_LOD2 + 4) l = 1;
+            else if (u.lod === 2 && dd > UNIT_LOD2 - 4) l = 2;
+          }
+          if (l !== u.lod) { u.lod = l; u.parts.setLod(l); }
+          if (l === 2) step = 0;
+          else if (l === 1) { u.lodAcc += sdt; if (++u.lodTick % 3 !== 0) step = 0; else { step = u.lodAcc; u.lodAcc = 0; } }
+        }
+        if (step > 0) u.animate(step, mode);
+        if (mode !== 'idle') dyn = true;
+      }
       const showBar = u.selected || u.hp < u.maxHp * 0.99;
       u.bar.visible = showBar && u.group.visible;
       if (showBar && inView) {

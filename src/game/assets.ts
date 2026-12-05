@@ -1,67 +1,81 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { initSimplifier } from './lod';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /* =====================================================================
-   Загрузка собственных GLB-моделей (здания и крестьяне).
-   Файлы лежат в src/assets/models и при сборке вшиваются в единый index.html.
+   Загрузка собственных GLB-моделей (здания и крестьяне) — ПО ТРЕБОВАНИЮ.
+
+   Файлы лежат в public/models и отдаются отдельными файлами (в index.html они не вшиты):
+     • при старте игры грузятся только крестьяне и градница (CORE_MODELS);
+     • здание подгружается при первой попытке его построить (см. Input.startPlacing)
+       либо раньше — когда игрок наводит курсор на кнопку здания (prefetchModel).
+   Адреса — относительно страницы (document.baseURI), поэтому работает и в корне сайта,
+   и в подпапке GitHub Pages, и при любом значении `base` в vite.config.
    Модели сжаты meshopt + webp-текстуры (glTF-Transform) — декодер встроен в three.
+   Рядом с каждым зданием лежит маска окон <имя>.win.webp (см. tools/build-window-masks.mjs).
    ===================================================================== */
-const urls = import.meta.glob('../assets/models/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const ASSET_VER = '2';
+const modelUrl = (n: string) => new URL(`models/${n}.glb?v=${ASSET_VER}`, document.baseURI).href;
+const maskUrl = (n: string) => new URL(`models/${n}.win.webp?v=${ASSET_VER}`, document.baseURI).href;
+
+/** Нужны сразу при создании игры: крестьяне и градница (стартовое здание). */
+export const CORE_MODELS = ['krestyan', 'krestyan2', 'grad'];
 
 const store = new Map<string, GLTF>();
+const masks = new Map<string, THREE.Texture | null>();
+const pending = new Map<string, Promise<void>>();
 export const loaded = { ok: false, failed: [] as string[] };
 
-/** Цветокоррекция текстур зданий: «лавово»-красные и оранжевые участки (ковры, ставни, полосы) приглушаются и чуть темнеют —
- *  в духе рисованной картинки, где красный — акцент, а не неон. Дерево, кровля и камень почти не меняются. */
-const gradedTex = new Map<THREE.Texture, THREE.Texture>();
-function gradeTexture(tex: THREE.Texture): THREE.Texture {
-  const hit = gradedTex.get(tex); if (hit) return hit;
-  let out = tex;
-  try {
-    const img = tex.image as any, w = img?.width, h = img?.height;
-    if (w && h && w * h <= 4096 * 4096) {
-      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-      const c = cv.getContext('2d', { willReadFrequently: true })!;
-      c.drawImage(img, 0, 0);
-      const im = c.getImageData(0, 0, w, h), d = im.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b);
-        if (mx < 95 || r < g * 1.5 || r < b * 1.8) continue;
-        const k = Math.min(1, (r / Math.max(1, g) - 1.5) / 0.9) * Math.min(1, (mx - 95) / 80);
-        const l = 0.3 * r + 0.59 * g + 0.11 * b, ds = 0.5 * k, dk = 1 - 0.2 * k;
-        d[i] = (r + (l - r) * ds) * dk; d[i + 1] = (g + (l - g) * ds) * dk; d[i + 2] = (b + (l - b) * ds) * dk;
-      }
-      c.putImageData(im, 0, 0);
-      const t = new THREE.CanvasTexture(cv);
-      t.flipY = tex.flipY; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT; t.colorSpace = tex.colorSpace; t.channel = tex.channel; t.anisotropy = 8;
-      t.repeat.copy(tex.repeat); t.offset.copy(tex.offset); t.rotation = tex.rotation; t.center.copy(tex.center); t.name = tex.name;
-      out = t;
-    }
-  } catch (e) { console.warn('texture grade failed', e); }
-  gradedTex.set(tex, out); return out;
+let loader: GLTFLoader | null = null;
+function getLoader() {
+  if (!loader) { loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder as any); }
+  return loader;
 }
 
-function nameOf(path: string) { return path.split('/').pop()!.replace('.glb', ''); }
-
-export async function loadAssets(onProgress?: (done: number, total: number) => void) {
-  const entries = Object.entries(urls);
-  let done = 0;
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder as any);
-  await Promise.all(entries.map(async ([path, url]) => {
-    const n = nameOf(path);
+/** Загружает одну модель (и маску окон, если она есть). Повторные вызовы возвращают тот же Promise. */
+export function loadModel(name: string): Promise<void> {
+  if (store.has(name)) return Promise.resolve();
+  let p = pending.get(name);
+  if (p) return p;
+  p = (async () => {
     try {
-      const gl = await loader.loadAsync(url);
+      if (name.startsWith('krestyan')) await initSimplifier(); // LOD1 юнитов строится упрощением — нужен готовый WASM
+      const gl = await getLoader().loadAsync(modelUrl(name));
       // анизотропная фильтрация: текстуры домов остаются чёткими под наклонной камерой
-      gl.scene.traverse((o: any) => { if (o.isMesh) for (const m of ([] as any[]).concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m?.[k]) m[k].anisotropy = 8; });
-      if (!n.startsWith('krestyan')) gl.scene.traverse((o: any) => { if (o.isMesh) for (const m of ([] as any[]).concat(o.material)) if (m?.map) m.map = gradeTexture(m.map); });
-      store.set(n, gl);
-    }
-    catch (e) { console.warn('GLB не загрузился:', n, e); loaded.failed.push(n); }
-    onProgress?.(++done, entries.length);
-  }));
+      gl.scene.traverse((o: any) => { if (o.isMesh) for (const m of ([] as any[]).concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m?.[k]) m[k].anisotropy = name.startsWith('krestyan') ? 4 : 8; });
+      store.set(name, gl);
+      if (!name.startsWith('krestyan')) await loadMask(name);
+    } catch (e) { console.warn('GLB не загрузился:', name, e); if (!loaded.failed.includes(name)) loaded.failed.push(name); }
+    finally { pending.delete(name); }
+  })();
+  pending.set(name, p);
+  return p;
+}
+
+/** Маска окон — готовая картинка (без угадывания по цвету). Нет файла — окна просто не светятся. */
+async function loadMask(name: string) {
+  if (masks.has(name)) return;
+  try {
+    const tex = await new THREE.TextureLoader().loadAsync(maskUrl(name));
+    tex.flipY = false;                       // как у текстур glTF
+    tex.colorSpace = THREE.SRGBColorSpace;   // край окна затухает круче — свет не «расплывается»
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = 4;
+    masks.set(name, tex);
+  } catch { masks.set(name, null); }
+}
+
+/** Несколько моделей сразу, с прогрессом (экран загрузки игры). */
+export async function loadModels(names: string[], onProgress?: (done: number, total: number) => void) {
+  let done = 0;
+  await Promise.all(names.map(n => loadModel(n).then(() => onProgress?.(++done, names.length))));
   loaded.ok = true;
 }
 
+/** Фоновая подгрузка (наведение на кнопку здания): ошибки молча игнорируются. */
+export function prefetchModel(name: string) { void loadModel(name); }
+
 export function gltfOf(name: string): GLTF | undefined { return store.get(name); }
+export function windowMaskOf(name: string): THREE.Texture | null { return masks.get(name) ?? null; }
+export function isModelLoaded(name: string) { return store.has(name) || loaded.failed.includes(name); }
