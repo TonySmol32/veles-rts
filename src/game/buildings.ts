@@ -499,7 +499,7 @@ function glbBuilding(id: string): THREE.Group | null {
   g.userData.update = (t: number) => {
     // лёгкое «дрожание» живого огня: несколько несинхронных синусов
     const fl = 0.9 + Math.sin(t * 8.3 + ph) * 0.06 + Math.sin(t * 21.7 + ph * 1.7) * 0.045 + Math.sin(t * 3.1 + ph * 0.6) * 0.05 + (Math.sin(t * 47 + ph * 3.1) > 0.93 ? -0.07 : 0);
-    const e = FX.windowGlow * fl * 4.6;
+    const e = FX.windowGlow * fl * 2.0; // мягкий тёплый свет (раньше 4.6 — окна «пылали» и давали сильный ореол)
     for (const m of wins) m.emissiveIntensity = e;
     if (li) li.intensity = li.userData.base * (0.85 + Math.sin(t * 17) * 0.1 + Math.sin(t * 7.3) * 0.08);
   };

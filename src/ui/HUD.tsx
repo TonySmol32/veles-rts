@@ -3,12 +3,14 @@ import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, SEASON_LEN, type Res } from '../game/defs';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { Bar, CostRow, ResIcon, Tip } from './common';
-import { Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw } from 'lucide-react';
+import { Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Maximize, Minimize } from 'lucide-react';
+import { fullscreenSupported, toggleFullscreen, useFullscreen } from '../game/fullscreen';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
 
 export function TopBar({ g, onMenu, onHelp, onRes, onPop, openRes, popOpen }: { g: Game; onMenu: () => void; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; openRes: Res | null; popOpen: boolean }) {
+  const fs = useFullscreen();
   const SI = SEASON_ICON[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
@@ -57,6 +59,7 @@ export function TopBar({ g, onMenu, onHelp, onRes, onPop, openRes, popOpen }: { 
           {[1, 2, 4].map(s => <button key={s} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} className={`btn !px-2 !py-1.5 ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>{s === 1 ? '×1' : <>×{s}</>}</button>)}
           <FastForward size={0} />
           <button className="btn !p-1.5" title="Справка" onClick={onHelp}><HelpCircle size={15} /></button>
+          {fullscreenSupported() && <button className="btn !p-1.5" title={fs ? 'Выйти из полноэкранного режима' : 'На весь экран'} onClick={() => toggleFullscreen()}>{fs ? <Minimize size={15} /> : <Maximize size={15} />}</button>}
           <button className="btn !p-1.5" title="Главное меню" onClick={onMenu}><Menu size={15} /></button>
         </div>
       </div>

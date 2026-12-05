@@ -1,20 +1,23 @@
 import * as THREE from 'three';
-import { blob, tube, mergeAll, pal3, ramp, clamp01, vnoise3, yawPitch, type V3, type ColorFn, type Pal3 } from './stylize';
+import { blob, tube, mergeAll, pal3, ramp, clamp01, sstep, vnoise3, yawPitch, type V3, type ColorFn, type Pal3 } from './stylize';
 import { rng } from './util';
 
 /* =====================================================================
-   Деревья в стиле Northgard — собираются из мягких комков:
-   • ель — ярусы «лап» (вытянутые комки, опущенные вниз), тёмно-бирюзовая тень → жёлто-зелёный свет;
+   Деревья в стиле Northgard:
+   • ель — СТРОЙНЫЙ ОСТРЫЙ конус: ярусы-«юбки» с зубчатыми свисающими лапами (каждая лапа — острый клык),
+     каждый ярус заканчивается иглой, вершина — тонкий шпиль. Раскраска запекается в вершины:
+     светлая молодая хвоя на верхней грани яруса, тёмные складки между лапами и под ярусом;
    • дуб — густая «цветная капуста» из больших и малых комков, толстый ствол с наплывом корней;
    • берёза — лёгкая овальная крона, тонкий белый ствол.
-   Раскраска запекается в вершины (тень снизу и внутри, свет сверху), нормали сглажены и
+   У лиственных раскраска запекается в вершины (тень снизу и внутри, свет сверху), нормали сглажены и
    направлены от центра кроны — отдельные комки читаются как один пушистый объём.
+   Верх кроны приглушён (темнее и зеленее), чтобы под высоким солнцем не «выгорал» в жёлтый.
    Три уровня детализации на породу. Все размеры — в игровых единицах (H — высота дерева).
    ===================================================================== */
 export const TREE_PAL: Record<'fir' | 'birch' | 'oak', Pal3> = {
-  fir: pal3('#0a2d34', '#256638', '#9ec24c'),
-  birch: pal3('#2f6a34', '#6aa236', '#bcd65a'),
-  oak: pal3('#1a4730', '#478a30', '#9fc048'),
+  fir: pal3('#08272d', '#1b5032', '#4f7c38'),
+  birch: pal3('#2b6232', '#4d8530', '#729838'),
+  oak: pal3('#17402c', '#366f28', '#587f30'),
 };
 const BARK: Record<'fir' | 'birch' | 'oak', Pal3> = {
   fir: pal3('#24170f', '#4a3322', '#7b5a3a'),
@@ -24,13 +27,21 @@ const BARK: Record<'fir' | 'birch' | 'oak', Pal3> = {
 
 export interface TreeParts { foliage: THREE.BufferGeometry; trunk: THREE.BufferGeometry; cy: number; radius: number }
 
+/** Раскраска кроны. Грани, смотрящие вверх (на солнце), глубже и темнее — «подкраска сверху»:
+ *  иначе верх кроны под высоким солнцем и ACES-тонмаппингом выгорает в светло-жёлтый. */
+const topTint = (c: THREE.Color, ny: number, hh: number) => {
+  const up = sstep(0.45, 0.95, ny) * (0.55 + 0.45 * hh);
+  c.multiplyScalar(1 - 0.31 * up);
+  c.r *= 1 - 0.09 * up; c.b *= 1 + 0.06 * up;
+  return c;
+};
 function foliageColor(p: Pal3, y0: number, y1: number, seed: number, upW: number, hW: number): ColorFn {
   const c = new THREE.Color();
   return (pt, n) => {
     const hh = clamp01((pt.y - y0) / (y1 - y0));
     const nz = vnoise3(pt.x * 2.4 + seed, pt.y * 2.4, pt.z * 2.4);
     const L = (n.y * 0.5 + 0.5) * upW + hh * hW - 0.12 + (nz - 0.5) * 0.42;
-    return ramp(p, L, c);
+    return topTint(ramp(p, L, c), n.y, hh);
   };
 }
 function barkColor(p: Pal3, seed: number) {
@@ -39,33 +50,84 @@ function barkColor(p: Pal3, seed: number) {
 }
 
 /* ---------- ЕЛЬ ---------- */
+/** Вершина яруса: положение и «смещение света» (apex светлее, складки и низ — темнее). */
+interface FV { p: V3; b: number }
 export function firParts(H: number, lod: number, seed: number): TreeParts {
-  const rnd = rng(seed * 7 + 1), parts: THREE.BufferGeometry[] = [];
-  const tiers = [8, 6, 4][lod], detail = lod === 0 ? 1 : 0, mulN = [1, 0.75, 0.5][lod];
-  const Rmax = H * 0.27, col = foliageColor(TREE_PAL.fir, H * 0.1, H, seed, 0.6, 0.55);
-  for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1);
-    const yb = H * (0.17 + 0.7 * Math.pow(t, 0.92));
-    const ri = Rmax * (1 - 0.87 * Math.pow(t, 0.82));
-    const n = Math.max(3, Math.round((8.5 - 5.5 * t) * mulN));
-    const off = rnd() * 6.283;
-    const crown: V3 = [0, yb - ri * 0.25, 0];
-    for (let k = 0; k < n; k++) {
-      const a = off + ((k + (rnd() - 0.5) * 0.5) / n) * 6.2832;
-      const reach = ri * (0.5 + 0.12 * rnd());
-      const len = ri * (0.62 + 0.16 * rnd()), wid = ri * (0.38 + 0.08 * rnd()), hgt = ri * (0.27 + 0.06 * rnd());
-      const droop = 0.3 + 0.2 * rnd();
-      parts.push(blob({
-        detail, amp: 0.2, seed: seed + i * 11 + k, scale: [len, hgt, wid], pos: [Math.cos(a) * reach, yb - reach * 0.16 + hgt * 0.15, Math.sin(a) * reach],
-        q: yawPitch(-a, -droop), crown, normK: 0.62, color: col,
-      }));
+  const rnd = rng(seed * 7 + 1), TAU = Math.PI * 2;
+  const T = [9, 7, 5][lod], K0 = [11, 9, 7][lod]; // ярусов; лап на нижнем ярусе
+  const Rmax = H * 0.25;
+  const pos: number[] = [], cl: number[] = [], nr: number[] = [];
+  const col = new THREE.Color(), P = new THREE.Vector3(), nn = new THREE.Vector3(), rn = new THREE.Vector3();
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3(), hv = new THREE.Vector3();
+
+  /** Цвет вершины: свет сверху + высота + пятна шума + смещение яруса, потом «подкраска сверху». */
+  const paint = (p: THREE.Vector3, n: THREE.Vector3, bias: number) => {
+    const hh = clamp01((p.y - H * 0.1) / (H * 0.9));
+    const nz = vnoise3(p.x * 2.6 + seed, p.y * 2.6, p.z * 2.6);
+    const L = (n.y * 0.5 + 0.5) * 0.46 + hh * 0.4 - 0.08 + (nz - 0.5) * 0.34 + bias;
+    return topTint(ramp(TREE_PAL.fir, L, col), n.y, hh);
+  };
+  /** Треугольник без индексов: ориентируется наружу по hint, нормаль — граневая, чуть смягчённая «от оси». */
+  const tri = (a: FV, b: FV, c: FV, hint: V3) => {
+    A.set(a.p[0], a.p[1], a.p[2]); B.set(b.p[0], b.p[1], b.p[2]); C.set(c.p[0], c.p[1], c.p[2]);
+    fn.crossVectors(e1.subVectors(B, A), e2.subVectors(C, A));
+    if (fn.dot(hv.set(hint[0], hint[1], hint[2])) < 0) { const t = b; b = c; c = t; fn.negate(); }
+    fn.normalize();
+    for (const v of [a, b, c]) {
+      P.set(v.p[0], v.p[1], v.p[2]);
+      rn.set(P.x, (P.y - H * 0.45) * 0.5, P.z).normalize();
+      nn.copy(fn).lerp(rn, 0.3).normalize();
+      pos.push(P.x, P.y, P.z); nr.push(nn.x, nn.y, nn.z);
+      const k = paint(P, nn, v.b); cl.push(k.r, k.g, k.b);
     }
-    parts.push(blob({ detail, amp: 0.16, seed: seed + i * 5, scale: [ri * 0.62, ri * 0.4, ri * 0.62], pos: [0, yb + ri * 0.1, 0], crown, normK: 0.5, color: col }));
+  };
+
+  for (let i = 0; i < T; i++) {
+    const t = T === 1 ? 0 : i / (T - 1);
+    const yb = H * (0.13 + 0.64 * Math.pow(t, 0.92));                // нижняя кромка яруса (основание клыков)
+    const top = i === T - 1 ? H : yb + H * (0.27 - 0.08 * t);         // вершина яруса — острие; у последнего — вершина дерева
+    const h = top - yb;
+    const ri = Rmax * (1 - 0.88 * Math.pow(t, 0.8));                  // радиус по кончикам лап
+    const K = Math.max(4, Math.round(K0 * (1 - 0.42 * t) + (rnd() - 0.5) * 1.1));
+    const N = K * 2, rot = rnd() * TAU;
+    const lx = (rnd() - 0.5) * H * 0.016, lz = (rnd() - 0.5) * H * 0.016; // лёгкий наклон оси яруса
+    const yA = yb + h * 0.5;
+    const droop = Math.min(H * (0.035 + 0.02 * (1 - t)), ri * 0.55 + H * 0.01);
+    const apex: FV = { p: [lx, top, lz], b: 0.16 };
+    const base: FV = { p: [lx, yb + h * 0.22, lz], b: -0.34 };
+    const ringA: FV[] = [], ringB: FV[] = [];
+    for (let j = 0; j < N; j++) {
+      const tip = j % 2 === 0;
+      const a = rot + (j / N) * TAU + (tip ? (rnd() - 0.5) * 0.2 : 0), ca = Math.cos(a), sa = Math.sin(a);
+      if (tip) {
+        const rt = ri * (0.8 + 0.32 * rnd()), d = droop * (0.6 + 0.9 * rnd());
+        ringA.push({ p: [lx + ca * rt * 0.4, yA + h * 0.03 * (rnd() - 0.5), lz + sa * rt * 0.4], b: 0.05 });
+        ringB.push({ p: [lx + ca * rt, yb - d, lz + sa * rt], b: -0.02 });
+      } else {
+        ringA.push({ p: [lx + ca * ri * 0.24, yA + h * 0.07, lz + sa * ri * 0.24], b: -0.08 });
+        ringB.push({ p: [lx + ca * ri * (0.46 + 0.1 * rnd()), yb + h * (0.13 + 0.05 * rnd()), lz + sa * ri * (0.46 + 0.1 * rnd())], b: -0.22 });
+      }
+    }
+    for (let j = 0; j < N; j++) {
+      const j1 = (j + 1) % N, a0 = ringA[j], a1 = ringA[j1], b0 = ringB[j], b1 = ringB[j1];
+      // верхний конус яруса: остриё → кольцо A
+      tri(apex, a0, a1, [(a0.p[0] + a1.p[0]) * 0.5 - lx, 0.5, (a0.p[2] + a1.p[2]) * 0.5 - lz]);
+      // «юбка»: кольцо A → зубчатая кромка B
+      const hx = (a0.p[0] + a1.p[0] + b0.p[0] + b1.p[0]) * 0.25 - lx, hz = (a0.p[2] + a1.p[2] + b0.p[2] + b1.p[2]) * 0.25 - lz;
+      tri(a0, b0, b1, [hx, 0.25, hz]); tri(a0, b1, a1, [hx, 0.25, hz]);
+      // низ яруса — тёмный, снизу почти не виден
+      tri(b0, b1, base, [0, -1, 0]);
+    }
   }
-  parts.push(blob({ detail: 0, amp: 0.1, seed: seed + 99, scale: [H * 0.05, H * 0.1, H * 0.05], pos: [0, H * 0.935, 0], crown: [0, H * 0.8, 0], normK: 0.4, color: col }));
+
+  const foliage = new THREE.BufferGeometry();
+  foliage.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  foliage.setAttribute('normal', new THREE.Float32BufferAttribute(nr, 3));
+  foliage.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3));
+
   const hp: V3[] = [], rd: number[] = [], seg = lod === 0 ? 7 : 5, N = 6;
-  for (let i = 0; i < N; i++) { const t = i / (N - 1); hp.push([Math.sin(t * 2 + seed) * H * 0.01, -H * 0.04 + t * H * 0.9, 0]); rd.push(H * (0.05 - 0.036 * t)); }
-  return { foliage: mergeAll(parts), trunk: tube(hp, rd, seg, barkColor(BARK.fir, seed), 0.55, seed), cy: H * 0.52, radius: Rmax * 1.02 };
+  for (let i = 0; i < N; i++) { const t = i / (N - 1); hp.push([Math.sin(t * 2 + seed) * H * 0.008, -H * 0.04 + t * H * 0.84, 0]); rd.push(H * (0.046 - 0.033 * t)); }
+  return { foliage, trunk: tube(hp, rd, seg, barkColor(BARK.fir, seed), 0.55, seed), cy: H * 0.52, radius: Rmax * 1.04 };
 }
 
 /* ---------- ДУБ ---------- */

@@ -12,6 +12,12 @@ import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 const ghostOk = new THREE.MeshStandardMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.55, emissive: 0x2a8a3a, emissiveIntensity: 0.6, depthWrite: false });
 const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.55, emissive: 0x8a2a1a, emissiveIntensity: 0.6, depthWrite: false });
 const ringGeo = new THREE.RingGeometry(0.62, 0.78, 28).rotateX(-Math.PI / 2);
+/** Максимум колец выделения в одном InstancedMesh (если выбрано больше — лишние просто не рисуются). */
+const RING_CAP = 400;
+const RING_PLAYER = new THREE.Color(0x7dff9a), RING_HOSTILE = new THREE.Color(0xff5a4a), RING_NEUTRAL = new THREE.Color(0xffd24a);
+/* скретч-объекты: ни одного new Vector3 / Matrix4 внутри циклов по юнитам */
+const _m4 = new THREE.Matrix4(), _p3 = new THREE.Vector3(), _s3 = new THREE.Vector3(), _qI = new THREE.Quaternion();
+const _ndc = new THREE.Vector2(), _gp = new THREE.Vector3();
 
 export class Input {
   g: Game; el: HTMLCanvasElement;
@@ -26,7 +32,8 @@ export class Input {
   placeRot = 0;
   attackMode = false;
   ghost: THREE.Group | null = null; ghostPlane: THREE.Mesh | null = null; ghostCell = { cx: 0, cz: 0 };
-  rings: THREE.Mesh[] = []; frame: THREE.Group; zoneRing: THREE.Mesh;
+  /** все кольца выделения — один InstancedMesh (одна отрисовка, один материал) */
+  rings: THREE.InstancedMesh; frame: THREE.Group; zoneRing: THREE.Mesh;
   boxEl: HTMLDivElement;
   raycaster = new THREE.Raycaster();
   /* --- сенсорное управление --- */
@@ -58,6 +65,10 @@ export class Input {
     this.boxEl = document.createElement('div');
     this.boxEl.style.cssText = 'position:absolute;border:1px solid #7dff9a;background:rgba(125,255,154,.12);display:none;pointer-events:none;z-index:5';
     g.container.appendChild(this.boxEl);
+    this.rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false }), RING_CAP);
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(RING_CAP * 3), 3); this.rings.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.rings.renderOrder = 6; this.rings.frustumCulled = false; this.rings.count = 0; g.scene.add(this.rings);
     this.frame = new THREE.Group(); this.frame.visible = false; g.scene.add(this.frame);
     for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: 0xffe2a8, depthTest: false, transparent: true, opacity: 0.38 })); m.renderOrder = 10; this.frame.add(m); }
     this.zoneRing = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.8, depthWrite: false }));
@@ -70,16 +81,16 @@ export class Input {
 
   /* ---------- проекция и выбор ---------- */
   rect() { return this.el.getBoundingClientRect(); }
-  ndc(sx: number, sy: number) { const r = this.rect(); return new THREE.Vector2(((sx - r.left) / r.width) * 2 - 1, -((sy - r.top) / r.height) * 2 + 1); }
+  ndc(sx: number, sy: number) { const r = this.rect(); return _ndc.set(((sx - r.left) / r.width) * 2 - 1, -((sy - r.top) / r.height) * 2 + 1); }
   groundAt(sx: number, sy: number): THREE.Vector3 | null {
     this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
     const ray = this.raycaster.ray; if (Math.abs(ray.direction.y) < 1e-4) return null;
-    let y = 1, p = new THREE.Vector3();
-    for (let i = 0; i < 5; i++) { const t = (y - ray.origin.y) / ray.direction.y; p = ray.origin.clone().addScaledVector(ray.direction, t); y = this.g.world.heightAt(p.x, p.z); }
-    return p;
+    let y = 1; const p = _gp;
+    for (let i = 0; i < 5; i++) { const t = (y - ray.origin.y) / ray.direction.y; p.copy(ray.origin).addScaledVector(ray.direction, t); y = this.g.world.heightAt(p.x, p.z); }
+    return p.clone(); // вызывающий код может хранить результат — отдаём копию (вызов редкий: клик / движение мыши)
   }
   project(x: number, y: number, z: number) {
-    const v = new THREE.Vector3(x, y, z).project(this.g.camera); const r = this.rect();
+    const v = _p3.set(x, y, z).project(this.g.camera); const r = this.rect();
     return { x: (v.x * 0.5 + 0.5) * r.width + r.left, y: (-v.y * 0.5 + 0.5) * r.height + r.top, z: v.z };
   }
   pickUnit(sx: number, sy: number, only?: (u: Unit) => boolean, pad = 0): Unit | null {
@@ -506,15 +517,20 @@ export class Input {
   }
   updateOverlays() {
     const g = this.g;
-    const need = this.selUnits.length + (this.selOther ? 1 : 0);
-    while (this.rings.length < need) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.95, depthWrite: false })); m.renderOrder = 6; g.scene.add(m); this.rings.push(m); }
-    this.rings.forEach((r, i) => {
-      const u = i < this.selUnits.length ? this.selUnits[i] : i === this.selUnits.length ? this.selOther : null;
-      if (!u || u.dead) { r.visible = false; return; }
-      r.visible = true; const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : 0.5));
-      r.position.set(u.x, u.y + 0.12, u.z); r.scale.setScalar(sc);
-      (r.material as THREE.MeshBasicMaterial).color.set(u.team === 'player' ? 0x7dff9a : u.team === 'enemy' || u.flags.hostile ? 0xff5a4a : 0xffd24a);
-    });
+    const rings = this.rings, n = this.selUnits.length + (this.selOther ? 1 : 0);
+    let k = 0;
+    for (let i = 0; i < n && k < RING_CAP; i++) {
+      const u = i < this.selUnits.length ? this.selUnits[i] : this.selOther;
+      if (!u || u.dead) continue;
+      const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : 0.5));
+      rings.setMatrixAt(k, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qI, _s3.set(sc, sc, sc)));
+      rings.setColorAt(k, u.team === 'player' ? RING_PLAYER : u.team === 'enemy' || u.flags.hostile ? RING_HOSTILE : RING_NEUTRAL);
+      k++;
+    }
+    if (k !== rings.count || k > 0) {
+      rings.count = k;
+      for (const at of [rings.instanceMatrix, rings.instanceColor!]) { at.clearUpdateRanges(); if (k > 0) at.addUpdateRange(0, k * at.itemSize); at.needsUpdate = true; }
+    }
     const b = this.selBuilding;
     if (b && !b.dead) {
       this.frame.visible = true;

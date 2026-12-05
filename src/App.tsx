@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Game } from './game/game';
 import { useGame } from './ui/common';
 import { BuildPanel, Minimap, SelectionPanel } from './ui/Panels';
@@ -26,7 +26,7 @@ function Hud({ g }: { g: Game }) {
   type Panel = { k: 'res'; r: Res } | { k: 'pop' } | { k: 'lands' } | { k: 'dip' } | null;
   const [panel, setPanel] = useState<Panel>(null);
   useEffect(() => { try { sessionStorage.removeItem(NEW_KEY); } catch { /* ignore */ } }, []);
-  useEffect(() => { g.hideScene = menu; }, [g, menu]);
+  useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setPanel(null); };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
@@ -35,14 +35,16 @@ function Hud({ g }: { g: Game }) {
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
   const ev = g.events[0];
 
-  const openMenu = () => { wasPaused.current = g.paused; g.paused = true; g.input.cancelPlacing(); setMenu(true); g.emit(); };
-  const startGame = () => { g.started = true; g.paused = false; setBriefing(false); setMenu(false); g.emit(); };
+  // hideScene переключаем синхронно (до перерисовки React): иначе между меню и картой мелькает пустой кадр
+  const openMenu = () => { wasPaused.current = g.paused; g.paused = true; g.input.cancelPlacing(); g.hideScene = true; setMenu(true); g.emit(); };
+  const startGame = () => { g.started = true; g.paused = false; g.hideScene = false; setBriefing(false); setMenu(false); g.emit(); };
   const onContinue = () => {
+    g.hideScene = false;
     if (!g.started) { setMenu(false); setBriefing(true); return; }
     g.paused = wasPaused.current; setMenu(false); g.emit();
   };
   const onNew = () => {
-    if (!g.started) { setMenu(false); setBriefing(true); return; }
+    if (!g.started) { g.hideScene = false; setMenu(false); setBriefing(true); return; }
     try { sessionStorage.setItem(NEW_KEY, '1'); } catch { /* ignore */ }
     location.reload();
   };
@@ -105,11 +107,11 @@ export default function App() {
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />
       {game && <Hud g={game} />}
-      {!ready && (
+      {(!ready || !game) && !err && (
         <div className="absolute inset-0 z-[90] flex flex-col items-center justify-center gap-4" style={{ background: 'radial-gradient(ellipse at 50% 40%, #1c1a1f, #05080c 75%)', fontFamily: "'Philosopher', Georgia, serif" }}>
           <div className="text-4xl font-bold tracking-[0.2em] text-[#e9e0cb]" style={{ fontFamily: "'Podkova', 'Philosopher', serif", textShadow: '0 3px 0 #3b3228' }}>ВЕЛЕС</div>
           <div className="w-56 h-2 rounded-sm overflow-hidden bg-black/60 border border-[#15130f]"><div className="h-full" style={{ width: `${Math.max(6, prog * 100)}%`, background: 'linear-gradient(180deg,#d4413a,#7c1612)', transition: 'width .25s' }} /></div>
-          <div className="text-xs tracking-[0.3em] text-[#b8aa88] uppercase">Загрузка моделей…</div>
+          <div className="text-xs tracking-[0.3em] text-[#b8aa88] uppercase">{ready ? 'Создаём мир…' : 'Загрузка моделей…'}</div>
         </div>
       )}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}

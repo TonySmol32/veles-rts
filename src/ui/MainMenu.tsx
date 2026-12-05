@@ -8,6 +8,7 @@ import '@fontsource/philosopher/latin-400.css';
 import '@fontsource/philosopher/latin-700.css';
 import './menu.css';
 import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality } from '../game/settings';
+import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
 
 /* ---------- SVG-элементы ---------- */
 function SvgDefs() {
@@ -219,9 +220,10 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
 function SettingsModal({ onClose }: { onClose: () => void }) {
   const [, force] = useState(0);
   useEffect(() => onSettings(() => force(x => x + 1)), []);
-  const touch = isTouchDevice();
+  const touch = isTouchDevice(), fs = useFullscreen();
   return (
     <Modal title="Настройки" onClose={onClose}>
+      {fullscreenSupported() && <div className="vm-row"><div>На весь экран<small>Игра занимает весь монитор (Esc — выйти)</small></div><Switch on={fs} onChange={v => setFullscreen(v)} /></div>}
       <div className="vm-row"><div>Качество графики<small>Разрешение отрисовки и размер теней</small></div>
         <Seg<Quality> value={settings.quality} opts={[['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']]} onChange={q => updateSettings({ quality: q })} /></div>
       <div className="vm-row"><div>Тени<small>Отключите, если игра тормозит</small></div><Switch on={settings.shadows} onChange={v => updateSettings({ shadows: v })} /></div>

@@ -23,6 +23,14 @@ export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad
 export interface Projectile { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; target: Unit | Building; dmg: number; attacker: Unit | Building | null }
 interface Puff { m: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; a: number }
 
+/* Общие «скретч»-объекты: в горячих циклах (каждый кадр / каждый юнит) вместо new Vector3/Quaternion/Matrix4. */
+const _dayDir = new THREE.Vector3(), _moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize(), _dir = new THREE.Vector3(), _tg = new THREE.Vector3();
+const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _col = new THREE.Color(), _moonCol = new THREE.Color(0x8fb0ff);
+const _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _q = new THREE.Quaternion(), _yAxis = new THREE.Vector3(0, 1, 0);
+const _pos = new THREE.Vector3(), _prev = new THREE.Vector3(), _look = new THREE.Vector3();
+const LIGHT_TINT = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
+const PUFF_COL = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a };
+
 export class Game {
   container: HTMLElement;
   renderer!: THREE.WebGLRenderer;
@@ -94,6 +102,7 @@ export class Game {
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera; sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
     this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.07; this.sun.shadow.radius = 3.4;
+    this.sun.shadow.autoUpdate = false; // карту теней обновляем сами и только когда что-то изменилось
     this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 1.0);
     this.scene.add(this.sun, this.sun.target, this.hemi);
 
@@ -117,7 +126,20 @@ export class Game {
     this.centerOn(this.townhall.x, this.townhall.z, true);
     this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
     this.clock.start();
+    this.warmup();
     this.loop();
+  }
+
+  /** Прогрев: один кадр под экраном загрузки — компилируются шейдеры и грузятся текстуры, чтобы игра не «спотыкалась»
+   *  в момент старта; затем холст очищается (карта на экране не мелькает). */
+  private warmup() {
+    try {
+      this.visuals(0.016, 0);
+      this.updateShadowSchedule(0.016);
+      this.renderFrame(0.016);
+      this.renderer.setRenderTarget(null); this.renderer.setClearColor(0x05080c, 1); this.renderer.clear();
+      this.renderer.setClearColor(0x000000, 1);
+    } catch (e) { console.warn('warmup failed', e); }
   }
 
   dispose() {
@@ -126,10 +148,28 @@ export class Game {
     window.removeEventListener('resize', this.resize);
     this.input.dispose();
     this.post.dispose();
-    this.renderer.dispose();
+    // освобождаем GPU-память: геометрии, материалы, текстуры сцены (общие кэши потом перезальются сами)
+    const seen = new Set<unknown>();
+    const freeMat = (m: THREE.Material) => {
+      if (seen.has(m)) return; seen.add(m);
+      for (const k in m) { const v = (m as any)[k]; if (v && v.isTexture && !seen.has(v)) { seen.add(v); v.dispose(); } }
+      m.dispose();
+    };
+    this.scene.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (m.geometry && !seen.has(m.geometry)) { seen.add(m.geometry); m.geometry.dispose(); }
+      if (m.material) for (const mm of ([] as THREE.Material[]).concat(m.material)) freeMat(mm);
+    });
+    this.world?.fog.dispose();
+    this.sun.shadow.map?.dispose();
+    this.renderer.dispose(); this.renderer.forceContextLoss();
     this.container.innerHTML = '';
   }
-  hideScene = false; offSettings?: () => void;
+  hideScene = true; offSettings?: () => void;
+  frustum = new THREE.Frustum();
+  /* расписание обновления карты теней (см. updateShadowSchedule) */
+  shForce = true; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
+  private puffPool: Puff[] = [];
   applySettings() {
     this.renderer.setPixelRatio(pixelRatioFor(settings.quality));
     this.sun.castShadow = settings.shadows && settings.quality !== 'low';
@@ -138,6 +178,7 @@ export class Game {
     this.sun.shadow.radius = settings.quality === 'high' ? 3.4 : 2.4;
     const sz = settings.quality === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== sz) { this.sun.shadow.mapSize.set(sz, sz); this.sun.shadow.map?.dispose(); (this.sun.shadow as any).map = null; }
+    this.shForce = true;
     this.resize();
   }
   resize = () => {
@@ -261,36 +302,50 @@ export class Game {
     const t = clamp((h - 5) / 14, 0, 1);
     const elev = Math.sin(Math.PI * t) * 0.85 + 0.15;
     const az = (t - 0.5) * Math.PI * 1.1;
-    const dayDir = new THREE.Vector3(Math.sin(az) * 0.9, 0.3 + elev * 0.85, -Math.cos(az) * 0.3 + 0.55).normalize();
-    const moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize();
-    const dir = dayDir.clone().lerp(moonDir, night).normalize();
+    _dayDir.set(Math.sin(az) * 0.9, 0.3 + elev * 0.85, -Math.cos(az) * 0.3 + 0.55).normalize();
+    _dir.copy(_dayDir).lerp(_moonDir, night).normalize();
     const f = this.seasonF % 4; const sIdx = Math.floor(f); const nx = (sIdx + 1) % 4; const sf = smooth(0.8, 1, f - sIdx);
-    const tintArr = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
-    const tint = tintArr[sIdx].map((v, i) => lerp(v, tintArr[nx][i], sf));
-    const sunCol = new THREE.Color().setRGB(1, (0.6 + 0.4 * Math.min(1, elev * 1.4)) * 0.97, (0.34 + 0.66 * Math.min(1, elev * 1.6)) * 0.86);
-    const moonCol = new THREE.Color(0x8fb0ff);
-    const col = sunCol.clone().lerp(moonCol, night);
-    col.r *= tint[0]; col.g *= tint[1]; col.b *= tint[2];
-    this.sun.color.copy(col);
+    const ta = LIGHT_TINT[sIdx], tb = LIGHT_TINT[nx];
+    _col.setRGB(1, (0.6 + 0.4 * Math.min(1, elev * 1.4)) * 0.97, (0.34 + 0.66 * Math.min(1, elev * 1.6)) * 0.86).lerp(_moonCol, night);
+    _col.r *= lerp(ta[0], tb[0], sf); _col.g *= lerp(ta[1], tb[1], sf); _col.b *= lerp(ta[2], tb[2], sf);
+    this.sun.color.copy(_col);
     this.sun.intensity = lerp(1.0, 2.9 * (0.5 + 0.5 * Math.min(1, elev * 1.5)), d);
-    const tg = new THREE.Vector3(this.cam.x, 0, this.cam.z);
-    this.sun.target.position.copy(tg);
-    this.sun.position.copy(tg).addScaledVector(dir, 110);
+    // Положение солнца «прилипает» к сетке текселей карты теней: при движении камеры тени не плывут и не мерцают,
+    // а карта пересчитывается только когда сетка сдвинулась или солнце заметно повернулось.
+    const sc = this.sun.shadow.camera, texel = (2 * sc.right) / this.sun.shadow.mapSize.x;
+    _right.set(0, 1, 0).cross(_dir).normalize(); _up.crossVectors(_dir, _right);
+    const px = this.cam.x, pz = this.cam.z, tx = px * _right.x + pz * _right.z, ty = px * _up.x + pz * _up.z;
+    const qx = Math.round(tx / texel) * texel, qy = Math.round(ty / texel) * texel;
+    _tg.set(px, 0, pz).addScaledVector(_right, qx - tx).addScaledVector(_up, qy - ty);
+    this.sun.target.position.copy(_tg);
+    this.sun.position.copy(_tg).addScaledVector(_dir, 110);
+    if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) { this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir); this.shForce = true; }
     this.hemi.color.setRGB(lerp(0.34, 0.62, d), lerp(0.46, 0.8, d), lerp(0.78, 1.0, d)); // небо — голубая тень
     this.hemi.groundColor.setRGB(lerp(0.18, 0.5, d), lerp(0.22, 0.5, d), lerp(0.26, 0.27, d)); // отсвет тёплой травы
     this.hemi.intensity = lerp(0.85, 0.84, d) * (this.season === 3 ? 1.08 : 1);
     this.renderer.toneMappingExposure = lerp(1.15, 1.0, d);
-    // ночью в окнах загорается свет с лёгким дрожанием (GLB-дома — см. buildings.ts, процедурные — M.win)
+    // ночью в окнах загорается мягкий тёплый свет с лёгким дрожанием (GLB-дома — см. buildings.ts, процедурные — M.win)
     const nightK = smooth(0.15, 0.85, night), ts = performance.now() / 1000;
     FX.night = night; FX.windowGlow = nightK;
-    M.win.emissiveIntensity = (0.2 + nightK * 2.1) * (nightK > 0.05 ? 0.92 + Math.sin(ts * 8.1) * 0.05 + Math.sin(ts * 19.3) * 0.04 : 1);
+    M.win.emissiveIntensity = (0.16 + nightK * 0.95) * (nightK > 0.05 ? 0.92 + Math.sin(ts * 8.1) * 0.05 + Math.sin(ts * 19.3) * 0.04 : 1);
     // снег ложится в конце осени и тает к концу зимы
     SNOW_U.value = sIdx === 3 ? 1 - sf : sIdx === 2 ? sf : 0;
-    TREE_U.uTime.value = (ts % 1000); TREE_U.uSunDir.value.copy(dir); TREE_U.uSunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1, this.sun.intensity / 2.4));
+    TREE_U.uTime.value = (ts % 1000); TREE_U.uSunDir.value.copy(_dir); TREE_U.uSunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1, this.sun.intensity / 2.4));
+    fogU.fogTime.value = ts % 4000; fogU.fogLum.value = lerp(0.42, 1, d); // дымка тумана войны темнеет вместе со сценой
     this.post?.update(night, ts);
     const li = this.townhall?.model.userData.light as THREE.PointLight | undefined;
-    if (li) li.userData.base = 1.0 + night * 3.2;
+    if (li) li.userData.base = 1.0 + night * 2.4;
     void dt;
+  }
+
+  /** Карта теней обновляется не каждый кадр: сразу — если сдвинулась сетка / повернулось солнце / перестроился лес;
+   *  иначе по расписанию: 36 раз/с пока в кадре кто-то движется, 10 раз/с — в покое, 4 раза/с — на паузе. */
+  private updateShadowSchedule(real: number) {
+    const sh = this.sun.shadow;
+    if (!this.sun.castShadow) { this.shForce = true; return; }
+    this.shAcc += real;
+    const interval = this.paused ? 0.25 : this.dynNow ? 0.028 : 0.1;
+    if (this.shForce || this.shAcc >= interval) { sh.needsUpdate = true; this.shAcc = 0; this.shForce = false; }
   }
 
   /* ---------- сущности ---------- */
@@ -569,43 +624,52 @@ export class Game {
     this.projectiles.push({ m: g as any, from: fr, to, t: 0, dur: Math.max(0.2, d / 22), target, dmg, attacker: from });
   }
   updateProjectiles(dt: number) {
+    let w = 0;
     for (const p of this.projectiles) {
       p.t += dt;
       const k = Math.min(1, p.t / p.dur);
       if (!(p.target as any).dead && p.target instanceof Unit) { p.to.set(p.target.x, p.target.y + p.target.bodyH * 0.55, p.target.z); }
-      const pos = new THREE.Vector3().lerpVectors(p.from, p.to, k); pos.y += Math.sin(k * Math.PI) * 0.5;
-      const prev = p.m.position.clone();
-      p.m.position.copy(pos);
-      p.m.lookAt(pos.clone().add(pos.clone().sub(prev).add(new THREE.Vector3(0, -0.001, 0))));
+      _pos.lerpVectors(p.from, p.to, k); _pos.y += Math.sin(k * Math.PI) * 0.5;
+      _prev.copy(p.m.position);
+      p.m.position.copy(_pos);
+      _look.copy(_pos).sub(_prev); _look.y -= 0.001; _look.add(_pos);
+      p.m.lookAt(_look);
       if (k >= 1) {
         if (!(p.target as any).dead) this.damage(p.attacker, p.target, p.dmg);
-        this.scene.remove(p.m); (p as any).done = true;
-      }
+        this.scene.remove(p.m);
+      } else this.projectiles[w++] = p;
     }
-    this.projectiles = this.projectiles.filter(p => !(p as any).done);
+    this.projectiles.length = w;
   }
 
   /* ---------- эффекты ---------- */
   puff(x: number, y: number, z: number, kind: 'smoke' | 'dust' | 'spark' | 'heal' | 'gold', n = 1) {
     for (let i = 0; i < n; i++) {
       if (this.puffs.length > 140) return;
-      const col = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a }[kind];
-      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, depthWrite: false });
-      const m = new THREE.Mesh(sphG(kind === 'spark' ? 0.07 : 0.22, 0), mat);
-      m.position.set(x, y, z); this.scene.add(m);
+      // частицы берутся из пула и возвращаются в него — без создания материалов / мешей на каждый клуб дыма
+      let p = this.puffPool.pop();
+      if (!p) p = { m: new THREE.Mesh(sphG(0.22, 0), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })), vx: 0, vy: 0, vz: 0, life: 0, max: 1, grow: 0, a: 0.6 };
+      const m = p.m, mat = m.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(PUFF_COL[kind]); mat.opacity = 0.6;
+      m.geometry = sphG(kind === 'spark' ? 0.07 : 0.22, 0);
+      m.position.set(x, y, z); m.scale.setScalar(1); this.scene.add(m);
       const sp = kind === 'smoke' ? 0.3 : 1.4;
-      this.puffs.push({ m, vx: (Math.random() - 0.5) * sp, vy: kind === 'smoke' ? 0.9 : kind === 'spark' ? 1.5 + Math.random() : 0.8 + Math.random() * 0.8, vz: (Math.random() - 0.5) * sp, life: 0, max: kind === 'smoke' ? 3.2 : kind === 'spark' ? 0.5 : 1.0 + Math.random() * 0.6, grow: kind === 'smoke' ? 1.2 : kind === 'spark' ? 0 : 0.8, a: kind === 'smoke' ? 0.45 : 0.8 });
+      p.vx = (Math.random() - 0.5) * sp; p.vy = kind === 'smoke' ? 0.9 : kind === 'spark' ? 1.5 + Math.random() : 0.8 + Math.random() * 0.8; p.vz = (Math.random() - 0.5) * sp;
+      p.life = 0; p.max = kind === 'smoke' ? 3.2 : kind === 'spark' ? 0.5 : 1.0 + Math.random() * 0.6;
+      p.grow = kind === 'smoke' ? 1.2 : kind === 'spark' ? 0 : 0.8; p.a = kind === 'smoke' ? 0.45 : 0.8;
+      this.puffs.push(p);
     }
   }
   updatePuffs(dt: number) {
+    let w = 0;
     for (const p of this.puffs) {
       p.life += dt; const k = p.life / p.max;
       p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
       p.m.scale.setScalar(1 + k * p.grow * 2.2);
       (p.m.material as THREE.MeshBasicMaterial).opacity = p.a * (1 - k);
+      if (p.life >= p.max) { this.scene.remove(p.m); this.puffPool.push(p); } else this.puffs[w++] = p;
     }
-    for (const p of this.puffs) if (p.life >= p.max) { this.scene.remove(p.m); (p.m.material as THREE.Material).dispose(); }
-    this.puffs = this.puffs.filter(p => p.life < p.max);
+    this.puffs.length = w;
     for (const w of this.waves) {
       w.t += dt; const k = w.t / 2.6;
       w.m.scale.setScalar(2 + k * w.max); (w.m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
@@ -803,7 +867,7 @@ export class Game {
     for (const u of this.units) if (!u.dead && u.team === 'player') rev(u.x, u.z, u.def.vision);
     for (const b of this.buildings) if (!b.dead && b.def.vision && (b.done || true)) rev(b.x, b.z, b.def.vision! * (b.level > 1 ? 1.15 : 1));
     for (const z of this.zones) if (z.owner === 1 && force) { /* территории не открываются сами */ }
-    f.refresh();
+    f.refresh(force);
     // доли разведки
     const cnt = ZONES.map(() => 0);
     for (let i = 0; i < GW * GH; i++) if (f.explored[i]) cnt[this.world.zoneGrid[i]]++;
@@ -834,7 +898,7 @@ export class Game {
     this.camera.lookAt(c.x, gy, c.z);
     // область карты теней подстраивается под зум: ближе камера — резче тени (карта та же, а покрывает меньше)
     const ext = clamp(c.dist * 0.85 + 10, 34, 72), sc = this.sun.shadow.camera;
-    if (Math.abs(sc.right - ext) > 0.75) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); }
+    if (Math.abs(sc.right - ext) > 0.75) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); this.shForce = true; }
   }
 
   /* ---------- экономика (раз в секунду) ---------- */
@@ -965,6 +1029,8 @@ export class Game {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
     const real = Math.min(0.1, this.clock.getDelta());
+    // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
+    if (this.hideScene) return;
     this.input.update(real);
     if (!this.paused && !this.over) {
       const steps = Math.max(1, Math.round(this.speed * 2));
@@ -973,37 +1039,42 @@ export class Game {
     }
     const sdt = this.paused ? 0 : real * this.speed;
     this.visuals(real, sdt);
-    if (!this.hideScene) this.renderFrame(real);
+    this.updateShadowSchedule(real);
+    this.renderFrame(real);
     this.uiT += real;
     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
   };
   visuals(real: number, sdt: number) {
     this.updateCamera(real);
     this.updateLighting(real);
+    const cam = this.camera, fr = this.frustum;
+    cam.updateMatrixWorld();
+    _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(_pv);
     const sf = this.seasonF % 4;
-    if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); }
-    this.world.updateForestView(this.camera); // рисуем только деревья в кадре, дальние — упрощённым LOD
-    this.world.update(this.time + performance.now() / 1000 * 0.0);
+    if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); this.shForce = true; }
+    if (this.world.updateForestView(cam)) this.shForce = true; // рисуем только деревья в кадре, дальние — упрощённым LOD
+    this.world.fog.tick(real);
+    this.world.update(this.time);
+    const now = performance.now() / 1000, season = this.season;
+    let dyn = this.projectiles.length > 0;
     for (const b of this.buildings) {
+      // здания вне кадра не анимируем (мерцание окон, флюгеры и т.п.) и не поворачиваем к ним полоски здоровья
+      _sph.center.set(b.x, b.group.position.y + 2, b.z); _sph.radius = Math.max(b.w, b.h) * CS * 0.75 + 5;
+      if (!fr.intersectsSphere(_sph)) continue;
       const u = b.model.userData.update as ((t: number) => void) | undefined;
-      if (u && b.done) u(performance.now() / 1000);
-      b.bar.quaternion.copy(this.camera.quaternion);
-      if (b.model.userData.crops) for (const m of b.model.userData.crops as THREE.MeshStandardMaterial[]) {
-        const s = this.season; toneColor([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][s], m.color);
-      }
+      if (u && b.done) u(now);
+      if (b.bar.visible) b.bar.quaternion.copy(cam.quaternion);
+      if (!b.done && b.builders.length) dyn = true;
+      const crops = b.model.userData.crops as THREE.MeshStandardMaterial[] | undefined;
+      if (crops && b.model.userData.cropSeason !== season) { b.model.userData.cropSeason = season; for (const m of crops) toneColor([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][season], m.color); }
     }
     for (const z of this.zones) {
       if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
-      if (z.banner) { const s = Math.min(1, z.banner.scale.x + real * 0.7); z.banner.scale.setScalar(Math.max(0.01, s)); z.banner.children[1].rotation.y = Math.sin(performance.now() / 400) * 0.15; }
+      if (z.banner) { const s = Math.min(1, z.banner.scale.x + real * 0.7); z.banner.scale.setScalar(Math.max(0.01, s)); z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
     for (const u of this.units) {
       u.group.position.set(u.x, u.y, u.z);
       u.group.rotation.y = u.rot;
-      u.bar.quaternion.copy(this.camera.quaternion);
-      u.bar.rotation.y -= u.rot; // компенсируем поворот группы
-      u.bar.quaternion.copy(this.camera.quaternion);
-      const parentQ = u.group.getWorldQuaternion(new THREE.Quaternion()).invert();
-      u.bar.quaternion.premultiply(parentQ);
       if (u.dead) {
         u.deadT += sdt;
         const k = Math.min(1, u.deadT / 0.6);
@@ -1011,15 +1082,24 @@ export class Game {
         const dk = Math.max(0.3, u.bodyH / 2.5);
         u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk + (k * 0.12 * dk);
         u.parts.root.position.x = k * 0.3 * dk;
+        if (u.deadT < 1) dyn = true;
         continue;
       }
+      // юнит вне кадра (или скрытый туманом) не анимируется: скелет, позы и полоски здоровья считаются только для видимых
+      _sph.center.set(u.x, u.y + u.bodyH * 0.5, u.z); _sph.radius = u.bodyH * 0.8 + 1.5;
+      const inView = u.group.visible && fr.intersectsSphere(_sph);
       const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : 'idle';
-      if (sdt > 0) u.animate(sdt, mode);
+      if (inView) { if (sdt > 0) u.animate(sdt, mode); if (mode !== 'idle') dyn = true; }
       const showBar = u.selected || u.hp < u.maxHp * 0.99;
-      u.bar.visible = showBar && u.group.visible; if (showBar) setBar(u.bar, u.hp / u.maxHp);
+      u.bar.visible = showBar && u.group.visible;
+      if (showBar && inView) {
+        setBar(u.bar, u.hp / u.maxHp);
+        // полоска всегда смотрит в камеру: компенсируем поворот группы юнита
+        _q.setFromAxisAngle(_yAxis, u.rot).invert(); u.bar.quaternion.copy(cam.quaternion).premultiply(_q);
+      }
       if (u.kind === 'leshy' && u.parts.glow) (u.parts.glow as THREE.PointLight).intensity = 0.5 + (1 - this.lightLevel) * 1.5;
     }
-    // шторм ветра: покачивание знамён здесь не нужно
+    this.dynNow = dyn;
     this.updatePuffs(sdt);
     this.updateWeather(real, 1 - this.lightLevel);
     this.input.updateOverlays();

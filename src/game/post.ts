@@ -61,8 +61,9 @@ export class Post {
   }
   /** night 0..1 — ночью свечение сильнее и тени холоднее */
   update(night: number, t: number) {
-    this.bloom.strength = 0.24 + night * 0.5;
-    this.bloom.threshold = 0.84 - night * 0.2;
+    // ночью ореол вокруг окон и огня заметно мягче прежнего (было 0.24 + 0.5·ночь и порог 0.84 − 0.2·ночь)
+    this.bloom.strength = 0.24 + night * 0.2;
+    this.bloom.threshold = 0.84 - night * 0.05;
     this.grade.uniforms.uNight.value = night;
     this.grade.uniforms.uTime.value = t % 10;
   }
