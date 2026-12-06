@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { initSimplifier } from './lod';
+import { makeMatte } from './look';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 /* =====================================================================
@@ -15,7 +16,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
    Модели сжаты meshopt + webp-текстуры (glTF-Transform) — декодер встроен в three.
    Рядом с каждым зданием лежит маска окон <имя>.win.webp (см. tools/build-window-masks.mjs).
    ===================================================================== */
-const ASSET_VER = '3'; // поднимать при замене файлов в public/models (иначе браузер отдаст старое из кэша)
+const ASSET_VER = '6'; // поднимать при замене файлов в public/models (иначе браузер отдаст старое из кэша)
 const modelUrl = (n: string) => new URL(`models/${n}.glb?v=${ASSET_VER}`, document.baseURI).href;
 const maskUrl = (n: string) => new URL(`models/${n}.win.webp?v=${ASSET_VER}`, document.baseURI).href;
 
@@ -43,9 +44,15 @@ export function loadModel(name: string): Promise<void> {
       if (name.startsWith('krestyan')) await initSimplifier(); // LOD1 юнитов строится упрощением — нужен готовый WASM
       const gl = await getLoader().loadAsync(modelUrl(name));
       // анизотропная фильтрация: текстуры домов остаются чёткими под наклонной камерой
-      gl.scene.traverse((o: any) => { if (o.isMesh) for (const m of ([] as any[]).concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m?.[k]) m[k].anisotropy = name.startsWith('krestyan') ? 4 : 8; });
+      // + дерево / камень / ткань — матовые (metalness 0, roughness 0.85–0.95), без пластикового глянца
+      gl.scene.traverse((o: any) => {
+        if (!o.isMesh) return;
+        for (const m of ([] as any[]).concat(o.material)) {
+          makeMatte(m, 0.9);
+          for (const k of ['map', 'normalMap', 'aoMap', 'emissiveMap']) if (m?.[k]) m[k].anisotropy = name.startsWith('krestyan') ? 4 : 8;
+        }
+      });
       store.set(name, gl);
-      if (!name.startsWith('krestyan')) await loadMask(name);
     } catch (e) { console.warn('GLB не загрузился:', name, e); if (!loaded.failed.includes(name)) loaded.failed.push(name); }
     finally { pending.delete(name); }
   })();
@@ -54,7 +61,7 @@ export function loadModel(name: string): Promise<void> {
 }
 
 /** Маска окон — готовая картинка (без угадывания по цвету). Нет файла — окна просто не светятся. */
-async function loadMask(name: string) {
+export async function loadMask(name: string) {
   if (masks.has(name)) return;
   try {
     const tex = await new THREE.TextureLoader().loadAsync(maskUrl(name));

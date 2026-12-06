@@ -7,7 +7,7 @@ import { offerLeshy } from '../game/story';
 import { orderMove } from '../game/ai';
 import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
 import { GW, GH, W, H, CS } from '../game/world';
-import { Crosshair, Hammer, Shield, Swords, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag } from 'lucide-react';
+import { Crosshair, Hammer, Shield, Swords, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp } from 'lucide-react';
 
 /* ---------------- Миникарта ---------------- */
 export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
@@ -82,41 +82,59 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
 }
 
 /* ---------------- Меню строительства ---------------- */
+const BUILD_COLLAPSE_KEY = 'veles-build-collapsed';
 export function BuildPanel({ g }: { g: Game }) {
   const [cat, setCat] = useState<BCat>('housing');
+  // окно можно свернуть до маленькой кнопки; состояние помним между сессиями
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(BUILD_COLLAPSE_KEY) === '1'; } catch { return false; } });
+  const setCol = (v: boolean) => { setCollapsed(v); try { localStorage.setItem(BUILD_COLLAPSE_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
   const cats: BCat[] = ['housing', 'economy', 'military', 'magic'];
   const catIcon: Record<BCat, string> = { housing: '🏠', economy: '🌾', military: '⚔️', magic: '🔮' };
   const list = BUILD_ORDER.filter(id => BDEFS[id].cat === cat);
   const placing = g.input.placing?.id;
+  // внешняя обёртка держит прежнюю ширину, чтобы центральная панель не «ездила» при сворачивании; сама обёртка клики не ловит
   return (
-    <div className="panel panel-gold p-2 pointer-events-auto w-[330px]">
-      <div className="flex items-center justify-between px-1 pb-1.5">
-        <div className="font-title text-amber-200 text-base tracking-wide flex items-center gap-1.5"><Hammer size={15} /> Строительство</div>
-        <div className="text-[10px] text-slate-400">ЛКМ — поставить · Shift — серия</div>
-      </div>
-      <div className="flex gap-1 mb-2">
-        {cats.map(c => (
-          <button key={c} onClick={() => setCat(c)} className={`flex-1 rounded-lg py-1 text-[11px] font-semibold border transition ${cat === c ? 'bg-amber-400/20 border-amber-300/70 text-amber-100' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'}`}>
-            <div className="text-base leading-none">{catIcon[c]}</div>{CAT_NAME[c]}
-          </button>
-        ))}
-      </div>
-      <div className="grid grid-cols-4 gap-1.5">
-        {list.map(id => {
-          const d = BDEFS[id];
-          const afford = g.canAfford(d.cost);
-          return (
-            <Tip key={id} tip={<BuildTip id={id} g={g} />} side="top">
-              <button onPointerEnter={() => void ensureBuildingModel(id)} onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
-                className={`relative w-full rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-2 ring-emerald-300/60' : 'border-amber-200/25 hover:border-amber-200/80'} ${afford ? '' : 'opacity-60'}`}
-                style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
-                {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-2xl">🏠</div>}
-                <div className="absolute bottom-0 inset-x-0 bg-black/70 px-1 py-0.5 text-[9px] leading-tight text-center truncate font-semibold">{d.name}</div>
+    <div className="w-[344px] shrink-0 flex justify-end items-end">
+      {collapsed ? (
+        <button onClick={() => setCol(false)} title="Развернуть меню строительства"
+          className="panel panel-gold pop-in pointer-events-auto flex items-center gap-1.5 pl-3 pr-2.5 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition">
+          <Hammer size={14} /> Строительство
+          {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" title="Выбрано здание для постройки" />}
+          <ChevronUp size={16} className="text-amber-200/80" />
+        </button>
+      ) : (
+        <div className="panel panel-gold pop-in p-2 pointer-events-auto w-full">
+          <div className="flex items-center justify-between gap-2 px-0.5 pb-1">
+            <div className="font-title text-amber-200 text-sm tracking-wide flex items-center gap-1.5 shrink-0"><Hammer size={14} /> Строительство</div>
+            <div className="text-[9.5px] text-slate-400 truncate min-w-0 ml-auto">ЛКМ — поставить · Shift — серия</div>
+            <button onClick={() => setCol(true)} title="Свернуть" aria-label="Свернуть меню строительства"
+              className="shrink-0 w-6 h-6 -mr-0.5 flex items-center justify-center rounded-md border border-white/10 bg-white/5 text-slate-200 hover:bg-white/15 hover:border-amber-200/50 transition cursor-pointer"><ChevronDown size={16} /></button>
+          </div>
+          <div className="flex gap-1 mb-1.5">
+            {cats.map(c => (
+              <button key={c} onClick={() => setCat(c)} className={`flex-1 rounded-md py-1 text-[11px] font-semibold border transition ${cat === c ? 'bg-amber-400/20 border-amber-300/70 text-amber-100' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'}`}>
+                <div className="text-sm leading-none">{catIcon[c]}</div>{CAT_NAME[c]}
               </button>
-            </Tip>
-          );
-        })}
-      </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-4 gap-1.5 content-start overflow-y-auto overflow-x-hidden h-[180px]">
+            {list.map(id => {
+              const d = BDEFS[id];
+              const afford = g.canAfford(d.cost);
+              return (
+                <Tip key={id} tip={<BuildTip id={id} g={g} />} side="top">
+                  <button onPointerEnter={() => void ensureBuildingModel(id)} onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
+                    className={`relative w-full rounded-md overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-2 ring-emerald-300/60' : 'border-amber-200/25 hover:border-amber-200/80'} ${afford ? '' : 'opacity-60'}`}
+                    style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
+                    {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-xl">🏠</div>}
+                    <div className="absolute bottom-0 inset-x-0 bg-black/70 px-0.5 py-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold">{d.name}</div>
+                  </button>
+                </Tip>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -203,7 +221,7 @@ function Overview({ g }: { g: Game }) {
     <div className="flex flex-col @lg:flex-row gap-3 @lg:h-full">
       <div className="flex-1 min-w-0">
         <div className="font-title text-amber-200 text-lg leading-none mb-1">Поселение «Новая земля»</div>
-        <div className="text-xs text-slate-400 mb-2">ЛКМ — выбрать жителя, здание или район · ПКМ — приказ · Рамка — группа</div>
+        <div className="text-xs text-slate-400 mb-2">ЛКМ — выбрать жителя, здание или район · ПКМ — приказ · Рамка — группа (воины в приоритете, Shift — все)</div>
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(PROFS) as ProfId[]).filter(p => p !== 'warrior' && counts[p]).map(p => (
             <button key={p} className="btn !py-1 !px-2 !text-xs" onClick={() => g.input.selectUnits(g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === p))}>
@@ -269,6 +287,7 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
               <div className="font-title text-amber-200 text-lg leading-none">{u.name}</div>
               <div className="text-xs text-sky-200">{u.female ? '♀' : '♂'} {u.title}</div>
               <div className="text-xs text-emerald-300">{taskText(u)}</div>
+              {g.isCapturer(u) && <button className="btn red !py-0.5 !px-2 !text-[11px]" onClick={() => { const z = g.zones.find(zz => zz.capUnit === u); if (z) g.cancelCapture(z.def.id); }}>✕ Отменить захват</button>}
             </div>
             <UnitStats u={u} g={g} />
             {u.job && <div className="text-[11px] text-slate-400">Работает: <b className="text-slate-200">{u.job.def.name}</b> · {u.def.desc}</div>}
@@ -346,7 +365,8 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
           <div className="text-[11px] text-slate-400">Нужен свободный поселенец. Лимит земель: {g.zonesOwned()}/{g.expansionLimit()}</div>
           {z.capUnit && <Bar v={z.capT} color="#e8c26a" h={14} label="Захват…" />}
           <button className={`btn gold w-full ${err ? 'off' : ''}`} onClick={() => g.startCapture(zi)}><Flag size={14} /> Захватить</button>
-          {err && <div className="text-[11px] text-red-300 leading-tight">{err}</div>}
+          {z.capUnit && <button className="btn red w-full" onClick={() => g.cancelCapture(zi)}>✕ Отменить захват</button>}
+          {err && !z.capUnit && <div className="text-[11px] text-red-300 leading-tight">{err}</div>}
         </div>
       )}
     </div>
@@ -373,6 +393,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
           <div className="space-y-1">
             <div className="text-xs text-slate-300">{d.desc}</div>
             <Bar v={b.progress} color="#e8c26a" h={14} label={`Строится ${Math.floor(b.progress * 100)}%`} />
+            <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>✕ Отменить стройку</button>
             <div className="text-xs text-slate-400">Строителей: {b.builders.filter(u => u.flags.building).length}. {g.free === 0 && !b.builders.length ? <span className="text-red-300">Нет свободных крестьян!</span> : 'Свободные крестьяне придут сами; или ПКМ по стройке.'}</div>
           </div>
         ) : (
@@ -428,7 +449,21 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
             {b.type === 'market' && <Market g={g} />}
             {b.type === 'volkhvhut' && <Abilities g={g} kind="hut" />}
             {b.type === 'shrine' && <Abilities g={g} kind="shrine" />}
-            <div className="flex gap-1.5 pt-0.5">
+            <div className="flex gap-1.5 pt-0.5 flex-wrap">
+              {b.hp < b.maxHp * 0.99 && (() => {
+                const repairCost: Record<string, number> = {};
+                const damageFrac = 1 - b.hp / b.maxHp;
+                for (const [k, v] of Object.entries(d.cost)) repairCost[k] = Math.ceil((v as number) * damageFrac * 0.5);
+                if (Object.values(repairCost).every(v => v === 0)) repairCost.wood = 1;
+                return (
+                  <Tip tip={<div>Восстановить здоровье здания до максимума<div className="mt-1"><CostRow cost={repairCost} g={g} /></div></div>}>
+                    <button className={`btn !text-xs ${g.canAfford(repairCost) ? '' : 'off'}`} onClick={() => {
+                      if (!g.canAfford(repairCost)) return g.notify('Не хватает ресурсов для ремонта', 'warn');
+                      g.pay(repairCost); b.hp = b.maxHp; g.puff(b.x, 2, b.z, 'gold', 8); g.notify(`${d.name} отремонтировано`, 'good'); g.emit();
+                    }}>🔧 Ремонт <CostRow cost={repairCost} g={g} size={11} /></button>
+                  </Tip>
+                );
+              })()}
               {canUp && (
                 <Tip tip={<div>Улучшение до уровня {b.level + 1}: +30% к добыче, +1 место, +30% прочности{d.housing ? ', больше жилья' : ''}<div className="mt-1"><CostRow cost={up} g={g} /></div></div>}>
                   <button className={`btn gold !text-xs ${g.canAfford(up) ? '' : 'off'}`} onClick={() => {

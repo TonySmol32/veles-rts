@@ -54,6 +54,10 @@ export function TopBar({ g, onMenu, onHelp, onRes, onPop, openRes, popOpen }: { 
           <div className="leading-tight text-left"><div className="text-base font-bold tabular-nums">{g.pop}<span className="text-xs text-slate-400">/{g.housing}</span></div>
             <div className="text-[10px] text-slate-400 flex items-center gap-1"><Swords size={10} />{g.military} · свободных {g.free}</div></div>
         </button>
+        <button title="Выделить всех воинов (повторный клик — показать их на карте)" onClick={() => g.input.selectArmy()} className={`panel panel-gold flex items-center gap-1.5 px-2.5 py-1.5 h-full cursor-pointer hover:brightness-125 ${g.military ? '' : 'opacity-60'}`}>
+          <Swords size={20} className="text-amber-200" />
+          <div className="leading-tight text-left text-[11px] font-bold text-amber-100">Все<br />войска <span className="text-slate-400 font-semibold tabular-nums">{g.military}</span></div>
+        </button>
         <div className="panel panel-gold flex items-center gap-1 px-2 py-1.5">
           <button className={`btn !p-1.5 ${g.paused ? 'gold' : ''}`} title="Пауза (P)" onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={15} /> : <Pause size={15} />}</button>
           {[1, 2, 4].map(s => <button key={s} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} className={`btn !px-2 !py-1.5 ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>{s === 1 ? '×1' : <>×{s}</>}</button>)}
@@ -111,11 +115,23 @@ export function Notices({ g, max = 8 }: { g: Game; max?: number }) {
   );
 }
 
+/** Красное уведомление «На вас напали!»: висит сверху по центру, пока на нашей земле есть враги. Клик — камера к врагам. */
+export function AttackAlert({ g, compact = false }: { g: Game; compact?: boolean }) {
+  if (!g.started || g.over || !g.invaders.length) return null;
+  return (
+    <button type="button" className={`attack-alert pointer-events-auto ${compact ? 'compact' : ''}`} onClick={() => g.focusInvaders()} title="Нажмите, чтобы перейти к врагам на вашей земле">
+      <span className="aa-ico">⚔</span>
+      <span className="aa-txt"><b>На вас напали!</b><span>{g.invaderText} на ваших землях</span></span>
+      <span className="aa-go">К врагам ›</span>
+    </button>
+  );
+}
+
 export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
   const left = ev.expire !== undefined ? Math.max(0, ev.expire - g.time) : null;
   const tone = { good: '#7ee08a', bad: '#ff8a6a', neutral: '#e8c26a', mystic: '#b8a8ff' }[ev.kind];
   return (
-    <div className="panel panel-gold pop-in pointer-events-auto w-[540px] max-w-[94vw] p-3 sm:p-4" style={{ background: 'linear-gradient(180deg,#1b2532,#0c1119)', boxShadow: `0 0 40px ${tone}33, 0 10px 40px rgba(0,0,0,.6)` }}>
+    <div className="panel panel-gold pop-in pointer-events-auto w-[540px] max-w-[94vw] p-3 sm:p-4" style={{ background: 'linear-gradient(180deg, rgba(27,37,50,.8), rgba(12,17,25,.84))', boxShadow: `0 0 40px ${tone}33, 0 10px 40px rgba(0,0,0,.6)` }}>
       <div className="flex gap-3">
         <div className="text-4xl w-14 h-14 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${tone}22`, border: `1px solid ${tone}88` }}>{ev.icon}</div>
         <div className="flex-1">
@@ -220,7 +236,7 @@ export function EndScreen({ g }: { g: Game }) {
   ];
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto">
-      <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ background: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.97) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.97) 70%)' }}>
+      <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ background: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.84) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.84) 70%)' }}>
         <div className="text-center">
           <div className="text-5xl mb-1">{win ? '🏆' : '💀'}</div>
           <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? 'Миссия выполнена!' : 'Поселение погибло'}</h2>

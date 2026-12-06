@@ -131,6 +131,17 @@ export class Input {
   selectZone(z: number) { this.clearSel(); this.selZone = z; this.g.emit(); }
   selectOther(u: Unit) { this.clearSel(); this.selOther = u; this.g.emit(); }
 
+  /** Кнопка «Все войска»: выделить всех боевых юнитов; повторное нажатие — камера к войску. */
+  selectArmy() {
+    const g = this.g, army = g.units.filter(u => !u.dead && u.isSoldier);
+    if (!army.length) { g.notify('У вас пока нет воинов', 'warn'); return; }
+    if (this.selUnits.length === army.length && army.every(u => u.selected)) {
+      let x = 0, z = 0; for (const u of army) { x += u.x; z += u.z; }
+      g.centerOn(x / army.length, z / army.length); return;
+    }
+    this.selectUnits(army);
+  }
+
   /* ---------- строительство ---------- */
   startPlacing(id: string) {
     this.cancelPlacing();
@@ -145,18 +156,18 @@ export class Input {
     }
     this.makeGhost(id, def);
   }
-  private makeGhost(id: string, def: BDef) {
+  private makeGhost(id: string, _def: BDef) {
     const grp = makeBuildingModel(id);
+    // плоские «накладки» (пятно света от окон на земле и т.п.) в призрак не берём: иначе они красятся в цвет призрака и торчат прямоугольником рядом со зданием
+    const flat: THREE.Object3D[] = []; grp.traverse(o => { if (o.userData.flat) flat.push(o); }); flat.forEach(o => o.parent?.remove(o));
     grp.traverse(o => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = ghostOk; o.castShadow = false; o.receiveShadow = false; } });
     grp.traverse(o => { if ((o as THREE.Light).isLight) (o as THREE.Light).intensity = 0; });
     this.ghost = grp; this.g.scene.add(grp);
-    this.ghostPlane = new THREE.Mesh(new THREE.PlaneGeometry(def.size[0] * CS, def.size[1] * CS).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.35, depthWrite: false }));
-    this.g.scene.add(this.ghostPlane);
     this.updateGhost();
     this.g.emit();
   }
   cancelPlacing() {
-    if (this.ghost) this.g.scene.remove(this.ghost); if (this.ghostPlane) this.g.scene.remove(this.ghostPlane);
+    if (this.ghost) this.g.scene.remove(this.ghost);
     this.ghost = null; this.ghostPlane = null; this.placing = null; this.placeMsg = ''; this.g.emit();
   }
   /** габарит в клетках с учётом поворота */
@@ -213,13 +224,10 @@ export class Input {
     const x = (cx + fw / 2) * CS, z = (cz + fh / 2) * CS, y = this.g.world.heightAt(x, z);
     this.ghost.position.set(x, y, z);
     this.ghost.rotation.y = (this.placeRot * Math.PI) / 2;
-    this.ghostPlane!.position.set(x, y + 0.25, z);
-    this.ghostPlane!.rotation.y = (this.placeRot * Math.PI) / 2;
     const err = this.check(def, cx, cz);
     this.placeOk = !err; this.placeMsg = err ?? '';
     const mat = err ? ghostBad : ghostOk;
     this.ghost.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mat; });
-    (this.ghostPlane!.material as THREE.MeshBasicMaterial).color.set(err ? 0xff5a4a : 0x7dff9a);
   }
   tryPlace() {
     if (!this.placing || !this.ghost) return; // модель здания ещё грузится
@@ -355,7 +363,7 @@ export class Input {
         const list = g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + u.bodyH * 0.45, u.z); return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; });
         if (list.length) {
           const soldiers = list.filter(u => u.kind !== 'villager');
-          this.selectUnits(soldiers.length && !e.shiftKey && list.length > soldiers.length && false ? soldiers : list, e.shiftKey);
+          this.selectUnits(soldiers.length && !e.shiftKey && list.length > soldiers.length ? soldiers : list, e.shiftKey);
         }
         return;
       }
@@ -397,7 +405,7 @@ export class Input {
   boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
     const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
     const list = this.g.units.filter(u => { if (u.dead || u.team !== 'player') return false; const p = this.project(u.x, u.y + u.bodyH * 0.45, u.z); return p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by; });
-    if (list.length) this.selectUnits(list, add);
+    if (list.length) { const sol = list.filter(u => u.kind !== 'villager'); this.selectUnits(sol.length && list.length > sol.length ? sol : list, add); }
   }
   /** Масштаб панорамирования «палец = карта» */
   touchPanK() { const r = this.rect(); return (2 * Math.tan((this.g.camera.fov * Math.PI) / 360)) / (0.0021 * r.height); }

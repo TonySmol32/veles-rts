@@ -94,9 +94,9 @@ export function Bar({ v, color = '#e8c26a', h = 8, label }: { v: number; color?:
 
 export function Tip({ children, tip, side = 'top' }: { children: ReactNode; tip: ReactNode; side?: 'top' | 'bottom' | 'left' }) {
   return (
-    <div className="relative group">
+    <div className="relative group" style={{ zIndex: 'auto' }}>
       {children}
-      <div className={`pointer-events-none absolute z-50 hidden group-hover:block w-64 panel panel-gold p-3 text-xs leading-snug ${side === 'top' ? 'bottom-full mb-2 left-1/2 -translate-x-1/2' : side === 'bottom' ? 'top-full mt-2 left-1/2 -translate-x-1/2' : 'right-full mr-2 top-0'}`}>{tip}</div>
+      <div className={`pointer-events-none absolute hidden group-hover:block w-64 panel panel-gold p-3 text-xs leading-snug ${side === 'top' ? 'bottom-full mb-2 left-1/2 -translate-x-1/2' : side === 'bottom' ? 'top-full mt-2 left-1/2 -translate-x-1/2' : 'right-full mr-2 top-0'}`} style={{ zIndex: 9999 }}>{tip}</div>
     </div>
   );
 }

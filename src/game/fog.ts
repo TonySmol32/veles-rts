@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyLook } from './look';
 
 /* =====================================================================
    ТУМАН ВОЙНЫ.
@@ -49,22 +50,39 @@ export function installFogPatch() {
       `#include <dithering_fragment>
        {
          vec4 fs_ = texture2D(fogTex, vec2(vWPos.x / fogSize.x, vWPos.z / fogSize.y));
+         // затемнение от самых краёв карты: на границе — глубокая тьма (того же цвета, что фон за картой), к центру плавно проясняется —
+         // прямоугольник карты нигде не читается ни днём, ни ночью; за краем текстура тумана «продолжается» тем же значением
+         float de_ = min(min(vWPos.x, fogSize.x - vWPos.x), min(vWPos.z, fogSize.y - vWPos.z));
+         float eK_ = 1.0 - smoothstep(0.0, 12.0, de_);
+         fs_.b = max(fs_.b, eK_); fs_.g = max(fs_.g, eK_);
          vec3 sc_ = gl_FragColor.rgb * fs_.r;
          if (fs_.b > 0.004) {
            vec2 p_ = vWPos.xz;
-           float n1_ = fgN_(p_ * 0.085 + vec2(fogTime * 0.034, fogTime * 0.019));
-           float n2_ = fgN_(p_ * 0.2 + vec2(-fogTime * 0.05, fogTime * 0.027) + 7.3);
-           float n_ = n1_ * 0.62 + n2_ * 0.38;
+           // три слоя шума + «закрутка» (domain warp): дымка течёт клубами, а не ползёт плоским пятном
+           vec2 w_ = vec2(fgN_(p_ * 0.045 + vec2(fogTime * 0.021, 0.0)), fgN_(p_ * 0.045 + 9.1 - vec2(0.0, fogTime * 0.017))) - 0.5;
+           vec2 q_ = p_ + w_ * 10.0;
+           float n1_ = fgN_(q_ * 0.075 + vec2(fogTime * 0.03, fogTime * 0.017));
+           float n2_ = fgN_(q_ * 0.18 + vec2(-fogTime * 0.05, fogTime * 0.027) + 7.3);
+           float n3_ = fgN_(q_ * 0.43 + vec2(fogTime * 0.07, -fogTime * 0.04) + 3.1);
+           float n_ = n1_ * 0.5 + n2_ * 0.32 + n3_ * 0.18;
            float d_ = smoothstep(0.0, 1.0, fs_.g);
            // клочья на кромке: шум двигает границу только внутри полосы перехода
-           float cov_ = clamp(fs_.b + (n_ - 0.5) * 0.55 * fs_.b * (1.0 - fs_.b) * 4.0, 0.0, 1.0);
-           vec3 mist_ = mix(vec3(0.088, 0.114, 0.158), vec3(0.011, 0.015, 0.03), pow(d_, 0.75));
-           mist_ *= (0.7 + 0.6 * n_) * fogLum;
-           mist_ += sc_ * 0.11 * (1.0 - d_);
+           float cov_ = clamp(fs_.b + (n_ - 0.5) * 0.9 * fs_.b * (1.0 - fs_.b) * 4.0, 0.0, 1.0);
+           // дымка стелется низко: верхушки деревьев и крыши на границе проступают сквозь неё
+           float hgt_ = clamp((vWPos.y - 0.6) / 7.0, 0.0, 1.0);
+           cov_ *= 1.0 - 0.3 * hgt_ * (1.0 - d_);
+           vec3 lightM_ = mix(vec3(0.085, 0.115, 0.17), vec3(0.115, 0.105, 0.155), n2_);
+           vec3 mist_ = mix(lightM_, vec3(0.011, 0.015, 0.032), pow(d_, 0.7));
+           mist_ *= (0.62 + 0.76 * n_) * fogLum;
+           // рассеянный свет на самой кромке — граница тумана «светится», а не обрезана тёмным кругом
+           float edge_ = smoothstep(0.08, 0.5, cov_) * (1.0 - smoothstep(0.55, 0.95, cov_)) * (1.0 - d_);
+           mist_ += vec3(0.07, 0.09, 0.12) * edge_ * fogLum * (0.4 + n3_);
+           mist_ += sc_ * 0.1 * (1.0 - d_);
            mist_ = linearToOutputTexel(vec4(mist_, 1.0)).rgb;
            gl_FragColor.rgb = mix(sc_, mist_, cov_);
          } else gl_FragColor.rgb = sc_;
        }`);
+    applyLook(shader, this as THREE.Material);
   };
 }
 

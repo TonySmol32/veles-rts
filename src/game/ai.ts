@@ -149,6 +149,18 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
 }
 
 /* ---------- крестьяне и работники ---------- */
+/** Точка у стены здания со стороны юнита: строить можно с ЛЮБОЙ стороны, а не только от двери. */
+function buildSpot(g: Game, u: Unit, b: Building) {
+  const hw = b.w * CS / 2 + 0.9, hh = b.h * CS / 2 + 0.9;
+  const a0 = Math.hypot(u.x - b.x, u.z - b.z) < 0.01 ? 0 : Math.atan2(u.z - b.z, u.x - b.x);
+  for (const da of [0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, 3.14]) {
+    const an = a0 + da, dx = Math.cos(an), dz = Math.sin(an);
+    const t = Math.min(Math.abs(dx) > 1e-4 ? hw / Math.abs(dx) : 1e9, Math.abs(dz) > 1e-4 ? hh / Math.abs(dz) : 1e9);
+    const x = b.x + dx * t, z = b.z + dz * t;
+    if (!g.blockedFor(x, z, false)) return { x, z };
+  }
+  return { x: b.door.x + (rnd() - 0.5) * 3, z: b.door.z };
+}
 function threatNear(g: Game, u: Unit, r: number): Unit | null {
   let best: Unit | null = null, bd = r * r;
   for (const t of g.units) { if (t.dead || !(t.team === 'enemy' || (t.team === 'wild' && t.flags.hostile))) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
@@ -168,16 +180,22 @@ function villagerAI(g: Game, u: Unit, dt: number) {
     if (!m || u.fleeT <= 0) u.flags.fleeing = false;
     return;
   }
+  // Задание «захват земли» не теряется: если поселенца отвлекли (приказ «идти» выполнен, убегал от врага…), он возвращается занимать землю
+  if (o.type === 'none' && u.kind === 'villager') {
+    const cz = g.zones.find(z => z.capUnit === u);
+    if (cz) { const p = g.zonePoint(cz.def.id); u.order = { type: 'capture', zone: cz.def.id, x: p.x, z: p.z }; u.ws = 'go'; u.path = []; return; }
+  }
   switch (o.type) {
     case 'move': { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; if (!m) u.order = { type: 'none' }; return; }
     case 'build': {
       const b = o.target as Building;
       if (!b || b.dead || b.done) { u.order = { type: 'none' }; u.flags.building = false; return; }
-      const reach = Math.max(b.w, b.h) * CS * 0.5 + 1.4;
-      const d = dist(u.x, u.z, b.x, b.z);
-      if (d > reach) {
+      u.flags.lastBuild = b; // стройка — задание юнита: если отвлекли, вернётся
+      // расстояние до стены здания (а не до центра и не до двери): строитель работает у любой стороны
+      const gap = Math.hypot(Math.max(0, Math.abs(u.x - b.x) - b.w * CS / 2), Math.max(0, Math.abs(u.z - b.z) - b.h * CS / 2));
+      if (gap > 1.7) {
         u.flags.building = false;
-        if (!u.path.length) { moveTo(g, u, b.door.x + (rnd() - 0.5) * 3, b.door.z); if (!u.path.length) { u.x = lerp(u.x, b.x, 0.02); } }
+        if (!u.path.length) { const sp = buildSpot(g, u, b); moveTo(g, u, sp.x, sp.z); if (!u.path.length) { u.x = lerp(u.x, b.x, 0.02); } }
         const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle';
         return;
       }
@@ -196,6 +214,12 @@ function villagerAI(g: Game, u: Unit, dt: number) {
   // свободный: стройка или праздное хождение
   u.state = u.path.length ? 'walk' : 'idle';
   if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; return; }
+  // отвлечённый строитель возвращается на свою стройку
+  const lb = u.flags.lastBuild as Building | null | undefined;
+  if (lb) {
+    if (lb.done || lb.dead) u.flags.lastBuild = null;
+    else if (lb.builders.length < 4 && g.zones[lb.zone].owner === 1) { u.order = { type: 'build', target: lb }; if (!lb.builders.includes(u)) lb.builders.push(u); return; }
+  }
   if (u.wanderT <= 0) {
     u.wanderT = 1 + rnd() * 2;
     let best: Building | null = null, bd = 80 * 80;
@@ -392,6 +416,18 @@ function engageH(g: Game, u: Unit, t: Unit, dt: number): 'ok' | 'gone' {
 }
 const b0 = (u: Unit) => u.job ?? ({ x: u.x, z: u.z } as any);
 
+/** Ближайший враг в том же районе, что и воин, если район — наша земля (g.invaders считается каждые 0.4 с). */
+function nearestInvader(g: Game, u: Unit): Unit | null {
+  if (g.zones[u.zone]?.owner !== 1) return null;
+  let best: Unit | null = null, bd = 1e12;
+  for (const t of g.invaders) {
+    if (t.dead || t.zone !== u.zone) continue;
+    const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2;
+    if (d < bd) { bd = d; best = t; }
+  }
+  return best;
+}
+
 /* ---------- воины игрока ---------- */
 function soldierAI(g: Game, u: Unit, dt: number) {
   const o = u.order;
@@ -416,6 +452,11 @@ function soldierAI(g: Game, u: Unit, dt: number) {
       if (!m) { u.order = { type: 'none' }; u.home = { x: u.x, z: u.z }; }
       return;
     }
+  }
+  // оборона земли: враги зашли в район, где стоит воин, — он сам бежит на защиту и атакует (кроме «держать позицию»)
+  if (u.stance !== 'hold') {
+    const inv = nearestInvader(g, u);
+    if (inv) { engage(g, u, inv, dt); return; }
   }
   // ожидание
   const r = u.stance === 'hold' ? u.def.range + 1.5 : detect;

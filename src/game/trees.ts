@@ -4,6 +4,7 @@ import { TREE_HEIGHT, TREE_SNOW } from './palette';
 import { deadTrunkGeo } from './nature';
 import { firParts, oakParts, birchParts, type TreeParts } from './treegen';
 import { GLSL_NOISE } from './stylize';
+import { leafAtlas } from './leaves';
 
 /* =====================================================================
    Деревья: ель (elka), берёза (bereza), дуб (dub) + сухое дерево.
@@ -82,6 +83,40 @@ export function softPlant(mat: THREE.Material, leaf: boolean, sway: number) {
   return mat;
 }
 
+/** Крона лиственных — из отдельных листьев: текстура-вырез (leaves.ts) проецируется на крону по трём осям, края рваные
+ *  (alpha-to-coverage по MSAA), у каждого листа свой оттенок и яркость, а изнутри крона темнее — видна глубина.
+ *  Листья осыпаются по одному: uLeaf (1 → 0) убирает листья с номером выше порога, зимой остаются голые ветви.
+ *  Проекция считается от мировой позиции БЕЗ ветра — рисунок листвы не «плывёт» по кроне при покачивании. */
+function leafCut(mat: THREE.MeshStandardMaterial) {
+  mat.side = THREE.DoubleSide; mat.alphaTest = 0.5; mat.alphaToCoverage = true;
+  mat.shadowSide = THREE.BackSide; // тени — как у обычной одностор. кроны, без «прыщей» самозатенения
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
+    prev.call(this, shader, renderer);
+    shader.uniforms.uLeafTex = { value: leafAtlas() }; shader.uniforms.uLeaf_ = TREE_U.uLeaf;
+    shader.vertexShader = 'varying vec3 vLeafP; varying vec3 vLeafN;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      {
+        vec4 lw_ = vec4(position, 1.0); vec3 ln_ = normal;
+        #ifdef USE_INSTANCING
+          lw_ = instanceMatrix * lw_; ln_ = mat3(instanceMatrix) * ln_;
+        #endif
+        vLeafP = (modelMatrix * lw_).xyz; vLeafN = normalize(mat3(modelMatrix) * ln_);
+      }`);
+    shader.fragmentShader = 'uniform sampler2D uLeafTex; uniform float uLeaf_; varying vec3 vLeafP; varying vec3 vLeafN;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec3 an_ = pow(abs(normalize(vLeafN)), vec3(4.0)); an_ /= (an_.x + an_.y + an_.z);
+        vec4 lt_ = texture2D(uLeafTex, vLeafP.zy * 0.58) * an_.x + texture2D(uLeafTex, vLeafP.xz * 0.58 + 0.37) * an_.y + texture2D(uLeafTex, vLeafP.xy * 0.58 + 0.71) * an_.z;
+        diffuseColor.a *= lt_.a * smoothstep(lt_.g - 0.1, lt_.g, uLeaf_ * 1.08);
+        diffuseColor.rgb *= 0.58 + 0.8 * lt_.r;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 1.03, 0.82), lt_.b * 0.75);
+        if (!gl_FrontFacing) diffuseColor.rgb *= 0.86; // изнанка кроны чуть темнее, но без чёрных «дыр»
+      }`);
+  };
+  mat.customProgramCacheKey = () => key + '|leafcut';
+  mat.needsUpdate = true;
+  return mat;
+}
+
 const plantMat = (o: SnowOpts, leaf: boolean, sway: number) =>
   softPlant(applySnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: leaf ? 0.88 : 0.95, metalness: 0 }), o), leaf, sway);
 
@@ -117,7 +152,7 @@ function kitFor(sp: 'elka' | 'bereza' | 'dub'): TreeKit {
   const group = sp === 'elka' ? 'conifer' : 'broad';
   const tMat = plantMat(TREE_SNOW.trunk, false, 0.0016), tMatFar = plantMat(TREE_SNOW.trunk, false, 0.0016);
   return {
-    sp, group, lods, fMat: plantMat(group === 'conifer' ? TREE_SNOW.conifer : TREE_SNOW.broad, true, group === 'conifer' ? 0.0042 : 0.0058),
+    sp, group, lods, fMat: group === 'conifer' ? plantMat(TREE_SNOW.conifer, true, 0.0042) : leafCut(plantMat(TREE_SNOW.broad, true, 0.0058) as THREE.MeshStandardMaterial),
     tMat: sp === 'bereza' ? birchBark(tMat) : tMat, tMatFar: sp === 'bereza' ? birchBark(tMatFar) : tMatFar,
     cy, radius, height: H, base: new THREE.Color(1, 1, 1), glb: false,
   };

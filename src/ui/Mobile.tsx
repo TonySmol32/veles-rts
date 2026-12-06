@@ -3,8 +3,9 @@ import type { Game } from '../game/game';
 import { BDEFS, BUILD_ORDER, CAT_NAME, RES_LIST, SEASONS, type BCat, type Res } from '../game/defs';
 import { useGame, CostRow, ResIcon } from './common';
 import { Minimap, SelectionContent, selectionTitle } from './Panels';
-import { Objectives, Notices, EventCard } from './HUD';
+import { Objectives, Notices, EventCard, AttackAlert } from './HUD';
 import { fullscreenSupported, toggleFullscreen, useFullscreen } from '../game/fullscreen';
+import { MusicToggle } from './MusicToggle';
 import { Maximize, Minimize, Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, HelpCircle, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home } from 'lucide-react';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
@@ -97,8 +98,10 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
             <Users size={19} className="text-amber-200" />
             <div className="leading-none text-left"><div className="text-sm font-bold tabular-nums">{g.pop}<span className="text-[11px] text-slate-400">/{g.housing}</span></div><div className="text-[10px] text-slate-400 flex items-center gap-0.5"><Swords size={9} />{g.military}</div></div>
           </button>
+          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={() => g.input.selectArmy()} aria-label="Все войска"><Swords size={20} className="text-amber-200" /></button>
           <button className={`${box} h-11 w-11 flex items-center justify-center ${g.paused ? '!border-amber-300 text-amber-200' : ''}`} onClick={() => { g.paused = !g.paused; g.emit(); }} aria-label="Пауза">{g.paused ? <Play size={20} /> : <Pause size={20} />}</button>
         </div>
+        <div className="self-center"><AttackAlert g={g} compact /></div>
         <div className="w-[min(72vw,300px)] pointer-events-none"><Notices g={g} max={3} /></div>
         {g.input.attackMode && (
           <div className={`${box} px-3 py-2 text-sm text-red-300 font-semibold flex items-center gap-2 self-start`}>⚔ Тапните по цели
@@ -156,6 +159,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
                     <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} /> Дипломатия <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
                     <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} /> К поселению</button>
                     <button className="mrow" onClick={() => { onHelp(); setMoreOpen(false); }}><HelpCircle size={18} /> Справка</button>
+                    <MusicToggle row />
                     <div className="flex gap-1 pt-1 border-t border-white/10">
                       {[1, 2, 4].map(s => <button key={s} className={`btn flex-1 !min-h-[42px] ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
                     </div>

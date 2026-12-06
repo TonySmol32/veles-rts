@@ -224,6 +224,9 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Настройки" onClose={onClose}>
       {fullscreenSupported() && <div className="vm-row"><div>На весь экран<small>Игра занимает весь монитор (Esc — выйти)</small></div><Switch on={fs} onChange={v => setFullscreen(v)} /></div>}
+      <div className="vm-row"><div>Музыка<small>Фоновая музыка в меню и в игре</small></div><Switch on={settings.music} onChange={v => updateSettings({ music: v })} /></div>
+      <div className="vm-row" style={settings.music ? undefined : { opacity: .45 }}><div>Громкость музыки<small>Ползунок вправо — громче</small></div>
+        <input className="vm-range" type="range" min="0" max="1" step="0.05" value={settings.musicVolume} disabled={!settings.music} onChange={e => updateSettings({ musicVolume: +e.target.value })} /></div>
       <div className="vm-row"><div>Качество графики<small>Разрешение отрисовки и размер теней</small></div>
         <Seg<Quality> value={settings.quality} opts={[['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']]} onChange={q => updateSettings({ quality: q })} /></div>
       <div className="vm-row"><div>Тени<small>Отключите, если игра тормозит</small></div><Switch on={settings.shadows} onChange={v => updateSettings({ shadows: v })} /></div>

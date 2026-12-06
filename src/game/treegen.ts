@@ -86,7 +86,7 @@ export function firParts(H: number, lod: number, seed: number): TreeParts {
   };
 
   for (let i = 0; i < T; i++) {
-    const t = T === 1 ? 0 : i / (T - 1);
+    const t = i / (T - 1);
     const yb = H * (0.13 + 0.64 * Math.pow(t, 0.92));                // нижняя кромка яруса (основание клыков)
     const top = i === T - 1 ? H : yb + H * (0.27 - 0.08 * t);         // вершина яруса — острие; у последнего — вершина дерева
     const h = top - yb;
@@ -134,6 +134,23 @@ export function firParts(H: number, lod: number, seed: number): TreeParts {
   return { foliage, trunk: tube(hp, rd, seg, barkColor(BARK.fir, seed), 0.55, seed), cy: H * 0.52, radius: Rmax * 1.04 };
 }
 
+/** Голые ветви лиственных: зимой, когда листвы нет, остаётся эта сеть ветвей (летом она спрятана в кроне).
+ *  Главные сучья расходятся от ствола вверх и в стороны, на каждом — по несколько веточек. */
+function bareLimbs(H: number, lod: number, seed: number, R: number, pal: Pal3, y0: number, y1: number): THREE.BufferGeometry[] {
+  const rnd = rng(seed * 13 + 5), out: THREE.BufferGeometry[] = [], col = barkColor(pal, seed + 3), nL = [7, 5, 4][lod], r0 = H * 0.016;
+  for (let k = 0; k < nL; k++) {
+    const a = (k / nL) * Math.PI * 2 + rnd() * 0.8, yb = H * (y0 + rnd() * (y1 - y0)), reach = R * (0.5 + rnd() * 0.35), up = H * (0.2 + rnd() * 0.18), c = Math.cos(a), s = Math.sin(a);
+    const p0: V3 = [0, yb, 0], p1: V3 = [c * reach * 0.5, yb + up * 0.5, s * reach * 0.5], p2: V3 = [c * reach, yb + up, s * reach];
+    out.push(lod === 2 ? tube([p0, p2], [r0, r0 * 0.4], 3, col, 0, seed + k) : tube([p0, p1, p2], [r0, r0 * 0.65, r0 * 0.3], 4, col, 0, seed + k));
+    if (lod < 2) for (let q = 0; q < (lod === 0 ? 3 : 1); q++) {
+      const f = 0.3 + q * 0.3, ps: V3 = f < 0.5 ? [p0[0] + (p1[0] - p0[0]) * f * 2, p0[1] + (p1[1] - p0[1]) * f * 2, p0[2] + (p1[2] - p0[2]) * f * 2] : [p1[0] + (p2[0] - p1[0]) * (f - 0.5) * 2, p1[1] + (p2[1] - p1[1]) * (f - 0.5) * 2, p1[2] + (p2[2] - p1[2]) * (f - 0.5) * 2];
+      const b = a + (rnd() - 0.5) * 1.8, len = H * (0.1 + rnd() * 0.07);
+      out.push(tube([ps, [ps[0] + Math.cos(b) * len, ps[1] + len * 0.75, ps[2] + Math.sin(b) * len]], [r0 * 0.5, r0 * 0.2], 3, col, 0, seed + k * 3 + q));
+    }
+  }
+  return out;
+}
+
 /* ---------- ДУБ ---------- */
 export function oakParts(H: number, lod: number, seed: number): TreeParts {
   const rnd = rng(seed * 5 + 3), parts: THREE.BufferGeometry[] = [];
@@ -164,6 +181,7 @@ export function oakParts(H: number, lod: number, seed: number): TreeParts {
     const bp: V3[] = [[0, H * 0.4, 0], [Math.cos(a) * L * 0.5, H * 0.52, Math.sin(a) * L * 0.5], [Math.cos(a) * L, H * 0.66, Math.sin(a) * L]];
     trunks.push(tube(bp, [H * 0.032, H * 0.024, H * 0.014], 5, barkColor(BARK.oak, seed + k), 0, seed));
   }
+  trunks.push(...bareLimbs(H, lod, seed, Rc, BARK.oak, 0.45, 0.62));
   return { foliage: mergeAll(parts), trunk: mergeAll(trunks), cy: cc[1], radius: Rc * 1.55 };
 }
 
@@ -190,5 +208,6 @@ export function birchParts(H: number, lod: number, seed: number): TreeParts {
     const a = k * 3 + rnd(), L = H * 0.2;
     trunks.push(tube([[hp[3][0], H * 0.5, hp[3][2]], [hp[3][0] + Math.cos(a) * L * 0.5, H * 0.6, hp[3][2] + Math.sin(a) * L * 0.5], [hp[3][0] + Math.cos(a) * L, H * 0.72, hp[3][2] + Math.sin(a) * L]], [H * 0.012, H * 0.009, H * 0.006], 4, barkColor(BARK.birch, seed + k), 0, seed));
   }
+  trunks.push(...bareLimbs(H, lod, seed, H * 0.24, BARK.birch, 0.4, 0.62)); // ветви не вылезают за крону летом
   return { foliage: mergeAll(parts), trunk: mergeAll(trunks), cy: cc[1], radius: H * 0.3 };
 }

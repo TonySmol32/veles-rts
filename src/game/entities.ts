@@ -3,7 +3,7 @@ import { BDEFS, UDEFS, unitTitle, type BDef, type ProfId, type Res, type UDef } 
 import { makeName, makeBanditName, randomFemale } from './names';
 import { makeAnimal, makeLeshy, pose, setCarry, type Parts, boxG } from './models';
 import { makeSoldierModel, makeVillagerModel } from './humans';
-import { makeBuildingModel, makeScaffold } from './buildings';
+import { makeBuildingModel, makeScaffold, emptyScaffold } from './buildings';
 import { CS } from './world';
 import { unitScale, unitHeight, MOVE_K } from './scale';
 
@@ -126,6 +126,10 @@ export class Building {
   cd = 0; growT = 0; spot: { x: number; z: number } | null = null; door = { x: 0, z: 0 };
   smokeT = 0; smokeAt: number[][] = []; selected = false; stallMsg = '';
   buff = 0; ritualT = 0;
+  /** откуда летит стрела (для башен): смещение от центра здания */
+  shootFrom = [0, 6, 0];
+  /** сборка лесов: 0 — нет, 1 — собраны (растёт во время стройки, убывает после завершения) */
+  scaffoldT = 0;
   /** поворот здания: 0..3 (×90°); при нечётном w и h меняются местами, «лицо» здания смотрит на +Z → +X → −Z → −X */
   rot = 0;
   constructor(type: string, cx: number, cz: number, preDone = false, rot = 0) {
@@ -141,7 +145,11 @@ export class Building {
     this.model = makeBuildingModel(type);
     this.model.rotation.y = ang;
     this.group.add(this.model);
-    this.scaffold = makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, 3.2);
+    const top = new THREE.Box3().setFromObject(this.model).max.y;
+    this.scaffold = this.def.wall || this.def.gate ? emptyScaffold() : makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, Math.min(7.5, Math.max(2.2, top * 0.85)));
+    this.scaffold.visible = !preDone;
+    const tw = this.model.userData.tower as number[] | undefined;
+    if (tw) this.shootFrom = [tw[0] * fc + tw[2] * fs, tw[1], -tw[0] * fs + tw[2] * fc];
     this.group.add(this.scaffold);
     this.group.add(this.bar);
     this.bar.position.set(0, 4.6, 0);
@@ -151,11 +159,19 @@ export class Building {
     if (preDone) { this.done = true; this.progress = 1; }
   }
   get slots() { return this.def.slots > 0 ? this.def.slots + (this.level - 1) : 0; }
+  /** леса собираются, пока здание строится, и разбираются, когда оно готово */
+  animScaffold(dt: number) {
+    const want = this.done ? 0 : 1, prev = this.scaffoldT;
+    if (prev === want) return;
+    const rate = this.done ? 1 / 3.2 : 1 / 4.5;
+    this.scaffoldT = want > prev ? Math.min(1, prev + dt * rate) : Math.max(0, prev - dt * rate);
+    (this.scaffold.userData.setAssembly as (t: number) => void)(this.scaffoldT);
+    this.scaffold.visible = this.scaffoldT > 0.001;
+  }
   setProgress(p: number) {
     this.progress = p;
     const done = p >= 1;
     this.model.scale.set(1, done ? 1 : 0.08 + 0.92 * p, 1);
-    this.scaffold.visible = !done;
     this.model.visible = true;
   }
 }

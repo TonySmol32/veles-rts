@@ -8,6 +8,10 @@ export interface Settings {
   camSpeed: number; // чувствительность камеры (свайп / мышь)
   zoomSpeed: number;
   menuAnim: boolean;
+  /** фоновая музыка включена */
+  music: boolean;
+  /** громкость музыки, 0…1 (на слух применяется с квадратичной кривой — см. music.ts) */
+  musicVolume: number;
 }
 
 export const isTouchDevice = () =>
@@ -21,6 +25,8 @@ const defaults = (): Settings => ({
   camSpeed: 1,
   zoomSpeed: 1,
   menuAnim: true,
+  music: true,
+  musicVolume: 0.6,
 });
 
 function load(): Settings {
@@ -46,7 +52,9 @@ export function resetSettings() { updateSettings(defaults()); }
  *  под «замыленной» рисованной картинкой). Дополнительно Game снижает множитель на лету, если кадр не укладывается в бюджет. */
 export function pixelRatioFor(q: Quality) {
   const dpr = window.devicePixelRatio || 1;
-  return q === 'low' ? Math.min(dpr, 1) : q === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, 1.5);
+  // «Высокое»: на обычном экране (dpr = 1) рисуем с запасом 1.25× (сглаживание тонких травинок и ветвей), на Retina — до 1.75×.
+  // Раньше потолок был 1.5, а динамическое разрешение дополнительно опускало картинку до 0.65× от нативной — отсюда «низкое разрешение».
+  return q === 'low' ? Math.min(dpr, 1) : q === 'medium' ? Math.min(dpr, 1.25) : dpr <= 1 ? 1.25 : Math.min(dpr, 1.75);
 }
 /** число MSAA-выборок единственного HDR-буфера сцены */
 export function msaaFor(q: Quality) { return q === 'high' ? 4 : q === 'medium' ? 2 : 0; }

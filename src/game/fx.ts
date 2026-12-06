@@ -13,6 +13,8 @@ export const SNOW_U = { value: 0 };
 /** Общие uniform'ы «живой» растительности: время (ветер) и свет солнца/луны (просвет листвы, контровой свет). */
 export const TREE_U = {
   uTime: { value: 0 },
+  /** доля листвы на лиственных деревьях: 1 — полная крона, 0 — голые ветви (см. leaves.ts → leafState) */
+  uLeaf: { value: 1 },
   uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
   uSunCol: { value: new THREE.Color(1, 0.9, 0.7) },
 };

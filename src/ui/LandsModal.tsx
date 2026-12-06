@@ -74,7 +74,7 @@ export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {
                 <button className="btn !py-1 !px-2.5 !text-xs" onClick={() => go(d.id)}><Crosshair size={13} /> К земле</button>
                 {!z.owner && <>
                   <span className="text-[11px] flex items-center gap-1 text-slate-300">Захват: <ResIcon r="silver" size={13} /><b>{d.cost}</b></span>
-                  <button className={`btn gold !py-1 !px-2.5 !text-xs ml-auto ${err ? 'off' : ''}`} title={err ?? ''} onClick={() => { if (g.startCapture(d.id)) onClose(); }}><Flag size={13} /> Захватить</button>
+                  {z.capUnit ? <button className="btn red !py-1 !px-2.5 !text-xs ml-auto" onClick={() => g.cancelCapture(d.id)}>✕ Отменить захват</button> : <button className={`btn gold !py-1 !px-2.5 !text-xs ml-auto ${err ? 'off' : ''}`} title={err ?? ''} onClick={() => { if (g.startCapture(d.id)) onClose(); }}><Flag size={13} /> Захватить</button>}
                 </>}
               </div>
               {!z.owner && err && <div className="text-[10px] text-red-300 mt-1">{err}</div>}

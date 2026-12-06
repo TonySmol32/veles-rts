@@ -1,0 +1,102 @@
+import * as THREE from 'three';
+
+/* =====================================================================
+   «ЛУК» МИРА — общие шейдерные доработки всех освещаемых материалов (в стилистике Northgard).
+
+   Подключается одной строкой из патча тумана (fog.ts → applyLook), поэтому достаётся ВСЕМ материалам сцены
+   (здания, деревья, камни, юниты) без правки каждого по отдельности и без единой лишней текстуры/меша:
+
+   • ТЕНЬ У ОСНОВАНИЯ. Карта высот земли лежит в маленькой текстуре (R8, 161×111). Шейдер знает, на какой высоте
+     над землёй находится фрагмент, и темнит нижнюю часть домов, стволов, камней и ног юнитов — «контактная» тень
+     без декалей и без дополнительных draw-call'ов (+1 выборка текстуры).
+   • RIM / FRESNEL. Холодный «небесный» контровой свет по краю силуэта (сверху сильнее) + тёплая подсветка
+     со стороны солнца — модели отделяются от фона и читаются на расстоянии.
+   • РИСОВАННЫЕ ТЕКСТУРЫ. У материалов с картой цвета (GLB-дома, юниты) цвет чуть «растушёван» (выборка с
+     mip-смещением), насыщеннее, тона слегка сгруппированы, по поверхности идут крупные мягкие «мазки кисти»,
+     света — тёплые, тени — холоднее.
+   Управление — через lookU (меняется раз в кадр из game.ts → updateLighting).
+   ===================================================================== */
+export const lookU = {
+  uHeightTex: { value: null as unknown as THREE.Texture },
+  uHWorld: { value: new THREE.Vector2(160, 110) },
+  uHRange: { value: new THREE.Vector2(-2.5, 16) },
+  /** цвет контрового «небесного» света (линейный RGB, уже с учётом времени суток) */
+  uRimCol: { value: new THREE.Color(0.2, 0.28, 0.4) },
+  uSunW: { value: new THREE.Vector3(0.3, 0.8, 0.3) },
+  uSunC: { value: new THREE.Color(1, 0.85, 0.6) },
+  /** сила тени у основания (0 — выкл.) */
+  uAoK: { value: 1 },
+  /** сила «рисованности» текстур */
+  uPaint: { value: 1 },
+};
+const blank = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+blank.needsUpdate = true;
+lookU.uHeightTex.value = blank;
+
+/** Загрузить карту высот земли ((w+1)×(h+1) значений) в текстуру для «теней у основания». */
+export function setHeightField(hv: Float32Array, w: number, h: number) {
+  const mn = lookU.uHRange.value.x, rg = lookU.uHRange.value.y, n = (w + 1) * (h + 1), data = new Uint8Array(n);
+  for (let i = 0; i < n; i++) data[i] = Math.max(0, Math.min(255, Math.round(((hv[i] - mn) / rg) * 255)));
+  const t = new THREE.DataTexture(data, w + 1, h + 1, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
+  lookU.uHeightTex.value = t; lookU.uHWorld.value.set(w, h);
+}
+
+const GLSL_LOOK = `
+uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange; uniform vec3 uRimCol; uniform vec3 uSunW; uniform vec3 uSunC; uniform float uAoK; uniform float uPaint;
+float lkH_(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+float lkN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lkH_(i), lkH_(i + vec2(1.0, 0.0)), f.x), mix(lkH_(i + vec2(0.0, 1.0)), lkH_(i + vec2(1.0, 1.0)), f.x), f.y); }
+`;
+
+const PAINT = `#include <map_fragment>
+#ifdef USE_MAP
+{
+  vec3 raw_ = sampledDiffuseColor.rgb;
+  vec3 soft_ = texture2D(map, vMapUv, 1.8).rgb;
+  vec3 p_ = mix(raw_, soft_, 0.36 * uPaint);
+  float L_ = dot(p_, vec3(0.2126, 0.7152, 0.0722));
+  p_ = mix(vec3(L_), p_, 1.0 + 0.08 * uPaint);
+  float Lq_ = floor(L_ * 7.0 + 0.5) / 7.0;
+  p_ *= mix(1.0, (Lq_ + 0.02) / (L_ + 0.02), 0.2 * uPaint);
+  float br_ = lkN_(vWPos.xz * 1.1 + vWPos.y * 0.8) * 0.62 + lkN_(vWPos.xz * 3.3 - vWPos.y * 1.9) * 0.38;
+  p_ *= 1.0 + (br_ - 0.5) * 0.3 * uPaint;
+  p_ *= mix(vec3(0.95, 0.98, 1.04), vec3(1.08, 1.02, 0.9), smoothstep(0.06, 0.5, L_));
+  diffuseColor.rgb = diffuse * p_;
+}
+#endif`;
+
+const RIM_AO = `{
+  float gh_ = texture2D(uHeightTex, (vWPos.xz + 0.5) / (uHWorld + 1.0)).r * uHRange.y + uHRange.x;
+  float hy_ = vWPos.y - gh_;
+  float up0_ = smoothstep(-0.1, 1.6, hy_);
+  float ao_ = mix(0.5, 1.0, up0_);
+  outgoingLight *= mix(1.0, ao_, uAoK);
+  vec3 Vw_ = normalize(cameraPosition - vWPos);
+  vec3 Nw_ = inverseTransformDirection(normal, viewMatrix);
+  float fr_ = pow(1.0 - clamp(dot(Nw_, Vw_), 0.0, 1.0), 3.0);
+  float sunSide_ = clamp(dot(Nw_, uSunW) * 0.5 + 0.5, 0.0, 1.0);
+  vec3 rim_ = uRimCol * (0.55 + 0.45 * Nw_.y) + uSunC * (sunSide_ * sunSide_ * 0.2);
+  outgoingLight += fr_ * rim_ * (0.3 + 0.7 * diffuseColor.rgb) * mix(0.3, 1.0, up0_);
+}
+#include <opaque_fragment>`;
+
+/** Подмешивает «лук» в шейдер материала. Вызывается из патча тумана (после того, как vWPos уже объявлен). */
+export function applyLook(shader: any, mat: THREE.Material) {
+  const fs: string = shader.fragmentShader;
+  if ((mat.userData && mat.userData.noLook) || !fs.includes('normal_fragment_begin') || !fs.includes('#include <opaque_fragment>')) return;
+  for (const k in lookU) shader.uniforms[k] = (lookU as any)[k];
+  let f = GLSL_LOOK + fs;
+  if (f.includes('#include <map_fragment>')) f = f.replace('#include <map_fragment>', PAINT);
+  f = f.replace('#include <opaque_fragment>', RIM_AO);
+  shader.fragmentShader = f;
+}
+
+/** Матовый материал: дерево / камень / земля / ткань не должны блестеть как пластик. */
+export function makeMatte(m: any, rough = 0.9) {
+  if (!m || !m.isMeshStandardMaterial) return m;
+  m.metalness = 0; m.metalnessMap = null; m.roughnessMap = null;
+  m.roughness = Math.max(0.85, Math.min(0.95, rough));
+  m.envMapIntensity = 0;
+  return m;
+}

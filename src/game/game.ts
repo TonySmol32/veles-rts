@@ -6,7 +6,7 @@ import {
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
 import { Building, Unit, setBar, type Team } from './entities';
 import { clamp, dist, lerp, MinHeap, rng, smooth } from './util';
-import { M, add, cm, boxG, cylG, sphG } from './models';
+import { M, add, cm, boxG, cylG } from './models';
 import { makeBuildingModel } from './buildings';
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
@@ -15,21 +15,25 @@ import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
 import { Post } from './post';
+import { lookU } from './look';
 import { UNIT_LOD1, UNIT_LOD2 } from './lod';
 import { setSpriteLight } from './rig';
 import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
+import { puffTexture, type PuffKind } from './smoke';
+import { leafSprite, FALL_COLORS } from './leaves';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
 export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number }
 export interface Projectile { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; target: Unit | Building; dmg: number; attacker: Unit | Building | null }
-interface Puff { m: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; a: number }
+interface Puff { m: THREE.Sprite; kind: PuffKind; vx: number; vy: number; vz: number; life: number; max: number; grow: number; a: number; s0: number; rv: number; ph: number }
 
 /* Общие «скретч»-объекты: в горячих циклах (каждый кадр / каждый юнит) вместо new Vector3/Quaternion/Matrix4. */
 const _dayDir = new THREE.Vector3(), _moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize(), _dir = new THREE.Vector3(), _tg = new THREE.Vector3();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _col = new THREE.Color(), _moonCol = new THREE.Color(0x8fb0ff);
 const _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _q = new THREE.Quaternion(), _yAxis = new THREE.Vector3(0, 1, 0);
 const _pos = new THREE.Vector3(), _prev = new THREE.Vector3(), _look = new THREE.Vector3();
+const _hz = new THREE.Color();
 const LIGHT_TINT = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
 const PUFF_COL = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a };
 
@@ -73,7 +77,8 @@ export class Game {
   srcFlow = {} as Record<Res, Record<string, number>>; srcHist: Record<Res, Record<string, number>>[] = [];
   princeRel = 40; princeCd = 0; truceUntil = 0; woodBoostUntil = 0; woodBoostMul = 1; fertileUntil = 0; fertileMul = 1;
   wardUntil = 0; blessUntil = 0; curseWood = 1; pactWood = 1; recipeBonus = 1; badHarvestUntil = 0;
-  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.95, tp: 0.95, dist: 52, td: 52 };
+  // старт: камера ниже прежней — ближе на два «щелчка» колеса (52 → ≈42, один щелчок ×1.116) и с чуть более пологим наклоном (0.95 → 0.84 рад)
+  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33 };
   puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
   weather!: THREE.Points; wpos!: Float32Array; wvel!: Float32Array;
   lightLevel = 1;
@@ -98,13 +103,15 @@ export class Game {
     this.floatLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
     container.appendChild(this.floatLayer);
     this.scene.background = new THREE.Color(0x070b10);
+    // лёгкая атмосферная дымка: даль чуть светлеет и голубеет (цвет и плотность меняются в updateLighting)
+    this.scene.fog = new THREE.FogExp2(0x9fb4c4, 0.0055);
     this.post = new Post(this.renderer, this.scene, this.camera, msaaFor(settings.quality) || 2);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera; sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
-    this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.07; this.sun.shadow.radius = 3.4;
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06; this.sun.shadow.radius = 3.6; // мягкая кромка (PCF), тень не отрывается от основания
     this.sun.shadow.autoUpdate = false; // карту теней обновляем сами и только когда что-то изменилось
     this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 1.0);
     this.scene.add(this.sun, this.sun.target, this.hemi);
@@ -115,7 +122,7 @@ export class Game {
     this.world.hiddenFn = t => this.treeHiddenCheck(t);
     this.zones = ZONES.map(def => ({ def, owner: 0, explored: 0, hostile: 0, ownBlend: 0, capUnit: null, capT: 0, banner: null, buildCount: 0, seen: false }));
     this.zones[0].owner = 1; this.zones[0].ownBlend = 1;
-    this.initWeather();
+    this.initWeather(); this.initLeaves();
     this.spawnWorld();
     this.refreshCounts(); this.recalcCaps();
     (window as any).__defs = { BDEFS, UDEFS };
@@ -173,15 +180,20 @@ export class Game {
   /* расписание обновления карты теней (см. updateShadowSchedule) */
   shForce = true; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
   private puffPool: Puff[] = [];
-  /* адаптивное разрешение: если кадр дольше ~25 мс, плотность пикселей плавно падает (до 0.65 от настройки), при запасе — возвращается */
-  private dynScale = 1; private ftAvg = 16; private dynT = 0;
-  curPR() { return Math.max(0.75, pixelRatioFor(settings.quality) * this.dynScale); }
+  /* Адаптивное разрешение. ВАЖНО: смена pixelRatio / размера очищает холст (canvas.width = ...), а после adaptRes() в кадре уже ничего не рисовалось —
+     отсюда чёрные «моргания» (по одному на каждый шаг 1 → 0.88 → 0.76 → 0.65 в первые секунды, пока шейдеры и текстуры ещё прогреваются).
+     Теперь: (1) первые 10 секунд ничего не меняем; (2) выбросы времени кадра (компиляция шейдеров, подгрузка) в среднее не входят;
+     (3) разрешение не падает ниже нативного (1 пиксель экрана) и не ниже 0.8 от настройки; (4) после любой смены размера кадр сразу перерисовывается (см. resize). */
+  private dynScale = 1; private ftAvg = 16; private dynT = 0; private runT = 0;
+  shown = false; onShown?: () => void;
+  curPR() { const dpr = window.devicePixelRatio || 1; return Math.max(Math.min(1, dpr), pixelRatioFor(settings.quality) * this.dynScale); }
   private adaptRes(real: number) {
-    this.ftAvg += (real * 1000 - this.ftAvg) * 0.05;
-    this.dynT += real; if (this.dynT < 2) return; this.dynT = 0;
+    this.runT += real; if (this.runT < 10) return;
+    this.ftAvg += (Math.min(real * 1000, 45) - this.ftAvg) * 0.03;
+    this.dynT += real; if (this.dynT < 4) return; this.dynT = 0;
     let s = this.dynScale;
-    if (this.ftAvg > 25 && s > 0.65) s = Math.max(0.65, s - 0.12);
-    else if (this.ftAvg < 14.5 && s < 1) s = Math.min(1, s + 0.06);
+    if (this.ftAvg > 34 && s > 0.8) s = Math.max(0.8, s - 0.1);
+    else if (this.ftAvg < 20 && s < 1) s = Math.min(1, s + 0.1);
     if (s !== this.dynScale) { this.dynScale = s; this.renderer.setPixelRatio(this.curPR()); this.resize(); }
   }
   applySettings() {
@@ -189,6 +201,7 @@ export class Game {
     this.post.setSamples(msaaFor(settings.quality) || 2);
     this.sun.castShadow = settings.shadows && settings.quality !== 'low';
     this.usePost = settings.quality !== 'low';
+    this.post.setAO(settings.quality === 'high'); // SSAO — только на «Высоком» (на «Среднем» и «Низком» выключено, чтобы не потерять FPS)
     if (!this.usePost) this.post.release();
     this.world?.setGrassQuality(settings.quality);
     this.sun.shadow.radius = settings.quality === 'high' ? 3.4 : 2.4;
@@ -197,11 +210,15 @@ export class Game {
     this.shForce = true;
     this.resize();
   }
+  private rsW = 0; private rsH = 0; private rsPR = 0;
   resize = () => {
-    const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h);
+    const w = this.container.clientWidth || window.innerWidth, h = this.container.clientHeight || window.innerHeight, pr = this.renderer.getPixelRatio();
+    const changed = w !== this.rsW || h !== this.rsH || pr !== this.rsPR;
+    if (changed) { this.renderer.setSize(w, h); this.rsW = w; this.rsH = h; this.rsPR = pr; } // setSize очищает холст — без нужды не вызываем
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.usePost) this.post?.setSize(w, h);
+    // холст очищен — сразу рисуем кадр, иначе до следующего requestAnimationFrame (а он может ждать тяжёлой перестройки буферов) будет чёрный экран
+    if (changed && this.shown && !this.hideScene) { try { this.renderFrame(0.016); } catch (e) { console.warn(e); } }
   };
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
@@ -274,11 +291,37 @@ export class Game {
     this.weather.frustumCulled = false;
     this.scene.add(this.weather);
   }
+  /* ---------- листопад: падающие листья (спрайты-листики разных цветов) ---------- */
+  leafPts!: THREE.Points; lpos!: Float32Array; lvel!: Float32Array;
+  initLeaves() {
+    const N = 560; this.lpos = new Float32Array(N * 3); this.lvel = new Float32Array(N * 3); const col = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      this.lpos[i * 3] = (Math.random() - 0.5) * 100; this.lpos[i * 3 + 1] = Math.random() * 28; this.lpos[i * 3 + 2] = (Math.random() - 0.5) * 100;
+      this.lvel[i * 3] = Math.random(); this.lvel[i * 3 + 1] = 0.7 + Math.random() * 0.8; this.lvel[i * 3 + 2] = Math.random();
+      const c = FALL_COLORS[i % FALL_COLORS.length], k = 0.8 + Math.random() * 0.35; col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.lpos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.leafPts = new THREE.Points(g, new THREE.PointsMaterial({ map: leafSprite(), size: 0.45, vertexColors: true, transparent: true, alphaTest: 0.25, depthWrite: false, sizeAttenuation: true }));
+    this.leafPts.frustumCulled = false; this.leafPts.visible = false; this.scene.add(this.leafPts);
+  }
+  updateLeaves(dt: number) {
+    const count = this.season === 2 ? Math.floor(560 * this.world.leafFall) : 0, pts = this.leafPts;
+    pts.visible = count > 3; if (!pts.visible) return;
+    pts.geometry.setDrawRange(0, count); pts.position.set(this.cam.x, 0, this.cam.z);
+    const p = this.lpos, v = this.lvel, t = this.time;
+    for (let i = 0; i < count; i++) {
+      p[i * 3 + 1] -= v[i * 3 + 1] * 1.15 * dt;
+      p[i * 3] += (Math.sin(t * 1.1 + i * 1.7) * 1.5 + 0.7) * dt; p[i * 3 + 2] += Math.cos(t * 0.9 + i * 2.3) * 0.9 * dt;
+      if (p[i * 3 + 1] < 0) { p[i * 3 + 1] = 24 + Math.random() * 6; p[i * 3] = (Math.random() - 0.5) * 100; p[i * 3 + 2] = (Math.random() - 0.5) * 100; }
+      if (p[i * 3] > 50) p[i * 3] -= 100; if (p[i * 3] < -50) p[i * 3] += 100; if (p[i * 3 + 2] > 50) p[i * 3 + 2] -= 100; if (p[i * 3 + 2] < -50) p[i * 3 + 2] += 100;
+    }
+    (pts.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
   updateWeather(dt: number, night: number) {
     const s = this.season, m = this.weather.material as THREE.PointsMaterial;
     let count = 0, size = 0.2, col = 0xffffff, fall = 2.4, op = 0.9;
     if (s === 3) { count = 1500; col = 0xffffff; size = 0.22; fall = 2.6; }
-    else if (s === 2) { count = 260; col = 0xe8892a; size = 0.3; fall = 1.3; }
+    else if (s === 2) { count = 0; col = 0xe8892a; size = 0.3; fall = 1.3; } // осенью падают листья (updateLeaves), а не оранжевые точки
     else if (s === 0) { count = 200; col = 0xffc8dc; size = 0.2; fall = 0.9; }
     else { count = night > 0.3 ? 240 : 0; col = 0xd8ff6a; size = 0.26; fall = 0; op = Math.min(1, night * 1.3); }
     m.color.set(col); m.size = size; m.opacity = op;
@@ -318,7 +361,7 @@ export class Game {
     const t = clamp((h - 5) / 14, 0, 1);
     const elev = Math.sin(Math.PI * t) * 0.85 + 0.15;
     const az = (t - 0.5) * Math.PI * 1.1;
-    _dayDir.set(Math.sin(az) * 0.9, 0.3 + elev * 0.85, -Math.cos(az) * 0.3 + 0.55).normalize();
+    _dayDir.set(Math.sin(az), 0.3 + elev * 0.42, 0.75 - Math.cos(az) * 0.25).normalize(); // в полдень ≈ 50° над горизонтом, утром и вечером — низкое солнце и длинные тени
     _dir.copy(_dayDir).lerp(_moonDir, night).normalize();
     const f = this.seasonF % 4; const sIdx = Math.floor(f); const nx = (sIdx + 1) % 4; const sf = smooth(0.8, 1, f - sIdx);
     const ta = LIGHT_TINT[sIdx], tb = LIGHT_TINT[nx];
@@ -337,9 +380,20 @@ export class Game {
     this.sun.position.copy(_tg).addScaledVector(_dir, 110);
     if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) { this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir); this.shForce = true; }
     this.hemi.color.setRGB(lerp(0.34, 0.62, d), lerp(0.46, 0.8, d), lerp(0.78, 1.0, d)); // небо — голубая тень
-    this.hemi.groundColor.setRGB(lerp(0.18, 0.5, d), lerp(0.22, 0.5, d), lerp(0.26, 0.27, d)); // отсвет тёплой травы
+    this.hemi.groundColor.setRGB(lerp(0.17, 0.52, d), lerp(0.19, 0.45, d), lerp(0.24, 0.23, d)); // отсвет тёплой зелёно-бурой земли
     this.hemi.intensity = lerp(0.85, 0.84, d) * (this.season === 3 ? 1.08 : 1);
     this.renderer.toneMappingExposure = lerp(1.15, 1.0, d);
+    // атмосфера: цвет дымки следует за небом и временем суток (на рассвете и закате — тёплая), зимой плотнее и бледнее
+    {
+      const dusk = Math.max(0, 1 - Math.abs(d * 2 - 1)) * (d > 0.001 && d < 0.999 ? 1 : 0);
+      _hz.setRGB(lerp(0.03, 0.56, d) + dusk * 0.2, lerp(0.045, 0.68, d) + dusk * 0.07, lerp(0.1, 0.8, d) - dusk * 0.1);
+      const fg = this.scene.fog as THREE.FogExp2, winter = this.season === 3 ? 1 : 0;
+      fg.color.copy(_hz).lerp(_col.setRGB(0.7, 0.74, 0.8), winter * 0.35 * d); fg.density = lerp(0.0075, 0.0052, d) * (1 + winter * 0.18);
+      (this.scene.background as THREE.Color).setRGB(0.011, 0.015, 0.032).multiplyScalar(lerp(0.42, 1, d)); // = цвет глубокого тумана войны (fog.ts): за краем карты — та же тьма, а не светлый прямоугольник
+      // «лук» материалов: контровой небесный свет, тёплая подсветка со стороны солнца
+      lookU.uRimCol.value.setRGB(lerp(0.045, 0.19, d), lerp(0.07, 0.27, d), lerp(0.16, 0.4, d));
+      lookU.uSunW.value.copy(_dir); lookU.uSunC.value.copy(this.sun.color).multiplyScalar(0.35 + 0.65 * d);
+    }
     // ночью в окнах загорается мягкий тёплый свет с лёгким дрожанием (GLB-дома — см. buildings.ts, процедурные — M.win)
     const nightK = smooth(0.15, 0.85, night), ts = performance.now() / 1000;
     FX.night = night; FX.windowGlow = nightK;
@@ -379,12 +433,16 @@ export class Game {
     const b = new Building(type, cx, cz, preDone, rot);
     let hsum = 0, n = 0;
     for (let i = 0; i <= 2; i++) for (let j = 0; j <= 2; j++) { hsum += this.world.heightAt(b.x + (i - 1) * b.w * 0.9, b.z + (j - 1) * b.h * 0.9); n++; }
-    b.group.position.set(b.x, Math.max(0, hsum / n - 0.05), b.z);
+    const avgH = Math.max(0, hsum / n - 0.05);
+    b.group.position.set(b.x, avgH, b.z);
+    // выравниваем землю под зданием — опускаем вершины террейна до уровня фундамента
+    this.world.flattenAt(b.x, b.z, b.w * CS * 0.55, b.h * CS * 0.55, avgH);
     b.zone = this.world.zoneAt(b.x, b.z);
     for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const idx = (cz + j) * GW + cx + i; if (idx >= 0 && idx < GW * GH && !b.def.gate) this.occ[idx] = b.id; else if (b.def.gate) this.occ[idx] = b.id; }
     // убрать деревья под зданием
     for (const t of this.world.trees) if (t.amt > 0 && Math.abs(t.x - b.x) < b.w * CS / 2 + 0.8 && Math.abs(t.z - b.z) < b.h * CS / 2 + 0.8) { t.amt = 0; this.world.updateTree(t, this.seasonF % 4); }
     this.scene.add(b.group);
+    if (b.w * b.h >= 4 && !['pier', 'farm', 'apiary'].includes(type)) this.world.stampDirt(b.x, b.z, b.w * CS * 0.5 + 0.15, b.h * CS * 0.5 + 0.15); // двор вокруг здания — утоптанная земля
     this.buildings.push(b);
     if (preDone) this.onBuilt(b, true);
     return b;
@@ -659,31 +717,45 @@ export class Game {
   }
 
   /* ---------- эффекты ---------- */
-  puff(x: number, y: number, z: number, kind: 'smoke' | 'dust' | 'spark' | 'heal' | 'gold', n = 1) {
+  puff(x: number, y: number, z: number, kind: PuffKind, n = 1) {
     for (let i = 0; i < n; i++) {
-      if (this.puffs.length > 140) return;
-      // частицы берутся из пула и возвращаются в него — без создания материалов / мешей на каждый клуб дыма
+      if (this.puffs.length > 260) return;
+      // частицы берутся из пула и возвращаются в него — без создания материалов на каждый клуб дыма
       let p = this.puffPool.pop();
-      if (!p) p = { m: new THREE.Mesh(sphG(0.22, 0), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })), vx: 0, vy: 0, vz: 0, life: 0, max: 1, grow: 0, a: 0.6 };
-      const m = p.m, mat = m.material as THREE.MeshBasicMaterial;
-      mat.color.setHex(PUFF_COL[kind]); mat.opacity = 0.6;
-      m.geometry = sphG(kind === 'spark' ? 0.07 : 0.22, 0);
-      m.position.set(x, y, z); m.scale.setScalar(1); this.scene.add(m);
-      const sp = kind === 'smoke' ? 0.3 : 1.4;
-      p.vx = (Math.random() - 0.5) * sp; p.vy = kind === 'smoke' ? 0.9 : kind === 'spark' ? 1.5 + Math.random() : 0.8 + Math.random() * 0.8; p.vz = (Math.random() - 0.5) * sp;
-      p.life = 0; p.max = kind === 'smoke' ? 3.2 : kind === 'spark' ? 0.5 : 1.0 + Math.random() * 0.6;
-      p.grow = kind === 'smoke' ? 1.2 : kind === 'spark' ? 0 : 0.8; p.a = kind === 'smoke' ? 0.45 : 0.8;
+      if (!p) p = { m: new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })), kind, vx: 0, vy: 0, vz: 0, life: 0, max: 1, grow: 0, a: 0.6, s0: 1, rv: 0, ph: 0 };
+      const m = p.m, mat = m.material as THREE.SpriteMaterial, soft = kind === 'smoke' || kind === 'dust';
+      p.kind = kind; p.ph = Math.random() * 6.28;
+      mat.map = puffTexture(kind, Math.floor(Math.random() * 3));
+      mat.blending = soft ? THREE.NormalBlending : THREE.AdditiveBlending;
+      mat.rotation = Math.random() * 6.28; mat.opacity = 0;
+      if (kind === 'smoke') { const g = 0.1 + 0.34 * this.lightLevel; mat.color.setRGB(g, g * 1.01, g * 1.04); } // серый дым: днём светлее, ночью почти чёрный
+      else mat.color.setHex(PUFF_COL[kind]);
+      m.position.set(x + (kind === 'smoke' ? (Math.random() - 0.5) * 0.12 : 0), y, z + (kind === 'smoke' ? (Math.random() - 0.5) * 0.12 : 0)); this.scene.add(m);
+      if (kind === 'smoke') {
+        p.vx = 0.28 + Math.random() * 0.2; p.vy = 0.75 + Math.random() * 0.35; p.vz = (Math.random() - 0.5) * 0.16;
+        p.max = 4.6 + Math.random() * 1.6; p.s0 = 0.5 + Math.random() * 0.15; p.grow = 3.6 + Math.random() * 1.2; p.a = 0.5 + Math.random() * 0.12; p.rv = (Math.random() - 0.5) * 0.35;
+      } else {
+        const sp = kind === 'dust' ? 1.4 : kind === 'spark' ? 1.4 : 1.2;
+        p.vx = (Math.random() - 0.5) * sp; p.vz = (Math.random() - 0.5) * sp;
+        p.vy = kind === 'spark' ? 1.5 + Math.random() : 0.8 + Math.random() * 0.8;
+        p.max = kind === 'spark' ? 0.5 : 1.0 + Math.random() * 0.6;
+        p.s0 = kind === 'spark' ? 0.2 : kind === 'dust' ? 0.9 : 0.5; p.grow = kind === 'spark' ? 0 : kind === 'dust' ? 1.3 : 0.8;
+        p.a = kind === 'dust' ? 0.5 : kind === 'spark' ? 0.9 : 0.75; p.rv = (Math.random() - 0.5) * 0.8;
+      }
+      m.scale.set(p.s0, p.s0, 1); p.life = 0;
       this.puffs.push(p);
     }
   }
   updatePuffs(dt: number) {
     let w = 0;
     for (const p of this.puffs) {
-      p.life += dt; const k = p.life / p.max;
-      p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
-      p.m.scale.setScalar(1 + k * p.grow * 2.2);
-      (p.m.material as THREE.MeshBasicMaterial).opacity = p.a * (1 - k);
-      if (p.life >= p.max) { this.scene.remove(p.m); this.puffPool.push(p); } else this.puffs[w++] = p;
+      p.life += dt; const k = Math.min(1, p.life / p.max), m = p.m, mat = m.material as THREE.SpriteMaterial, smoke = p.kind === 'smoke';
+      const tur = smoke ? Math.sin(p.life * 1.6 + p.ph) * 0.2 : 0; // дым слегка «вьётся» на ветру
+      m.position.x += (p.vx + tur) * dt; m.position.y += p.vy * (smoke ? 1 - 0.6 * k : 1) * dt; m.position.z += (p.vz + tur * 0.6) * dt;
+      const sc = p.s0 * (1 + k * p.grow); m.scale.set(sc, sc, 1);
+      mat.rotation += p.rv * dt;
+      mat.opacity = p.a * Math.min(1, p.life / (smoke ? 0.8 : 0.08)) * Math.pow(1 - k, smoke ? 1.4 : 1);
+      if (p.life >= p.max) { this.scene.remove(m); this.puffPool.push(p); } else this.puffs[w++] = p;
     }
     this.puffs.length = w;
     for (const w of this.waves) {
@@ -721,6 +793,7 @@ export class Game {
   }
   updateBuilding(b: Building, dt: number) {
     if (b.dead) return;
+    b.animScaffold(dt);
     b.builders = b.builders.filter(u => !u.dead && u.order.target === b);
     if (!b.done) {
       const active = b.builders.filter(u => u.flags.building).length;
@@ -736,7 +809,7 @@ export class Game {
       const q = b.queue[0];
       q.t = Math.min(q.total, q.t + dt);
       if (q.t >= q.total) {
-        const v = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => dist(a.x, a.z, b.x, b.z) - dist(c.x, c.z, b.x, b.z))[0];
+        const v = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u)).sort((a, c) => dist(a.x, a.z, b.x, b.z) - dist(c.x, c.z, b.x, b.z))[0];
         if (v) {
           v.setKind(q.kind); v.prof = 'warrior'; v.carry = null; this.applyTechsTo(v); v.hp = v.maxHp;
           v.order = { type: 'none' }; v.ws = 'seek';
@@ -754,12 +827,12 @@ export class Game {
         this.puff(b.x, 3, b.z, 'gold', 14);
       }
     }
-    if (b.def.tower) {
+    if (b.def.tower || b.type === 'townhall') { // градница стреляет со своей башни так же, как дозорная
       b.cd -= dt;
       if (b.cd <= 0) {
         let best: Unit | null = null, bd = 17 * 17;
         for (const u of this.units) { if (u.dead || !(u.team === 'enemy' || (u.team === 'wild' && u.provoked && u.def.dmg > 0 && u.flags.hostile))) continue; const d = (u.x - b.x) ** 2 + (u.z - b.z) ** 2; if (d < bd) { bd = d; best = u; } }
-        if (best) { this.shoot(b, best, 9 * (this.techs.has('weapons') ? 1.2 : 1), b.x, b.group.position.y + 6, b.z); b.cd = 1.5; }
+        if (best) { this.shoot(b, best, 9 * (this.techs.has('weapons') ? 1.2 : 1), b.x + b.shootFrom[0], b.group.position.y + b.shootFrom[1], b.z + b.shootFrom[2]); b.cd = 1.5; }
         else b.cd = 0.4;
       }
     }
@@ -768,7 +841,7 @@ export class Game {
     b.smokeT -= dt;
     if (b.smokeT <= 0 && b.smokeAt.length) {
       const night = 1 - this.lightLevel, cold = this.season === 3 || night > 0.5;
-      b.smokeT = cold ? 0.7 : 1.9;
+      b.smokeT = cold ? 0.4 : 0.85;
       if (b.type === 'townhall' || b.workers.length > 0 || b.type === 'hut' || cold) for (const p of b.smokeAt) this.puff(b.x + p[0], b.group.position.y + p[1], b.z + p[2], 'smoke', 1);
     }
     b.bar.visible = b.selected || b.hp < b.maxHp * 0.99;
@@ -779,6 +852,7 @@ export class Game {
   assign(u: Unit, b: Building) {
     if (!b.done || b.dead || !b.def.prof || b.workers.length >= b.slots || u.kind !== 'villager' || u.dead) return false;
     if (b.def.needs === 'water' && !b.spot) { this.notify('У этой пристани нет доступа к воде', 'warn'); return false; }
+    if (this.isCapturer(u)) { this.notify('Поселенец занят захватом земли — сначала отмените захват', 'warn'); return false; }
     this.unassign(u);
     u.job = b; b.workers.push(u); u.setProf(b.def.prof);
     u.ws = 'seek'; u.wt = 0; u.carry = null; u.order = { type: 'none' }; u.target = null; u.path = [];
@@ -833,7 +907,7 @@ export class Game {
     if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
     if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Леший не позволит: заключите договор или победите его';
     if (this.res.silver < z.def.cost) return `Нужно серебра: ${z.def.cost}`;
-    if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free')) return 'Нужен свободный крестьянин (поселенец)';
+    if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return 'Нужен свободный крестьянин (поселенец)';
     return null;
   }
   zonePoint(zi: number) {
@@ -847,13 +921,36 @@ export class Game {
     if (err) { this.notify(err, 'warn'); return false; }
     const z = this.zones[zi];
     const p = this.zonePoint(zi);
-    const u = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => dist(a.x, a.z, p.x, p.z) - dist(c.x, c.z, p.x, p.z))[0];
+    const u = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u)).sort((a, c) => dist(a.x, a.z, p.x, p.z) - dist(c.x, c.z, p.x, p.z))[0];
     this.addRes('silver', -z.def.cost, undefined, undefined, 'capture');
     z.capUnit = u; z.capT = 0;
     u.order = { type: 'capture', zone: zi, x: p.x, z: p.z }; u.ws = 'go';
     orderMove(this, u, p.x, p.z, true);
     this.notify(`Поселенец отправлен занять «${z.def.name}»`, 'info');
     return true;
+  }
+  /** поселенец уже занят захватом какой-либо земли */
+  isCapturer(u: Unit) { return this.zones.some(z => z.capUnit === u); }
+  /** Отмена захвата (пока идёт): поселенец освобождается, серебро возвращается — полностью, если он ещё не начал занимать землю, иначе наполовину. */
+  cancelCapture(zi: number) {
+    const z = this.zones[zi]; if (!z || !z.capUnit) return;
+    const u = z.capUnit, fresh = z.capT < 0.02;
+    z.capUnit = null; z.capT = 0;
+    if (!u.dead) { u.flags.capturing = false; u.order = { type: 'none' }; u.path = []; u.state = 'idle'; u.ws = 'seek'; }
+    this.refund({ silver: z.def.cost }, fresh ? 1 : 0.5);
+    this.notify(`Захват «${z.def.name}» отменён${fresh ? '' : ' (возвращена половина серебра)'}`, 'info');
+    this.emit();
+  }
+  /** Отмена стройки: здание убирается, ресурсы возвращаются (полностью, если стройка не начиналась; иначе 75% от неизрасходованной доли). */
+  cancelBuild(b: Building) {
+    if (b.done || b.dead) return;
+    const frac = b.progress < 0.01 ? 1 : 0.75 * (1 - b.progress);
+    for (const u of b.builders) { u.flags.building = false; u.path = []; u.state = 'idle'; if (u.flags.lastBuild === b) u.flags.lastBuild = null; }
+    this.refund(b.def.cost, frac);
+    const nm = b.def.name;
+    this.destroyBuilding(b, true);
+    this.notify(`Строительство «${nm}» отменено`, 'info');
+    this.emit();
   }
   finishCapture(zi: number) {
     const z = this.zones[zi]; z.owner = 1; z.capUnit = null; z.ownBlend = 0.01;
@@ -1039,6 +1136,51 @@ export class Game {
     this.fogT -= dt;
     if (this.fogT <= 0) { this.fogT = 0.35; this.updateFog(); }
     updateStory(this, dt);
+    this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.updateInvaders(); }
+  }
+
+  /* ---------- нападение: враги на землях игрока ---------- */
+  /** враги (и разъярённые звери), которые сейчас находятся на территории игрока; пока список не пуст — идёт нападение */
+  invaders: Unit[] = []; invaderText = ''; invT = 0; invFocus = 0;
+  isInvader(u: Unit) {
+    if (u.dead) return false;
+    const hostile = u.team === 'enemy' || (u.team === 'wild' && !!u.flags.hostile);
+    return hostile && this.zones[u.zone]?.owner === 1;
+  }
+  updateInvaders() {
+    const list = this.units.filter(u => this.isInvader(u));
+    // подпись: «Разбойники ×5 · Волки ×3»
+    const GROUP: Record<string, [string, string, string]> = {
+      bandit: ['b', 'Разбойник', 'Разбойники'], banditarcher: ['b', 'Разбойник', 'Разбойники'], ataman: ['b', 'Разбойник', 'Разбойники'],
+      wolf: ['w', 'Волк', 'Волки'], bear: ['r', 'Медведь', 'Медведи'], boar: ['p', 'Кабан', 'Кабаны'], leshy: ['l', 'Леший', 'Лешие'],
+    };
+    const cnt = new Map<string, { n: number; one: string; many: string }>();
+    for (const u of list) {
+      const gr = GROUP[u.kind] ?? ['x', 'Враг', 'Враги'];
+      const c = cnt.get(gr[0]) ?? { n: 0, one: gr[1], many: gr[2] }; c.n++; cnt.set(gr[0], c);
+    }
+    const text = [...cnt.values()].map(c => (c.n === 1 ? c.one : `${c.many} ×${c.n}`)).join(' · ');
+    const changed = list.length !== this.invaders.length || text !== this.invaderText;
+    this.invaders = list; this.invaderText = text;
+    if (!list.length) this.invFocus = 0;
+    if (changed) this.emit();
+  }
+  /** Клик по красному уведомлению: камера уходит к врагам на нашей земле (повторные клики — к следующей группе, если врагов несколько мест) */
+  focusInvaders() {
+    this.updateInvaders();
+    const list = this.invaders; if (!list.length) return;
+    // группы по близости (одиночная связь, 14 ед.): самая многочисленная — первой
+    const groups: Unit[][] = [];
+    for (const u of list) {
+      const hit = groups.filter(gr => gr.some(o => dist(o.x, o.z, u.x, u.z) < 14));
+      if (!hit.length) groups.push([u]);
+      else { hit[0].push(u); for (let i = 1; i < hit.length; i++) { hit[0].push(...hit[i]); groups.splice(groups.indexOf(hit[i]), 1); } }
+    }
+    groups.sort((a, b) => b.length - a.length);
+    const gr = groups[this.invFocus++ % groups.length];
+    let x = 0, z = 0; for (const u of gr) { x += u.x; z += u.z; }
+    this.centerOn(x / gr.length, z / gr.length);
+    if (this.cam.td > 60) this.cam.td = 60; // совсем издалека врагов не разглядеть — слегка приближаем
   }
   lastSeason = -1;
   loop = () => {
@@ -1057,6 +1199,7 @@ export class Game {
     this.visuals(real, sdt);
     this.updateShadowSchedule(real);
     this.renderFrame(real);
+    if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать
     this.adaptRes(real);
     this.uiT += real;
     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
@@ -1069,6 +1212,7 @@ export class Game {
     _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(_pv);
     const sf = this.seasonF % 4;
     if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); this.shForce = true; }
+    if (this.world.setLeaf(this.seasonF)) this.shForce = true; // листва по сезонам: распускается, желтеет, осыпается, зимой — голые ветви
     if (this.world.updateForestView(cam)) this.shForce = true; // рисуем только деревья в кадре, дальние — упрощённым LOD
     this.world.fog.tick(real);
     this.world.update(this.time);
@@ -1136,6 +1280,7 @@ export class Game {
     this.dynNow = dyn;
     this.updatePuffs(sdt);
     this.updateWeather(real, 1 - this.lightLevel);
+    this.updateLeaves(real);
     this.input.updateOverlays();
   }
   /* ---------- сводки для интерфейса ---------- */
