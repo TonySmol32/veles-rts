@@ -11,6 +11,7 @@ import type { Res } from './game/defs';
 import { AttackAlert, EndScreen, EventCard, HelpModal, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
+import { allBuildingFiles } from './game/buildings';
 import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
@@ -116,8 +117,8 @@ export default function GameApp() {
   const [ready, setReady] = useState(false);
   const [prog, setProg] = useState(0);
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
-  // до создания игры грузим только то, что нужно сразу: крестьяне и градница. Остальные здания — по первой постройке (assets.ts)
-  useEffect(() => { let on = true; Promise.all([loadModels(CORE_MODELS, (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
+  // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
+  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles()], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
     if (!ready) return;
     let g: Game | null = null;

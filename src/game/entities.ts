@@ -4,7 +4,7 @@ import { makeName, makeBanditName, randomFemale } from './names';
 import { makeAnimal, makeLeshy, pose, setCarry, type Parts, boxG } from './models';
 import { makeSoldierModel, makeVillagerModel } from './humans';
 import { makeBuildingModel, makeScaffold, emptyScaffold } from './buildings';
-import { CS } from './world';
+import { CS, GW } from './world';
 import { unitScale, unitHeight, MOVE_K } from './scale';
 
 export type Team = 'player' | 'enemy' | 'wild';
@@ -110,6 +110,12 @@ export class Unit {
   }
 }
 
+/** Звено ограды на границе района (см. walls.ts): положение, поворот вдоль границы, наклон по рельефу, клетки под хордой. */
+export interface WallSeg {
+  chain: number; k: number; span: number; x0: number; z0: number; x1: number; z1: number; x: number; z: number; len: number;
+  yaw: number; tilt: number; nx: number; nz: number; cells: number[]; zone: number;
+}
+
 export class Building {
   id = uid++;
   type: string; def: BDef;
@@ -132,7 +138,13 @@ export class Building {
   scaffoldT = 0;
   /** поворот здания: 0..3 (×90°); при нечётном w и h меняются местами, «лицо» здания смотрит на +Z → +X → −Z → −X */
   rot = 0;
-  constructor(type: string, cx: number, cz: number, preDone = false, rot = 0) {
+  /** звено ограды (частокол / ворота) на границе района; у обычных зданий — undefined */
+  seg?: WallSeg;
+  /** клетки сетки, которые занимает здание (для проходимости); у ограды — клетки под хордой */
+  cells: number[] = [];
+  /** растяжение модели вдоль оси X (звено ограды подгоняется по длине хорды) */
+  sx = 1;
+  constructor(type: string, cx: number, cz: number, preDone = false, rot = 0, seg?: WallSeg) {
     this.type = type; this.def = BDEFS[type];
     this.rot = ((rot % 4) + 4) % 4;
     const odd = this.rot % 2 === 1;
@@ -142,8 +154,14 @@ export class Building {
     const ang = (this.rot * Math.PI) / 2, fs = Math.sin(ang), fc = Math.cos(ang);
     const reach = ((odd ? this.w : this.h) * CS) / 2 + 1.1;
     this.door = { x: this.x + fs * reach, z: this.z + fc * reach };
+    if (seg) {
+      this.seg = seg; this.x = seg.x; this.z = seg.z; this.cx = Math.floor(seg.x / CS); this.cz = Math.floor(seg.z / CS);
+      this.door = { x: seg.x + seg.nx * 1.9, z: seg.z + seg.nz * 1.9 }; // дверь — со стороны своего района
+      this.cells = seg.cells.slice();
+      this.sx = Math.min(1.4, Math.max(0.7, seg.len / (this.def.gate ? 4 : 2)));
+    } else for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) this.cells.push((cz + j) * GW + cx + i);
     this.model = makeBuildingModel(type);
-    this.model.rotation.y = ang;
+    if (seg) this.model.rotation.set(0, seg.yaw, seg.tilt); else this.model.rotation.y = ang;
     this.group.add(this.model);
     const top = new THREE.Box3().setFromObject(this.model).max.y;
     this.scaffold = this.def.wall || this.def.gate ? emptyScaffold() : makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, Math.min(7.5, Math.max(2.2, top * 0.85)));
@@ -158,6 +176,20 @@ export class Building {
     this.setProgress(preDone ? 1 : 0);
     if (preDone) { this.done = true; this.progress = 1; }
   }
+  /** Заменяет модель-заглушку настоящей GLB-моделью, когда та догрузилась. Возвращает true, если замена выполнена. */
+  swapModel(): boolean {
+    const nm = makeBuildingModel(this.type);
+    if (nm.userData.standin) return false;
+    const old = this.model;
+    this.group.remove(old);
+    nm.rotation.copy(old.rotation); nm.scale.copy(old.scale); nm.visible = old.visible;
+    this.model = nm; this.group.add(nm);
+    const ang = (this.rot * Math.PI) / 2, fs = Math.sin(ang), fc = Math.cos(ang);
+    const tw = nm.userData.tower as number[] | undefined;
+    if (tw) this.shootFrom = [tw[0] * fc + tw[2] * fs, tw[1], -tw[0] * fs + tw[2] * fc];
+    this.smokeAt = ((nm.userData.smoke ?? []) as number[][]).map(p => [p[0] * fc + p[2] * fs, p[1], -p[0] * fs + p[2] * fc]);
+    return true;
+  }
   get slots() { return this.def.slots > 0 ? this.def.slots + (this.level - 1) : 0; }
   /** леса собираются, пока здание строится, и разбираются, когда оно готово */
   animScaffold(dt: number) {
@@ -171,7 +203,7 @@ export class Building {
   setProgress(p: number) {
     this.progress = p;
     const done = p >= 1;
-    this.model.scale.set(1, done ? 1 : 0.08 + 0.92 * p, 1);
+    this.model.scale.set(this.sx, done ? 1 : 0.08 + 0.92 * p, 1);
     this.model.visible = true;
   }
 }

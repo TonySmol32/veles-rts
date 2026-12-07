@@ -6,6 +6,7 @@ import { CS } from './world';
 import type { Game } from './game';
 import type { Res } from './defs';
 import { ZONES } from './defs';
+import { sfx } from './sfx';
 
 const rnd = Math.random;
 function turn(a: number, b: number, k: number) {
@@ -254,6 +255,7 @@ function deliver(g: Game, u: Unit, b: Building, full: boolean) {
   const f = full ? 1 : 0.7;
   const amt = u.carry.amt * f;
   g.addRes(u.carry.res, amt, u.x, u.z, b.type);
+  sfx.onDeliver(u.carry.res, u.x, u.z);
   if (u.carry.extra) for (const k in u.carry.extra) g.addRes(k as Res, (u.carry.extra[k as Res] ?? 0) * f, undefined, undefined, b.type);
   if (b.zone !== 0) g.stats.remote += amt;
   u.carry = null; setCarry(u.parts, null);

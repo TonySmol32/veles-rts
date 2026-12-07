@@ -9,6 +9,7 @@ import '@fontsource/philosopher/latin-700.css';
 import './menu.css';
 import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality } from '../game/settings';
 import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
+import { sfx } from '../game/sfx';
 
 /* ---------- SVG-элементы ---------- */
 export function SvgDefs() {
@@ -217,6 +218,18 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   return <div className={`vm-switch ${on ? 'on' : ''}`} role="switch" aria-checked={on} onClick={() => onChange(!on)} />;
 }
 
+type SfxKey = 'sfxVolume' | 'sfxUiVolume' | 'sfxVoiceVolume' | 'sfxWorldVolume' | 'sfxAmbientVolume';
+/** ползунок громкости звуковой категории: при отпускании играет образец этой категории */
+function SfxSlider({ label, hint, k, cat }: { label: string; hint: string; k: SfxKey; cat: 'master' | 'ui' | 'voice' | 'world' | 'ambient' }) {
+  const off = !settings.sfx;
+  const test = () => sfx.preview(cat);
+  return (
+    <div className="vm-row" style={off ? { opacity: .45 } : undefined}><div>{label}<small>{hint}</small></div>
+      <input className="vm-range" type="range" min="0" max="1" step="0.05" value={settings[k]} disabled={off} aria-label={label}
+        onChange={e => updateSettings({ [k]: +e.target.value })} onPointerUp={test} onKeyUp={test} /></div>
+  );
+}
+
 function SettingsModal({ onClose }: { onClose: () => void }) {
   const [, force] = useState(0);
   useEffect(() => onSettings(() => force(x => x + 1)), []);
@@ -227,6 +240,16 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
       <div className="vm-row"><div>Музыка<small>Фоновая музыка в меню и в игре</small></div><Switch on={settings.music} onChange={v => updateSettings({ music: v })} /></div>
       <div className="vm-row" style={settings.music ? undefined : { opacity: .45 }}><div>Громкость музыки<small>Ползунок вправо — громче</small></div>
         <input className="vm-range" type="range" min="0" max="1" step="0.05" value={settings.musicVolume} disabled={!settings.music} onChange={e => updateSettings({ musicVolume: +e.target.value })} /></div>
+      <div className="vm-row"><div>Звуковые эффекты<small>Стройка, здания, бой, кличи воинов, петух и волки</small></div><Switch on={settings.sfx} onChange={v => updateSettings({ sfx: v })} /></div>
+      <SfxSlider label="Громкость эффектов" hint="Общий уровень всех звуков" k="sfxVolume" cat="master" />
+      <SfxSlider label="Интерфейс и уведомления" hint="Мягкий «тук» по кнопкам" k="sfxUiVolume" cat="ui" />
+      <SfxSlider label="Кличи воинов" hint="Боевой клич воинов, когда они бросаются в бой" k="sfxVoiceVolume" cat="voice" />
+      <SfxSlider label="Стройка, работа и бой" hint="Удары молотков рабочих, взмахи мечей и копий, лязг клинков, выстрелы, звуки выбранных зданий" k="sfxWorldVolume" cat="world" />
+      <SfxSlider label="Природа вокруг" hint="Петух на рассвете, вой волка ночью, пчёлы на пасеке" k="sfxAmbientVolume" cat="ambient" />
+      <div className="vm-row" style={settings.sfx ? undefined : { opacity: .45 }}><div>Боевые кличи<small>Воины кричат, когда вступают в бой</small></div><Switch on={settings.sfxVoices} onChange={v => updateSettings({ sfxVoices: v })} /></div>
+      <div className="vm-row" style={settings.sfx ? undefined : { opacity: .45 }}><div>Объёмный звук и эхо<small>Звук слева и справа по экрану, дальний — глуше, эхо зависит от местности. Чем ближе камера, тем лучше слышно</small></div><Switch on={settings.sfxSpatial} onChange={v => updateSettings({ sfxSpatial: v })} /></div>
+      <div className="vm-row" style={settings.sfx && settings.sfxSpatial ? undefined : { opacity: .45 }}><div>3D для наушников (HRTF)<small>Слышно, что выше или ниже и ближе или дальше по экрану. Для колонок можно выключить — тогда простая стерео-панорама</small></div><Switch on={settings.sfxHrtf} onChange={v => updateSettings({ sfxHrtf: v })} /></div>
+      <div className="vm-row" style={settings.sfx && settings.sfxSpatial ? undefined : { opacity: .45 }}><div>Поменять левый и правый каналы<small>Источник справа на экране должен звучать справа, слева — слева. Если у вас выходит наоборот (каналы устройства или наушники перепутаны) — включите</small></div><Switch on={settings.sfxSwapLR} onChange={v => updateSettings({ sfxSwapLR: v })} /></div>
       <div className="vm-row"><div>Качество графики<small>Разрешение отрисовки и размер теней</small></div>
         <Seg<Quality> value={settings.quality} opts={[['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']]} onChange={q => updateSettings({ quality: q })} /></div>
       <div className="vm-row"><div>Тени<small>Отключите, если игра тормозит</small></div><Switch on={settings.shadows} onChange={v => updateSettings({ shadows: v })} /></div>

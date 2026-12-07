@@ -4,6 +4,7 @@ import { Unit } from './entities';
 import { orderMove } from './ai';
 import { dist } from './util';
 import { CS } from './world';
+import { sfx } from './sfx';
 
 export interface EvOption { label: string; sub?: string; need?: Cost; act: () => void }
 export interface GameEvent { id: string; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number }
@@ -92,7 +93,8 @@ export function resolveEvent(g: Game, ev: GameEvent, i: number) {
 export function pushEvent(g: Game, ev: GameEvent) {
   if (g.events.some(e => e.id === ev.id)) return;
   g.events.push(ev);
-  g.notify(`Событие: ${ev.title}`, ev.kind === 'bad' ? 'warn' : 'info');
+  g.notify(`Событие: ${ev.title}`, ev.kind === 'bad' ? 'warn' : 'info', true);
+  sfx.onEvent(ev.kind);
 }
 
 function landPoint(g: Game, cx: number, cz: number, r: number): { x: number; z: number } {
@@ -229,10 +231,15 @@ export function updateStory(g: Game, dt: number) {
   // цели
   let cur = -1;
   g.objectives.forEach((st, i) => {
-    st.items.forEach((it, k) => { if (!it.done && STAGES[i].items[k].check(g)) it.done = true; });
+    let fresh = 0;
+    st.items.forEach((it, k) => { if (!it.done && STAGES[i].items[k].check(g)) { it.done = true; fresh++; } });
+    if (fresh && g.started) { sfx.onQuest(); if (st.items.every(it => it.done)) sfx.onStage(); } // «зачёркивание» задания
     if (cur < 0 && st.items.some(it => !it.done)) cur = i;
   });
   g.stageIdx = cur < 0 ? g.objectives.length : cur;
+  // условия победы тоже «зачёркиваются»
+  const vd: Record<string, boolean> = (g.flags._vd ??= {});
+  for (const v of VICTORY) { const ok = v.check(g); if (ok && !vd[v.id]) { vd[v.id] = true; if (g.started && v.id !== 'found') sfx.onQuest(); } }
 
   // Леший: встреча
   const le = g.units.find(u => u.kind === 'leshy' && !u.dead);

@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { Building, Unit } from './entities';
-import { BDEFS, NEED_TEXT, ZONES, type BDef } from './defs';
+import { BDEFS, BUILD_ORDER, NEED_TEXT, RES_NAME, ZONES, type BDef, type Cost, type Res } from './defs';
+import { WallOverlay, slotKey, RUN_MAX, SNAP_R, type WallChain } from './walls';
+import { onModelLoaded } from './assets';
 import { CS, GW, GH, W, H } from './world';
 import { clamp, dist } from './util';
 import { makeBuildingModel, buildingModelReady, ensureBuildingModel } from './buildings';
 import { orderAttack, orderMove } from './ai';
+import { sfx } from './sfx';
 import { settings } from './settings';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 
@@ -75,6 +78,7 @@ export class Input {
     this.zoneRing.visible = false; g.scene.add(this.zoneRing);
   }
   dispose() {
+    this.offModels();
     window.removeEventListener('mouseup', this.onUp); window.removeEventListener('mousemove', this.onWinMove);
     window.removeEventListener('keydown', this.onKey); window.removeEventListener('keyup', this.onKeyUp);
   }
@@ -126,10 +130,11 @@ export class Input {
     if (!add) this.clearSel(); else { if (this.selBuilding) { this.selBuilding.selected = false; this.selBuilding = null; } this.selZone = null; this.selOther = null; }
     for (const u of list) if (!this.selUnits.includes(u)) { this.selUnits.push(u); u.selected = true; }
     this.g.emit();
+    sfx.onSelectUnits(list); // шорох и звон снаряжения выбранного жителя / воина
   }
-  selectBuilding(b: Building) { this.clearSel(); this.selBuilding = b; b.selected = true; this.g.emit(); }
-  selectZone(z: number) { this.clearSel(); this.selZone = z; this.g.emit(); }
-  selectOther(u: Unit) { this.clearSel(); this.selOther = u; this.g.emit(); }
+  selectBuilding(b: Building) { this.clearSel(); this.selBuilding = b; b.selected = true; this.g.emit(); sfx.onSelectBuilding(b); }
+  selectZone(z: number) { this.clearSel(); this.selZone = z; this.g.emit(); sfx.onSelectZone(); }
+  selectOther(u: Unit) { this.clearSel(); this.selOther = u; this.g.emit(); sfx.onSelectOther(u); }
 
   /** Кнопка «Все войска»: выделить всех боевых юнитов; повторное нажатие — камера к войску. */
   selectArmy() {
@@ -143,32 +148,95 @@ export class Input {
   }
 
   /* ---------- строительство ---------- */
+  /* Призрак здания.
+     Раньше модель грузилась при первом клике по зданию — призрак появлялся только после скачивания файла.
+     Теперь все модели загружены и прогреты заранее (assets.ts, Game.warmup), а готовый призрак каждого здания собирается один раз
+     (ghostFor) и дальше только клонируется — появление мгновенное. Если файл всё же не готов (сеть), сразу показывается
+     полупрозрачная «плашка» по габариту здания, а когда модель придёт — подменяется настоящей (onModelLoaded). */
+  private ghostTpl = new Map<string, THREE.Group>();
+  private ghostIsStub = false;
+  private curMat: THREE.Material = ghostOk;
+  private offModels = onModelLoaded(file => {
+    const d = this.placing;
+    if (d && this.ghostIsStub && !d.wall && !d.gate && buildingModelReady(d.id)) { this.dropGhost(); this.makeGhost(d.id, d); }
+    void file;
+  });
+  /* --- ограда на границе района (walls.ts) --- */
+  /** последнее поставленное звено: от него следующий клик достраивает стену (до RUN_MAX звеньев) */
+  wallAnchor: { chain: number; k: number } | null = null;
+  /** строка для плашки: сколько звеньев и сколько это стоит */
+  wallInfo = '';
+  private wallPlan: { chain: number; fresh: number[]; replace: Building[]; cost: Cost; first: number; lastK: number } | null = null;
+  private wallPick: { chain: number; k: number } | null = null;
+  private wallGhosts: THREE.Group[] = [];
+  private overlay: WallOverlay | null = null;
+
   startPlacing(id: string) {
     this.cancelPlacing();
     const def = BDEFS[id]; if (!def) return;
-    this.placing = def; this.attackMode = false;
+    this.placing = def; this.attackMode = false; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
     if (this.touchMode) this.centerMouse();
-    // GLB здания грузится при первой постройке: кнопка подсвечивается сразу, «призрак» появляется, как только файл готов
-    if (!buildingModelReady(id)) {
-      this.g.emit();
-      ensureBuildingModel(id).then(() => { if (this.placing === def && !this.ghost) this.makeGhost(id, def); });
-      return;
-    }
+    if (def.wall || def.gate) { this.makeWallGhost(def); return; }
+    void ensureBuildingModel(id); // на случай, если файл ещё не загружен (обычно он уже в памяти)
     this.makeGhost(id, def);
   }
-  private makeGhost(id: string, _def: BDef) {
-    const grp = makeBuildingModel(id);
-    // плоские «накладки» (пятно света от окон на земле и т.п.) в призрак не берём: иначе они красятся в цвет призрака и торчат прямоугольником рядом со зданием
-    const flat: THREE.Object3D[] = []; grp.traverse(o => { if (o.userData.flat) flat.push(o); }); flat.forEach(o => o.parent?.remove(o));
-    grp.traverse(o => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = ghostOk; o.castShadow = false; o.receiveShadow = false; } });
-    grp.traverse(o => { if ((o as THREE.Light).isLight) (o as THREE.Light).intensity = 0; });
+  /** призрак здания: клон готового шаблона (модель + призрачный материал, без окон, света и плоских накладок) */
+  private ghostFor(id: string): THREE.Group | null {
+    let t = this.ghostTpl.get(id);
+    if (!t) {
+      const grp = makeBuildingModel(id);
+      if (grp.userData.standin) return null; // GLB ещё не загружен — заглушку не запоминаем
+      // плоские «накладки» (пятно света от окон на земле) и стёкла окон в призрак не берём: иначе они красятся в цвет призрака; свет не нужен
+      const drop: THREE.Object3D[] = []; grp.traverse(o => { if (o.userData.flat || o.userData.glass || (o as THREE.Light).isLight) drop.push(o); });
+      drop.forEach(o => o.parent?.remove(o));
+      grp.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = ghostOk; m.castShadow = false; m.receiveShadow = false; } });
+      grp.userData = {};
+      this.ghostTpl.set(id, t = grp);
+    }
+    return t.clone(true);
+  }
+  /** для прогрева шейдеров: по одному призраку каждого здания (см. Game.prewarmBuildings) */
+  prewarmGhosts(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    for (const id of BUILD_ORDER) { if (!BDEFS[id].wall && !BDEFS[id].gate && !buildingModelReady(id)) continue; const g = this.ghostFor(id); if (g) out.push(g); }
+    return out;
+  }
+  /** временная плашка по габариту здания — показывается мгновенно, пока модель не готова */
+  private stubGhost(def: BDef) {
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.BoxGeometry(def.size[0] * CS * 0.96, 2.6, def.size[1] * CS * 0.96), ghostOk); m.position.y = 1.3;
+    g.add(m); return g;
+  }
+  private makeGhost(id: string, def: BDef) {
+    let grp = buildingModelReady(id) ? this.ghostFor(id) : null;
+    this.ghostIsStub = !grp;
+    if (!grp) grp = this.stubGhost(def);
+    this.curMat = ghostOk;
     this.ghost = grp; this.g.scene.add(grp);
     this.updateGhost();
     this.g.emit();
   }
+  /** призрак ограды: пул из RUN_MAX звеньев (ворота — одно), показывается столько, сколько будет построено */
+  private makeWallGhost(def: BDef) {
+    const root = new THREE.Group(); this.wallGhosts = [];
+    for (let i = 0; i < (def.gate ? 1 : RUN_MAX); i++) { const m = this.ghostFor(def.id)!; m.visible = false; root.add(m); this.wallGhosts.push(m); }
+    this.ghostIsStub = false; this.curMat = ghostOk;
+    this.ghost = root; this.g.scene.add(root);
+    if (!this.overlay) { this.overlay = new WallOverlay(this.g.walls, this.g.world); this.g.scene.add(this.overlay.group); }
+    this.overlay.rebuild();
+    this.updateGhost(); this.g.emit();
+  }
+  private dropGhost() { if (this.ghost) this.g.scene.remove(this.ghost); this.ghost = null; this.wallGhosts = []; }
+  private setGhostMat(mat: THREE.Material) {
+    if (!this.ghost || this.curMat === mat) return;
+    this.curMat = mat;
+    this.ghost.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mat; });
+  }
   cancelPlacing() {
-    if (this.ghost) this.g.scene.remove(this.ghost);
-    this.ghost = null; this.ghostPlane = null; this.placing = null; this.placeMsg = ''; this.g.emit();
+    this.dropGhost();
+    this.ghostPlane = null; this.placing = null; this.placeMsg = ''; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
+    this.overlay?.update(false, () => false);
+    this.g.emit();
   }
   /** габарит в клетках с учётом поворота */
   footprint(def: BDef, rot = this.placeRot): [number, number] { return rot % 2 === 1 ? [def.size[1], def.size[0]] : [def.size[0], def.size[1]]; }
@@ -216,6 +284,7 @@ export class Input {
   updateGhost() {
     if (!this.placing || !this.ghost) return;
     const def = this.placing;
+    if (def.wall || def.gate) { this.updateWallGhost(def); return; }
     const p = this.groundAt(this.mouse.x, this.mouse.y);
     if (!p) return;
     const [fw, fh] = this.footprint(def);
@@ -226,19 +295,102 @@ export class Input {
     this.ghost.rotation.y = (this.placeRot * Math.PI) / 2;
     const err = this.check(def, cx, cz);
     this.placeOk = !err; this.placeMsg = err ?? '';
-    const mat = err ? ghostBad : ghostOk;
-    this.ghost.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mat; });
+    this.setGhostMat(err ? ghostBad : ghostOk);
+  }
+  /** Частокол / ворота: призрак «прилипает» к границе района. Первый клик — одно звено; следующий клик на той же границе
+   *  не дальше RUN_MAX звеньев от последнего достраивает стену между ними (если хватает ресурсов на все звенья). */
+  private updateWallGhost(def: BDef) {
+    const g = this.g, grid = g.walls;
+    const ownedChain = (c: WallChain) => g.zones[c.a].owner === 1 || g.zones[c.b].owner === 1;
+    const owned = (z: number) => g.zones[z].owner === 1;
+    this.overlay?.update(true, ownedChain);
+    const hide = () => this.wallGhosts.forEach(m => { m.visible = false; });
+    const fail = (msg: string, bad = true) => { this.wallPlan = null; this.placeOk = false; this.placeMsg = msg; this.wallInfo = ''; hide(); if (bad) this.setGhostMat(ghostBad); };
+    const p = this.groundAt(this.mouse.x, this.mouse.y);
+    if (!p) return;
+    const hit = grid.nearest(p.x, p.z, ownedChain, SNAP_R);
+    this.wallPick = null;
+    if (!hit) { fail(`${def.gate ? 'Ворота ставятся' : 'Частокол строится'} только на границе вашего района — наведите курсор на золотую линию`, false); return; }
+    const c = hit.c;
+    // какие звенья затрагивает этот клик
+    let slots: number[];
+    if (def.gate) {
+      if (c.n < 2) { fail('Этот участок границы слишком короткий для ворот'); return; }
+      const j = c.closed ? grid.wrap(c, Math.round(hit.s / c.segL)) : Math.min(c.n - 1, Math.max(1, Math.round(hit.s / c.segL)));
+      slots = [grid.wrap(c, j - 1), grid.wrap(c, j)];
+    } else {
+      const k0 = grid.slotOf(c, hit.s), a = this.wallAnchor;
+      slots = [k0];
+      if (a && a.chain === c.idx) {
+        const d = grid.delta(c, a.k, k0);
+        if (d !== 0 && Math.abs(d) <= RUN_MAX) { slots = []; for (let i = 1; i <= Math.abs(d); i++) slots.push(grid.wrap(c, a.k + Math.sign(d) * i)); }
+      }
+    }
+    // что уже стоит на этих звеньях
+    const fresh: number[] = [], replace: Building[] = []; let err: string | null = null;
+    for (const k of slots) {
+      const ob = g.wallSlots.get(slotKey(c.idx, k));
+      if (!ob) { fresh.push(k); continue; }
+      if (!def.gate) continue; // частокол: звено уже построено — просто часть сплошной линии
+      if (ob.def.gate) err = 'Здесь уже стоят ворота'; else { if (!replace.includes(ob)) replace.push(ob); fresh.push(k); }
+    }
+    if (!def.gate && !fresh.length) {
+      // кликнув по уже построенному звену, можно продолжить стену от него
+      this.wallPick = { chain: c.idx, k: slots[slots.length - 1] };
+      err = 'Здесь уже стоит ограда — кликните, чтобы продолжить стену от этого звена';
+    }
+    // геометрия, свободно ли место, хватает ли ресурсов
+    const geos = def.gate ? [grid.geo(c, slots[0], 2, owned)] : fresh.map(k => grid.geo(c, k, 1, owned));
+    if (!err) for (const geo of geos) {
+      if (!g.world.landGrid[Math.floor(geo.z / CS) * GW + Math.floor(geo.x / CS)]) { err = 'Здесь вода'; break; }
+      for (const idx of geo.cells) { const o = g.occ[idx]; if (!o) continue; const ob = g.buildingById(o); if (ob && !ob.def.wall && !ob.def.gate) { err = 'Рядом стоит здание — место занято'; break; } }
+      if (err) break;
+    }
+    const cost: Cost = {}; const mul = def.gate ? 1 : fresh.length;
+    for (const r in def.cost) cost[r as Res] = (def.cost[r as Res] ?? 0) * mul;
+    const costText = Object.entries(cost).map(([r, v]) => `${v} ${RES_NAME[r as Res].toLowerCase()}`).join(', ');
+    if (!err && !g.canAfford(cost)) err = def.gate ? `Не хватает ресурсов (нужно: ${costText})` : `Не хватает ресурсов на ${fresh.length} ${fresh.length === 1 ? 'звено' : fresh.length < 5 ? 'звена' : 'звеньев'} (нужно: ${costText})`;
+    // призраки: по одному на каждое новое звено, вдоль границы
+    for (let i = 0; i < this.wallGhosts.length; i++) {
+      const m = this.wallGhosts[i], geo = geos[i];
+      if (!geo) { m.visible = false; continue; }
+      const y0 = g.world.heightAt(geo.x0, geo.z0), y1 = g.world.heightAt(geo.x1, geo.z1);
+      m.visible = true;
+      m.position.set(geo.x, Math.max(0, (y0 + y1) / 2 - 0.04), geo.z);
+      m.rotation.set(0, geo.yaw, Math.min(0.5, Math.max(-0.5, Math.atan2(y1 - y0, geo.len))));
+      m.scale.set(Math.min(1.4, Math.max(0.7, geo.len / (def.gate ? 4 : 2))), 1, 1);
+    }
+    this.wallPlan = err ? null : { chain: c.idx, fresh, replace, cost, first: slots[0], lastK: slots[slots.length - 1] };
+    this.wallInfo = !def.gate && !fresh.length ? '' : def.gate ? `Ворота · ${costText}${replace.length ? ' · заменят частокол' : ''}` : `Звеньев: ${fresh.length} · ${costText}`;
+    this.placeOk = !err; this.placeMsg = err ?? '';
+    this.setGhostMat(err ? ghostBad : ghostOk);
+  }
+  private placeWalls(def: BDef) {
+    const plan = this.wallPlan, g = this.g; if (!plan) return;
+    for (const ob of plan.replace) { g.refund(ob.def.cost, ob.done ? 0.5 : ob.progress < 0.01 ? 1 : 0.75 * (1 - ob.progress)); g.destroyBuilding(ob, true); }
+    g.pay(plan.cost);
+    let last: Building | null = null;
+    if (def.gate) last = g.spawnWall('gate', plan.chain, plan.first);
+    else for (const k of plan.fresh) { last = g.spawnWall('palisade', plan.chain, k); g.puff(last.x, 0.5, last.z, 'dust', 3); }
+    if (last) { g.puff(last.x, 0.5, last.z, 'dust', 6); sfx.onPlace(last); }
+    this.wallAnchor = def.gate ? null : { chain: plan.chain, k: plan.lastK };
+    this.updateGhost(); g.emit();
   }
   tryPlace() {
-    if (!this.placing || !this.ghost) return; // модель здания ещё грузится
+    if (!this.placing || !this.ghost) return;
     this.updateGhost();
     const def = this.placing;
-    if (!this.placeOk) { this.g.notify(this.placeMsg, 'warn'); return; }
+    if (!this.placeOk) {
+      if (def.wall && this.wallPick) { this.wallAnchor = this.wallPick; this.updateGhost(); this.g.emit(); return; } // продолжить стену от готового звена
+      this.g.notify(this.placeMsg, 'warn'); return;
+    }
+    if (def.wall || def.gate) { this.placeWalls(def); return; }
     const { cx, cz } = this.ghostCell;
     this.g.pay(def.cost);
     const b = this.g.spawnBuilding(def.id, cx, cz, false, this.placeRot);
     this.g.puff(b.x, 0.5, b.z, 'dust', 8);
-    if (!(def.wall || def.gate) && !this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.cancelPlacing();
+    sfx.onPlace(b); // стук молотков: стройка началась
+    if (!this.keys.has('ShiftLeft') && !this.keys.has('ShiftRight')) this.cancelPlacing();
     else this.updateGhost();
     this.g.emit();
   }
@@ -257,6 +409,7 @@ export class Input {
       sold.forEach(u => orderAttack(g, u, target));
       vill.forEach(u => { u.ws = 'seek'; });
       this.pulse(target.x, target.z, 0xff5a4a);
+      sfx.onCommand(sold, 'attack');
       return;
     }
     const b = this.pickBuilding(sx, sy);
@@ -264,7 +417,7 @@ export class Input {
       if (!b.done && vill.length) {
         vill.forEach(u => { if (u.job) { g.unassign(u); } u.order = { type: 'build', target: b }; u.path = []; if (!b.builders.includes(u)) b.builders.push(u); });
         sold.forEach(u => orderMove(g, u, b.door.x + Math.random() * 3, b.door.z + 1));
-        this.pulse(b.x, b.z, 0xffd24a); return;
+        this.pulse(b.x, b.z, 0xffd24a); sfx.onCommand(vill, 'build'); return;
       }
       if (b.type === 'townhall' && vill.some(u => u.job)) {
         vill.forEach(u => { g.unassign(u); orderMove(g, u, b.door.x + (Math.random() - 0.5) * 4, b.door.z + 1 + Math.random() * 2); });
@@ -276,7 +429,7 @@ export class Input {
           if (u.job === b) continue;
           if (g.assign(u, b)) ok++; else full++;
         }
-        if (ok) { g.notify(`${ok} жител${ok === 1 ? 'ь' : 'ей'} теперь работает: ${b.def.name}`, 'good'); this.pulse(b.x, b.z, 0x7dff9a); }
+        if (ok) { g.notify(`${ok} жител${ok === 1 ? 'ь' : 'ей'} теперь работает: ${b.def.name}`, 'good'); this.pulse(b.x, b.z, 0x7dff9a); sfx.onCommand(vill, 'work'); }
         else if (full) g.notify(`${b.def.name}: нет свободных мест (${b.workers.length}/${b.slots})`, 'warn');
         sold.forEach(u => orderMove(g, u, b.door.x + Math.random() * 3, b.door.z + 1));
         return;
@@ -287,6 +440,7 @@ export class Input {
     const p = this.groundAt(sx, sy); if (!p) return;
     this.moveGroup(sel, p.x, p.z);
     this.pulse(p.x, p.z, 0x7dff9a);
+    sfx.onCommand(sel, 'move');
   }
   moveGroup(sel: Unit[], x: number, z: number, attack = false) {
     const n = sel.length, cols = Math.ceil(Math.sqrt(n));
@@ -331,7 +485,6 @@ export class Input {
         Object.assign(this.boxEl.style, { display: 'block', left: x0 + 'px', top: y0 + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' });
       }
     }
-    if (this.lmb.down && this.placing && (this.placing.wall || this.placing.gate)) { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.updateGhost(); const c = this.ghostCell; if (this.placeOk && (c.cx !== (this as any)._lc || c.cz !== (this as any)._lz)) { (this as any)._lc = c.cx; (this as any)._lz = c.cz; this.tryPlace(); } }
     if (this.rmb.down) {
       const dx = e.clientX - this.rmb.lx, dy = e.clientY - this.rmb.ly;
       if (!this.rmb.moved && Math.hypot(e.clientX - this.rmb.x, e.clientY - this.rmb.y) > 6) this.rmb.moved = true;
@@ -372,7 +525,7 @@ export class Input {
       const moved = this.rmb.moved; this.rmb.down = false;
       if (e.target !== this.el) return;
       if (moved) return;
-      if (this.placing) { this.cancelPlacing(); return; }
+      if (this.placing) { this.cancelPlacing(); sfx.cancel(); return; }
       if (this.attackMode) { this.attackMode = false; g.emit(); return; }
       this.commandAt(e.clientX, e.clientY);
     } else if (e.button === 1) this.mmb.down = false;
@@ -381,7 +534,7 @@ export class Input {
     const g = this.g;
     if (this.attackMode) {
       const p = this.groundAt(sx, sy);
-      if (p) { const sol = this.selUnits.filter(u => u.isSoldier); this.moveGroup(sol, p.x, p.z, true); this.pulse(p.x, p.z, 0xff5a4a); }
+      if (p) { const sol = this.selUnits.filter(u => u.isSoldier); this.moveGroup(sol, p.x, p.z, true); this.pulse(p.x, p.z, 0xff5a4a); sfx.onCommand(sol, 'attack'); }
       this.attackMode = false; g.emit(); return;
     }
     const u = this.pickUnit(sx, sy);
@@ -552,12 +705,13 @@ export class Input {
     const b = this.selBuilding;
     if (b && !b.dead) {
       this.frame.visible = true;
-      const w = b.w * CS, h = b.h * CS, y = b.group.position.y + 0.3;
+      const w = b.seg ? b.seg.len : b.w * CS, h = b.seg ? 1.4 : b.h * CS, y = b.group.position.y + 0.3;
       const f = this.frame.children as THREE.Mesh[];
-      f[0].position.set(b.x, y, b.z - h / 2); f[0].scale.set(w + 0.07, 1, 1);
-      f[1].position.set(b.x, y, b.z + h / 2); f[1].scale.set(w + 0.07, 1, 1);
-      f[2].position.set(b.x - w / 2, y, b.z); f[2].scale.set(h + 0.07, 1, 1); f[2].rotation.y = Math.PI / 2;
-      f[3].position.set(b.x + w / 2, y, b.z); f[3].scale.set(h + 0.07, 1, 1); f[3].rotation.y = Math.PI / 2;
+      this.frame.position.set(b.x, 0, b.z); this.frame.rotation.y = b.seg ? b.seg.yaw : 0; // рамка звена ограды повёрнута вдоль границы
+      f[0].position.set(0, y, -h / 2); f[0].scale.set(w + 0.07, 1, 1);
+      f[1].position.set(0, y, h / 2); f[1].scale.set(w + 0.07, 1, 1);
+      f[2].position.set(-w / 2, y, 0); f[2].scale.set(h + 0.07, 1, 1); f[2].rotation.y = Math.PI / 2;
+      f[3].position.set(w / 2, y, 0); f[3].scale.set(h + 0.07, 1, 1); f[3].rotation.y = Math.PI / 2;
     } else this.frame.visible = false;
     if (this.selZone !== null) {
       const z = ZONES[this.selZone]; const p = g.zonePoint(this.selZone);

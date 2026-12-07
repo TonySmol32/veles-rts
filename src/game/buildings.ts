@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { add, boxG, cylG, sphG, coneG, prismG, M, cm } from './models';
-import { gltfOf, loadModel, isModelLoaded } from './assets';
+import { gltfOf, loadModel, isModelLoaded, isModelFailed } from './assets';
 import { makeGlass, windowNight } from './windows';
 import { BDEFS } from './defs';
 import { CS } from './world';
@@ -352,11 +352,11 @@ const makers: Record<string, (g: G) => void> = {
     add(g, boxG(0.12, 5, 0.5), M.wood, 0, 2.8, 0.95, 0.1, 0, 0);
   },
   palisade(g) {
-    for (let i = 0; i < 5; i++) { const h = 2.1 + (i % 2) * 0.25; add(g, cylG(0.2, 0.22, h, 6), M.log, -0.8 + i * 0.4, h / 2, 0); add(g, coneG(0.2, 0.4, 6), M.log, -0.8 + i * 0.4, h + 0.2, 0); }
+    for (let i = 0; i < 5; i++) { const h = 2.1 + (i % 2) * 0.25; add(g, cylG(0.2, 0.22, h + 0.5, 6), M.log, -0.8 + i * 0.4, (h - 0.5) / 2, 0); /* столбы врыты в землю на 0,5 — на склоне не «висят» */ add(g, coneG(0.2, 0.4, 6), M.log, -0.8 + i * 0.4, h + 0.2, 0); }
     add(g, boxG(2.0, 0.1, 0.1), M.dark, 0, 0.8, 0.22); add(g, boxG(2.0, 0.1, 0.1), M.dark, 0, 1.5, 0.22);
   },
   gate(g) {
-    for (const s of [-1, 1]) { add(g, cylG(0.28, 0.3, 3.4, 7), M.log, s * 1.75, 1.7, 0); add(g, coneG(0.28, 0.5, 7), M.log, s * 1.75, 3.65, 0); }
+    for (const s of [-1, 1]) { add(g, cylG(0.28, 0.3, 3.9, 7), M.log, s * 1.75, 1.45, 0); add(g, coneG(0.28, 0.5, 7), M.log, s * 1.75, 3.65, 0); }
     add(g, boxG(3.9, 0.38, 0.38), M.dark, 0, 3.0, 0);
     add(g, sphG(0.22, 1), cm(0xe8e0d0), 0, 3.5, 0);
     add(g, prismG(4.0, 0.7, 0.9), M.shingle, 0, 3.1, 0).rotation.set(0, 0, 0);
@@ -451,12 +451,15 @@ const extras: Record<string, (g: G) => void> = {
 const GLB_FILE: Record<string, string> = {
   townhall: 'grad', hut: 'izba', manor: 'usad', craft: 'remes', farm: 'ferma', lodge: 'ohot', sawmill: 'lesop', pier: 'ribak', warehouse: 'sklad', barracks: 'kazar', armory: 'oruj',
   stable: 'konush', market: 'rinok', quarry: 'kamenol', mine: 'rudn', apiary: 'paseka', tower: 'dozor',
+  // магия: Капище, Святилище, Изба волхва (public/models/kapish.glb, svyat.glb, volhv.glb)
+  idol: 'kapish', shrine: 'svyat', volkhvhut: 'volhv',
 };
 /** дымоходы: [x, y, z] в долях габарита (ширина, высота, глубина) от центра, у основания — y=0 */
 const GLB_SMOKE: Record<string, number[][]> = {
   townhall: [[-0.12, 0.92, -0.2]], hut: [[-0.1, 0.98, -0.12]], manor: [[-0.12, 0.95, -0.1]], craft: [[0.0, 0.95, -0.12]], farm: [[-0.3, 0.9, -0.12]],
   lodge: [[-0.05, 0.95, -0.1]], sawmill: [], pier: [[-0.05, 0.92, -0.1]], warehouse: [], barracks: [[-0.3, 0.92, -0.05], [0, 0.92, -0.05], [0.3, 0.92, -0.05]], armory: [[0.0, 0.92, -0.12]],
   stable: [], market: [], quarry: [[0.04, 0.9, -0.02]], mine: [], apiary: [], tower: [],
+  idol: [], shrine: [], volkhvhut: [[0.0, 0.9, -0.1]],
 };
 /** башня, с которой стреляет здание: [x, y, z] в долях габарита от центра (y — от основания); градница стреляет, как дозорная башня */
 const GLB_TOWER: Record<string, number[]> = { townhall: [0.232, 0.93, -0.353] };
@@ -575,7 +578,12 @@ function patchGlbMaterial(mat: THREE.MeshStandardMaterial, lit: boolean) {
 
 /** Файл GLB для здания (нет — здание процедурное) и состояние загрузки: модели грузятся по требованию. */
 export const buildingFile = (id: string): string | undefined => GLB_FILE[id];
+/** модель здания готова к показу: у процедурных зданий — всегда, у GLB — только когда файл загружен (раньше «неудача» тоже считалась «готово» и подсовывала запасную модель) */
 export const buildingModelReady = (id: string) => { const f = GLB_FILE[id]; return !f || isModelLoaded(f); };
+/** файл модели не удалось загрузить: идут фоновые повторы, здание пока показывается заглушкой и подменится само */
+export const buildingModelFailed = (id: string) => { const f = GLB_FILE[id]; return !!f && isModelFailed(f); };
+/** все GLB-файлы зданий — они грузятся на экране загрузки, чтобы призрак и стройка не ждали сеть */
+export const allBuildingFiles = (): string[] => [...new Set(Object.values(GLB_FILE))];
 export function ensureBuildingModel(id: string): Promise<void> { const f = GLB_FILE[id]; return f ? loadModel(f) : Promise.resolve(); }
 
 /** снежные копии процедурных материалов (для зданий без GLB) */
@@ -593,6 +601,7 @@ export function makeBuildingModel(id: string): G {
     return glb;
   }
   const g = new THREE.Group();
+  if (GLB_FILE[id]) g.userData.standin = true; // GLB ещё не загружен: это временная заглушка, её заменит настоящая модель (Building.swapModel)
   const fn = makers[id];
   if (fn) fn(g);
   const x = extras[id]; if (x) x(g);

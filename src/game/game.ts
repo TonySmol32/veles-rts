@@ -4,10 +4,12 @@ import {
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
-import { Building, Unit, setBar, type Team } from './entities';
+import { Building, Unit, setBar, type Team, type WallSeg } from './entities';
+import { WallGrid, slotKey } from './walls';
+import { onModelLoaded } from './assets';
 import { clamp, dist, lerp, MinHeap, rng, smooth } from './util';
 import { M, add, cm, boxG, cylG } from './models';
-import { makeBuildingModel } from './buildings';
+import { makeBuildingModel, buildingFile, buildingModelReady } from './buildings';
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, type GameEvent } from './story';
@@ -22,6 +24,7 @@ import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 import { puffTexture, type PuffKind } from './smoke';
 import { leafSprite, FALL_COLORS } from './leaves';
+import { sfx } from './sfx';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
 export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number }
@@ -73,6 +76,8 @@ export class Game {
   version = 0;
   listeners = new Set<() => void>();
   townhall!: Building;
+  /** границы районов, поделённые на звенья для частокола / ворот, и занятые звенья */
+  walls!: WallGrid; wallSlots = new Map<string, Building>(); offModels?: () => void;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
   srcFlow = {} as Record<Res, Record<string, number>>; srcHist: Record<Res, Record<string, number>>[] = [];
   princeRel = 40; princeCd = 0; truceUntil = 0; woodBoostUntil = 0; woodBoostMul = 1; fertileUntil = 0; fertileMul = 1;
@@ -118,6 +123,9 @@ export class Game {
 
     this.icons = this.makeIcons();
     this.world = new World(this.scene);
+    this.walls = new WallGrid(this.world);
+    // модель догрузилась (в т.ч. после сбоя сети) — здания-заглушки заменяются настоящими
+    this.offModels = onModelLoaded(f => this.refreshModels(f));
     fogU.fogTex.value = this.world.fog.tex;
     this.world.hiddenFn = t => this.treeHiddenCheck(t);
     this.zones = ZONES.map(def => ({ def, owner: 0, explored: 0, hostile: 0, ownBlend: 0, capUnit: null, capT: 0, banner: null, buildCount: 0, seen: false }));
@@ -135,6 +143,7 @@ export class Game {
     window.addEventListener('resize', this.resize);
     this.centerOn(this.townhall.x, this.townhall.z, true);
     this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
+    sfx.attach(this);
     this.clock.start();
     this.warmup();
     this.loop();
@@ -143,16 +152,45 @@ export class Game {
   /** Прогрев: один кадр под экраном загрузки — компилируются шейдеры и грузятся текстуры, чтобы игра не «спотыкалась»
    *  в момент старта; затем холст очищается (карта на экране не мелькает). */
   private warmup() {
+    let undo: (() => void) | null = null;
     try {
+      undo = this.prewarmBuildings();
       this.visuals(0.016, 0);
       this.updateShadowSchedule(0.016);
       this.renderFrame(0.016);
       this.renderer.setRenderTarget(null); this.renderer.setClearColor(0x05080c, 1); this.renderer.clear();
       this.renderer.setClearColor(0x000000, 1);
-    } catch (e) { console.warn('warmup failed', e); }
+    } catch (e) { console.warn('warmup failed', e); } finally { undo?.(); }
+  }
+
+  /** Прогрев зданий под экраном загрузки: по одному экземпляру каждой модели и каждого призрака попадает в кадр — шейдеры компилируются,
+   *  текстуры уходят в видеопамять. Иначе это случилось бы при первой стройке (и дало бы «подвисание» призрака). Возвращает «убрать». */
+  private prewarmBuildings(): () => void {
+    const objs: THREE.Object3D[] = []; let i = 0;
+    const put = (m: THREE.Object3D) => {
+      m.traverse(o => { o.frustumCulled = false; });
+      m.position.set(this.cam.x + (i % 6) * 5 - 12, 0, this.cam.z + Math.floor(i / 6) * 5 - 6);
+      this.scene.add(m); objs.push(m); i++;
+    };
+    for (const id of Object.keys(BDEFS)) {
+      if (id === 'townhall' || !buildingFile(id) || !buildingModelReady(id)) continue; // градница уже в сцене (и у неё есть свет — новый источник заставил бы перекомпилировать всё)
+      const m = makeBuildingModel(id);
+      m.traverse(o => { if (o.userData.glass) o.visible = true; }); // шейдер ночных окон тоже компилируем заранее
+      put(m);
+    }
+    for (const m of this.input.prewarmGhosts()) put(m);
+    return () => { for (const o of objs) this.scene.remove(o); };
+  }
+  /** Файл модели догрузился: здания, стоявшие с заглушкой, получают настоящую модель. */
+  refreshModels(file: string) {
+    let n = 0;
+    for (const b of this.buildings) if (!b.dead && buildingFile(b.type) === file && b.model.userData.standin && b.swapModel()) n++;
+    if (n) { this.shForce = true; this.emit(); }
   }
 
   dispose() {
+    this.offModels?.();
+    sfx.detach();
     this.disposed = true; this.offSettings?.();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
@@ -447,6 +485,31 @@ export class Game {
     if (preDone) this.onBuilt(b, true);
     return b;
   }
+  /** Звено ограды на границе районов: тип, цепочка границы, номер первого звена (ворота занимают два звена). */
+  spawnWall(type: 'palisade' | 'gate', chain: number, k: number, preDone = false): Building {
+    const c = this.walls.chains[chain], span = type === 'gate' ? 2 : 1;
+    const geo = this.walls.geo(c, k, span, z => this.zones[z].owner === 1);
+    const h0 = this.world.heightAt(geo.x0, geo.z0), h1 = this.world.heightAt(geo.x1, geo.z1);
+    const seg: WallSeg = { chain, k: this.walls.wrap(c, k), span, ...geo, tilt: clamp(Math.atan2(h1 - h0, geo.len), -0.5, 0.5) };
+    const b = new Building(type, 0, 0, preDone, 0, seg);
+    b.group.position.set(b.x, Math.max(0, (h0 + h1) / 2 - 0.04), b.z); // землю под оградой не выравниваем — стена идёт по рельефу
+    b.zone = seg.zone;
+    for (const idx of seg.cells) {
+      if (!this.world.landGrid[idx]) continue;
+      const o = this.occ[idx];
+      if (!o) this.occ[idx] = b.id;
+      else if (type === 'gate') { const ob = this.buildingById(o); if (ob && ob.def.wall) this.occ[idx] = b.id; } // створки ворот открывают проход и там, где стык со стеной
+    }
+    for (const t of this.world.trees) { // деревья на линии ограды убираем
+      if (t.amt <= 0 || Math.abs(t.x - b.x) > seg.len || Math.abs(t.z - b.z) > seg.len) continue;
+      const vx = seg.x1 - seg.x0, vz = seg.z1 - seg.z0, f = clamp(((t.x - seg.x0) * vx + (t.z - seg.z0) * vz) / (vx * vx + vz * vz || 1), 0, 1);
+      if (Math.hypot(t.x - (seg.x0 + vx * f), t.z - (seg.z0 + vz * f)) < 1.2) { t.amt = 0; this.world.updateTree(t, this.seasonF % 4); }
+    }
+    this.walls.slotsOf(c, k, span).forEach(s => this.wallSlots.set(slotKey(chain, s), b));
+    this.scene.add(b.group); this.buildings.push(b);
+    if (preDone) this.onBuilt(b, true);
+    return b;
+  }
   buildingById(id: number) { return this.buildings.find(b => b.id === id); }
   spawnWorld() {
     const th = this.spawnBuilding('townhall', 18, 29, true);
@@ -528,7 +591,8 @@ export class Game {
     this.floatLayer.appendChild(d);
     setTimeout(() => d.remove(), 1400);
   }
-  notify(text: string, kind: Notice['kind'] = 'info') {
+  notify(text: string, kind: Notice['kind'] = 'info', quiet = false) {
+    if (!quiet) sfx.onNotice(kind);
     this.notices.push({ id: this.nid++, text, kind, t: performance.now() });
     if (this.notices.length > 7) this.notices.shift();
   }
@@ -626,7 +690,7 @@ export class Game {
   applyTechsAll() { for (const u of this.units) if (!u.dead) this.applyTechsTo(u); this.recalcCaps(); }
 
   /* ---------- бой ---------- */
-  damage(attacker: Unit | Building | null, target: Unit | Building, dmg: number) {
+  damage(attacker: Unit | Building | null, target: Unit | Building, dmg: number, ranged = false) {
     if ((target as any).dead) return;
     const isU = target instanceof Unit;
     const armor = isU ? this.armorOf(target as Unit) : 0;
@@ -636,6 +700,7 @@ export class Game {
       if (isU && (target as Unit).def.beast && attacker.kind === 'spearman') d *= 1.4;
     }
     target.hp -= d;
+    sfx.onHit(attacker, target, ranged || (attacker !== null && !(attacker instanceof Unit)));
     if (isU) {
       const t = target as Unit; t.lastHit = 0;
       if (attacker instanceof Unit) { t.provoked = attacker; }
@@ -650,6 +715,7 @@ export class Game {
   killUnit(u: Unit, by: Unit | null) {
     if (u.dead) return;
     u.dead = true; u.state = 'dead'; u.deadT = 0; u.hp = 0; u.killedBy = by; u.target = null; u.path = [];
+    sfx.onDeath(u);
     if (u.selected) { u.selected = false; this.input?.removeSel(u); }
     this.unassign(u, true);
     u.bar.visible = false;
@@ -676,10 +742,17 @@ export class Game {
   destroyBuilding(b: Building, voluntary = false) {
     if (b.dead) return;
     b.dead = true;
-    for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const idx = (b.cz + j) * GW + b.cx + i; if (this.occ[idx] === b.id) this.occ[idx] = 0; }
+    for (const idx of b.cells) if (this.occ[idx] === b.id) this.occ[idx] = 0;
+    if (b.seg) {
+      const c = this.walls.chains[b.seg.chain];
+      for (const s of this.walls.slotsOf(c, b.seg.k, b.seg.span)) if (this.wallSlots.get(slotKey(b.seg.chain, s)) === b) this.wallSlots.delete(slotKey(b.seg.chain, s));
+      // клетки, которые делили со снесённым звеном соседи, возвращаются соседям — в стене не остаётся прохода
+      for (const o of this.buildings) if (o !== b && !o.dead && o.seg) for (const idx of o.cells) if (!this.occ[idx] && this.world.landGrid[idx]) this.occ[idx] = o.id;
+    }
     for (const u of [...b.workers]) this.unassign(u);
     for (const u of b.builders) { u.order = { type: 'none' }; }
     this.puff(b.x, 1.5, b.z, 'dust', 16);
+    if (voluntary) sfx.onCancelBuild(b); else sfx.onCollapse(b);
     this.scene.remove(b.group);
     this.buildings = this.buildings.filter(x => x !== b);
     if (this.input.selBuilding === b) this.input.clearSel();
@@ -688,6 +761,7 @@ export class Game {
     if (b.type === 'townhall') this.finish('lose');
   }
   shoot(from: Unit | Building, target: Unit | Building, dmg: number, fx: number, fy: number, fz: number) {
+    sfx.onShoot(from);
     const m = new THREE.Mesh(cylG(0.02, 0.02, 0.6, 3), cm(0xe8d9a0));
     m.rotation.x = Math.PI / 2; m.castShadow = false;
     const g = new THREE.Group(); g.add(m); this.scene.add(g);
@@ -709,7 +783,7 @@ export class Game {
       _look.copy(_pos).sub(_prev); _look.y -= 0.001; _look.add(_pos);
       p.m.lookAt(_look);
       if (k >= 1) {
-        if (!(p.target as any).dead) this.damage(p.attacker, p.target, p.dmg);
+        if (!(p.target as any).dead) this.damage(p.attacker, p.target, p.dmg, true);
         this.scene.remove(p.m);
       } else this.projectiles[w++] = p;
     }
@@ -776,7 +850,7 @@ export class Game {
     if (b.zone !== 0 && b.def.cat === 'economy') this.stats.builtRemote++;
     if (b.def.needs === 'water') b.spot = this.findFishSpot(b);
     this.recalcCaps();
-    if (!silent) { this.notify(`${b.def.name} построено`, 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); }
+    if (!silent) { this.notify(`${b.def.name} построено`, 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); sfx.onBuilt(b); }
   }
   findFishSpot(b: Building) {
     let best: { x: number; z: number } | null = null, bd = 1e9;
@@ -815,7 +889,7 @@ export class Game {
           v.order = { type: 'none' }; v.ws = 'seek';
           orderMove(this, v, b.door.x + (Math.random() - 0.5) * 3, b.door.z + 1 + Math.random() * 2);
           this.stats.trained++; this.notify(`${v.name} — ${v.title.toLowerCase()} — ${v.female ? 'готова' : 'готов'} к бою`, 'good');
-          b.queue.shift(); this.puff(v.x, 1.5, v.z, 'gold', 6);
+          b.queue.shift(); this.puff(v.x, 1.5, v.z, 'gold', 6); sfx.onTrained(v);
         } else { b.stallMsg = 'Нет свободных жителей'; }
       } else b.stallMsg = '';
     }
@@ -824,7 +898,7 @@ export class Game {
       if (b.research.t >= b.research.total) {
         const t = TECHS.find(x => x.id === b.research!.id)!;
         this.techs.add(t.id); this.notify(`Изучено: ${t.name}`, 'good'); b.research = null; this.applyTechsAll();
-        this.puff(b.x, 3, b.z, 'gold', 14);
+        this.puff(b.x, 3, b.z, 'gold', 14); sfx.onTech();
       }
     }
     if (b.def.tower || b.type === 'townhall') { // градница стреляет со своей башни так же, как дозорная
@@ -962,7 +1036,8 @@ export class Game {
     const b = new THREE.Group(); add(b, cylG(0.1, 0.12, 6, 6), M.dark, 0, 3, 0); add(b, boxG(1.8, 1.2, 0.06), M.cloth, 1.0, 5.2, 0); add(b, cylG(0.34, 0.34, 0.07, 10), M.gold, 1.0, 5.2, 0.04).rotation.x = Math.PI / 2;
     b.position.set(p.x, this.world.heightAt(p.x, p.z), p.z); b.scale.setScalar(0.01); this.scene.add(b); z.banner = b;
     this.puff(p.x, 2, p.z, 'gold', 20);
-    this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good');
+    this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good', true);
+    sfx.onCapture();
   }
 
   /* ---------- туман войны ---------- */
@@ -1072,7 +1147,8 @@ export class Game {
         const t = this.townhall;
         const u = this.spawnUnit('villager', 'player', t.x + (Math.random() - 0.5) * 4, t.z + 6);
         this.puff(u.x, 1.5, u.z, 'heal', 8);
-        this.notify(`${u.female ? 'Родилась' : 'Родился'} ${u.name} — новый житель`, 'good');
+        this.notify(`${u.female ? 'Родилась' : 'Родился'} ${u.name} — новый житель`, 'good', true);
+        sfx.onBirth(u);
       }
     }
     // дичь восстанавливается
@@ -1107,7 +1183,7 @@ export class Game {
   }
 
   /* ---------- главный цикл ---------- */
-  finish(r: 'win' | 'lose') { if (this.over) return; this.over = r; this.paused = true; this.emit(); }
+  finish(r: 'win' | 'lose') { if (this.over) return; this.over = r; this.paused = true; sfx.onFinish(r === 'win'); this.emit(); }
   step(dt: number) {
     this.time += dt;
     this.econT += dt;
@@ -1161,6 +1237,8 @@ export class Game {
     }
     const text = [...cnt.values()].map(c => (c.n === 1 ? c.one : `${c.many} ×${c.n}`)).join(' · ');
     const changed = list.length !== this.invaders.length || text !== this.invaderText;
+    // рог тревоги: враги впервые вступили на нашу землю (или подошла новая волна)
+    if (this.started && list.length > 0 && (this.invaders.length === 0 || list.length >= this.invaders.length + 3)) sfx.onAlarm();
     this.invaders = list; this.invaderText = text;
     if (!list.length) this.invFocus = 0;
     if (changed) this.emit();
@@ -1197,6 +1275,7 @@ export class Game {
     }
     const sdt = this.paused ? 0 : real * this.speed;
     this.visuals(real, sdt);
+    sfx.update(this, real); // слушатель-камера, звуки работы, природа
     this.updateShadowSchedule(real);
     this.renderFrame(real);
     if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать

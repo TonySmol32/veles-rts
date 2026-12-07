@@ -5,6 +5,7 @@ import type { Building, Unit } from '../game/entities';
 import { BDEFS, BUILD_ORDER, CAT_NAME, NEED_TEXT, PROFS, TECHS, TRADE_PRICES, UDEFS, ZONES, RES_LIST, type BCat, type ProfId, type Res } from '../game/defs';
 import { offerLeshy } from '../game/story';
 import { orderMove } from '../game/ai';
+import { sfx } from '../game/sfx';
 import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
 import { GW, GH, W, H, CS } from '../game/world';
 import { Crosshair, Hammer, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints, Home, Wheat, Sparkles } from 'lucide-react';
@@ -530,7 +531,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                 <Tip tip={<div>Улучшение до уровня {b.level + 1}: +30% к добыче, +1 место, +30% прочности{d.housing ? ', больше жилья' : ''}<div className="mt-1"><CostRow cost={up} g={g} /></div></div>}>
                   <button className={`btn gold !text-xs ${g.canAfford(up) ? '' : 'off'}`} onClick={() => {
                     if (!g.canAfford(up)) return g.notify('Не хватает ресурсов для улучшения', 'warn');
-                    g.pay(up); b.level++; b.maxHp *= 1.3; b.hp = b.maxHp; g.recalcCaps(); g.puff(b.x, 3, b.z, 'gold', 16); g.notify(`${d.name}: уровень ${b.level}`, 'good'); g.emit();
+                    g.pay(up); b.level++; b.maxHp *= 1.3; b.hp = b.maxHp; g.recalcCaps(); g.puff(b.x, 3, b.z, 'gold', 16); sfx.onBuilt(b); g.notify(`${d.name}: уровень ${b.level}`, 'good'); g.emit();
                   }}><ArrowUpCircle size={14} /> Улучшить <CostRow cost={up} g={g} size={11} /></button>
                 </Tip>
               )}

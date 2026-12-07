@@ -4,7 +4,7 @@ import { BDEFS, BUILD_ORDER, CAT_NAME, RES_LIST, SEASONS, type BCat, type Res } 
 import { useGame, CostRow, ResIcon } from './common';
 import { Minimap, SelectionContent, selectionTitle } from './Panels';
 import { Objectives, Notices, EventCard, AttackAlert } from './HUD';
-import { MusicToggle } from './MusicToggle';
+import { MusicToggle, SfxToggle } from './MusicToggle';
 import { Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, HelpCircle, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home } from 'lucide-react';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
@@ -157,6 +157,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
                     <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} /> К поселению</button>
                     <button className="mrow" onClick={() => { onHelp(); setMoreOpen(false); }}><HelpCircle size={18} /> Справка</button>
                     <MusicToggle row />
+                    <SfxToggle row />
                     <div className="flex gap-1 pt-1 border-t border-white/10">
                       {[1, 2, 4].map(s => <button key={s} className={`btn flex-1 !min-h-[42px] ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
                     </div>

@@ -4,7 +4,7 @@ import { RES_LIST, SEASONS, SEASON_LEN, type Res } from '../game/defs';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, Tip } from './common';
 import { Pause, Play, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake } from 'lucide-react';
-import { MusicToggle } from './MusicToggle';
+import { MusicToggle, SfxToggle } from './MusicToggle';
 import { OrnBand, SvgDefs } from './MainMenu';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
@@ -74,6 +74,7 @@ export function TopBar({ g, parties, onMenu, onHelp, onRes, onPop, onLands, onDi
 
         <div className="hud-sep" />
         <MusicToggle bare />
+        <SfxToggle bare />
         <button className="tb-btn dim" title="Справка" onClick={onHelp}><HelpCircle size={16} /></button>
         <button className="tb-btn dim" title="Меню (Esc)" onClick={onMenu}><Menu size={16} /></button>
       </div>
@@ -185,10 +186,13 @@ export function PlacementBanner({ g }: { g: Game }) {
       <div className="flex items-center justify-center gap-3">
         <span className="font-title text-sm text-amber-200">{p.name}</span>
         {g.input.placeMsg ? <span className="text-red-300 font-semibold">✖ {g.input.placeMsg}</span> : <span className="text-emerald-300 font-semibold">✔ Можно строить</span>}
+        {(p.wall || p.gate) && g.input.wallInfo && <span className="text-amber-100/90">{g.input.wallInfo}</span>}
       </div>
       <div className="mt-0.5 flex items-center justify-center gap-2 text-[11px] text-slate-400">
-        <span>ЛКМ — поставить · <b className="text-amber-200/90">Колесо</b> / <b className="text-amber-200/90">R</b> — повернуть · ПКМ / Esc — отмена</span>
-        <button className="vm-cbtn dark pointer-events-auto !min-h-0 !py-0.5 !px-2 !text-xs inline-flex items-center gap-1" onClick={() => g.input.rotatePlacing()} title="Повернуть (колесо мыши / R)"><RotateCw size={12} /> {(g.input.placeRot * 90) % 360}°</button>
+        {p.wall || p.gate
+          ? <span>ЛКМ по <b className="text-amber-200/90">золотой границе</b> — {p.wall ? 'поставить звено · следующий клик до 5 звеньев от последнего достроит стену' : 'поставить ворота (2 звена, заменят частокол)'} · ПКМ / Esc — отмена</span>
+          : <span>ЛКМ — поставить · <b className="text-amber-200/90">Колесо</b> / <b className="text-amber-200/90">R</b> — повернуть · ПКМ / Esc — отмена</span>}
+        {!(p.wall || p.gate) && <button className="vm-cbtn dark pointer-events-auto !min-h-0 !py-0.5 !px-2 !text-xs inline-flex items-center gap-1" onClick={() => g.input.rotatePlacing()} title="Повернуть (колесо мыши / R)"><RotateCw size={12} /> {(g.input.placeRot * 90) % 360}°</button>}
       </div>
     </div>
   );

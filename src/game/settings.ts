@@ -12,6 +12,27 @@ export interface Settings {
   music: boolean;
   /** громкость музыки, 0…1 (на слух применяется с квадратичной кривой — см. music.ts) */
   musicVolume: number;
+  /* ---- звуковые эффекты (src/game/sfx) ---- */
+  /** звуковые эффекты включены */
+  sfx: boolean;
+  /** общая громкость эффектов, 0…1 (квадратичная кривая) */
+  sfxVolume: number;
+  /** интерфейс и уведомления: клики, колокольчики, рог тревоги, зачёркивание заданий */
+  sfxUiVolume: number;
+  /** шаги и звон снаряжения при выборе и приказах (голосов в игре больше нет) */
+  sfxVoiceVolume: number;
+  /** звуки мира: стройка, добыча, охота, бой, выбор зданий */
+  sfxWorldVolume: number;
+  /** природа: птицы, сверчки, ветер, потрескивание костра */
+  sfxAmbientVolume: number;
+  /** реплики людей («хм», «ой», «гой!») при выделении и приказах */
+  sfxVoices: boolean;
+  /** объёмный звук: панорама по экрану, дальний звук глуше, эхо зависит от местности */
+  sfxSpatial: boolean;
+  /** 3D-звук по головной передаче (HRTF): лево/право, верх/низ и «спереди/сзади» — лучше всего в наушниках; выключено — простая стерео-панорама для колонок */
+  sfxHrtf: boolean;
+  /** поменять левый и правый каналы местами: на случай, если звук идёт с противоположной стороны (перепутаны каналы устройства / наушники надеты наоборот) */
+  sfxSwapLR: boolean;
 }
 
 export const isTouchDevice = () =>
@@ -27,6 +48,16 @@ const defaults = (): Settings => ({
   menuAnim: true,
   music: true,
   musicVolume: 0.6,
+  sfx: true,
+  sfxVolume: 0.8,
+  sfxUiVolume: 0.8,
+  sfxVoiceVolume: 0.85,
+  sfxWorldVolume: 0.85,
+  sfxAmbientVolume: 0.6,
+  sfxVoices: true,
+  sfxSpatial: true,
+  sfxHrtf: true,
+  sfxSwapLR: false,
 });
 
 function load(): Settings {
