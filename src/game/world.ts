@@ -17,7 +17,7 @@ import { blob, mergeAll, ramp, pal3, type ColorFn } from './stylize';
 
 export const W = 160, H = 110, CS = 2, GW = 80, GH = 55;
 /** пикселей на единицу карты в текстуре границ зон */
-const BORDER_PX = 6;
+const BORDER_PX = 8;
 /** Сколько деревьев растёт (множитель плотности): ≈ вдвое меньше прежнего. */
 const FOREST_K = 1.05;
 /** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2.
@@ -895,6 +895,7 @@ export class World {
       if (cx + 1 < GW && this.zoneGrid[i + 1] !== a && this.landGrid[i + 1]) { this.borderLines.push([(cx + 1) * CS, cz * CS, (cx + 1) * CS, (cz + 1) * CS]); this.borderSegs.push([a, this.zoneGrid[i + 1]]); }
       if (cz + 1 < GH && this.zoneGrid[i + GW] !== a && this.landGrid[i + GW]) { this.borderLines.push([cx * CS, (cz + 1) * CS, (cx + 1) * CS, (cz + 1) * CS]); this.borderSegs.push([a, this.zoneGrid[i + GW]]); }
     }
+    this.borderChains = this.chainBorders();
     const S = BORDER_PX;
     this.borderCv = document.createElement('canvas'); this.borderCv.width = W * S; this.borderCv.height = H * S;
     this.borderTex = new THREE.CanvasTexture(this.borderCv); this.borderTex.colorSpace = THREE.SRGBColorSpace; this.borderTex.anisotropy = 4;
@@ -902,11 +903,69 @@ export class World {
     this.terrainU.uBorder.value = this.borderTex;
     this.setBorderColors(ZONES.map(() => 0), ZONES.map(() => false));
   }
+  /** Границы зон как плавные кривые. Зоны лежат на клеточной сетке 2×2 ед., и «сырая» граница — лесенка из прямых углов.
+   *  Отрезки одной пары зон склеиваются в цепочки (до стыков трёх зон / берега), затем каждая цепочка сглаживается:
+   *  несколько проходов усреднения вершин (лесенка превращается в плавную дугу, концы на стыках неподвижны)
+   *  и два шага срезания углов Чайкина. На игру это не влияет — зоны по-прежнему считаются по клеткам. */
+  borderChains: { a: number; b: number; closed: boolean; pts: [number, number][] }[] = [];
+  private chainBorders() {
+    const byPair = new Map<string, number[]>();
+    this.borderSegs.forEach(([a, b], s) => { const k = a < b ? `${a}|${b}` : `${b}|${a}`; let l = byPair.get(k); if (!l) byPair.set(k, l = []); l.push(s); });
+    const smooth = (path: [number, number][], closed: boolean): [number, number][] => {
+      let P = path.map(p => [p[0], p[1]] as [number, number]);
+      if (closed) P.pop(); // последняя точка повторяет первую
+      for (let it = 0; it < 6; it++) {
+        const n = P.length, Q = P.map(p => [p[0], p[1]] as [number, number]);
+        for (let i = 0; i < n; i++) {
+          if (!closed && (i === 0 || i === n - 1)) continue;
+          const p0 = P[(i - 1 + n) % n], p2 = P[(i + 1) % n];
+          Q[i] = [(p0[0] + 2 * P[i][0] + p2[0]) / 4, (p0[1] + 2 * P[i][1] + p2[1]) / 4];
+        }
+        P = Q;
+      }
+      for (let it = 0; it < 2; it++) {
+        const n = P.length, R: [number, number][] = [];
+        if (!closed) R.push(P[0]);
+        for (let i = 0; i < (closed ? n : n - 1); i++) {
+          const p = P[i], q = P[(i + 1) % n];
+          R.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]);
+        }
+        if (!closed) R.push(P[n - 1]);
+        P = R;
+      }
+      if (closed) P.push(P[0]);
+      return P;
+    };
+    const out: { a: number; b: number; closed: boolean; pts: [number, number][] }[] = [];
+    for (const [k, segs] of byPair) {
+      const [za, zb] = k.split('|').map(Number);
+      const adj = new Map<string, { to: string; s: number }[]>(), pos = new Map<string, [number, number]>();
+      const add = (u: string, v: string, s: number) => { let l = adj.get(u); if (!l) adj.set(u, l = []); l.push({ to: v, s }); };
+      for (const s of segs) {
+        const [x0, z0, x1, z1] = this.borderLines[s], u = `${x0},${z0}`, v = `${x1},${z1}`;
+        pos.set(u, [x0, z0]); pos.set(v, [x1, z1]); add(u, v, s); add(v, u, s);
+      }
+      const used = new Set<number>();
+      const walk = (start: string) => {
+        const path = [start]; let cur = start;
+        for (;;) {
+          const nx = adj.get(cur)!.find(e => !used.has(e.s)); if (!nx) break;
+          used.add(nx.s); path.push(nx.to); cur = nx.to;
+          if (cur === start || adj.get(cur)!.length !== 2) break;
+        }
+        const closed = path.length > 3 && path[0] === path[path.length - 1];
+        out.push({ a: za, b: zb, closed, pts: smooth(path.map(id => pos.get(id)!), closed) });
+      };
+      for (const [v, l] of adj) if (l.length !== 2) while (adj.get(v)!.some(e => !used.has(e.s))) walk(v); // открытые цепочки: от стыков и концов
+      for (const s of segs) if (!used.has(s)) walk(`${this.borderLines[s][0]},${this.borderLines[s][1]}`); // замкнутые кольца
+    }
+    return out;
+  }
   setBorderColors(own: number[], hostile: boolean[]) {
     const ctx = this.borderCv.getContext('2d')!, S = BORDER_PX;
     ctx.clearRect(0, 0, this.borderCv.width, this.borderCv.height);
-    const groups = new Map<string, { segs: number[]; internal: boolean }>();
-    this.borderSegs.forEach(([a, b], s) => {
+    const groups = new Map<string, { chains: number[]; internal: boolean }>();
+    this.borderChains.forEach(({ a, b }, ci) => {
       const oa = own[a], ob = own[b], o = Math.max(oa, ob);
       const hz = hostile[a] || hostile[b];
       const bothOwned = oa > 0.5 && ob > 0.5; // оба района принадлежат игроку — внутренняя граница
@@ -925,18 +984,22 @@ export class World {
         r = lerp(r, 214, o); g = lerp(g, 74, o); bl = lerp(bl, 54, o);
       }
       const key = `${Math.round(r / 6) * 6},${Math.round(g / 6) * 6},${Math.round(bl / 6) * 6}|${bothOwned ? 1 : 0}`;
-      let entry = groups.get(key); if (!entry) groups.set(key, entry = { segs: [], internal: bothOwned }); entry.segs.push(s);
+      let entry = groups.get(key); if (!entry) groups.set(key, entry = { chains: [], internal: bothOwned }); entry.chains.push(ci);
     });
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const passesNormal: [number, number][] = [[3.2, 0.04], [1.5, 0.085], [0.6, 0.22], [0.18, 0.3]];
-    // внутренние границы тоньше и бледнее
-    const passesInternal: [number, number][] = [[1.8, 0.02], [0.8, 0.04], [0.3, 0.1]];
+    // мягкое гало + тонкая сердцевина; внутренние границы тоньше и бледнее
+    const passesNormal: [number, number][] = [[3.4, 0.04], [1.7, 0.085], [0.7, 0.2], [0.24, 0.3]];
+    const passesInternal: [number, number][] = [[1.9, 0.02], [0.9, 0.04], [0.34, 0.1]];
     for (const [key, entry] of groups) {
       const colorKey = key.split('|')[0];
       const passes = entry.internal ? passesInternal : passesNormal;
       for (const [wd, al] of passes) {
         ctx.beginPath();
-        for (const s of entry.segs) { const [x0, z0, x1, z1] = this.borderLines[s]; ctx.moveTo(x0 * S, z0 * S); ctx.lineTo(x1 * S, z1 * S); }
+        for (const ci of entry.chains) {
+          const { pts, closed } = this.borderChains[ci];
+          pts.forEach(([x, z], i) => (i ? ctx.lineTo(x * S, z * S) : ctx.moveTo(x * S, z * S)));
+          if (closed) ctx.closePath();
+        }
         ctx.strokeStyle = `rgba(${colorKey},${al})`; ctx.lineWidth = wd * S; ctx.stroke();
       }
     }
@@ -1011,7 +1074,9 @@ export class World {
     }
     for (const c of this.scatter) {
       const d = Math.hypot(cx - c.cx, cy - 1, cz - c.cz) - 12;
-      c.mesh.visible = d < c.maxD * (c.kind === 'pebble' ? 1 : 0.6 + 0.4 * this.grassQ) && (c.kind === 'pebble' || this.grassOn) && this.grassQ > 0.3;
+      // галька видна всегда (отсекается только рамкой камеры): раньше целые куски гальки исчезали при отдалении и в «низком» качестве
+      // и это сильно бросалось в глаза. Папоротники и кусты — по-прежнему по дальности и качеству.
+      c.mesh.visible = c.kind === 'pebble' || (d < c.maxD * (0.6 + 0.4 * this.grassQ) && this.grassOn && this.grassQ > 0.3);
     }
   }
   /** цвет пучка = цвет земли в этой точке (сезонный) × светлее × свой оттенок; зимой под снегом травы не видно */

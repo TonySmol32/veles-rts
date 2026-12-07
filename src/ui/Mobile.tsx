@@ -4,9 +4,8 @@ import { BDEFS, BUILD_ORDER, CAT_NAME, RES_LIST, SEASONS, type BCat, type Res } 
 import { useGame, CostRow, ResIcon } from './common';
 import { Minimap, SelectionContent, selectionTitle } from './Panels';
 import { Objectives, Notices, EventCard, AttackAlert } from './HUD';
-import { fullscreenSupported, toggleFullscreen, useFullscreen } from '../game/fullscreen';
 import { MusicToggle } from './MusicToggle';
-import { Maximize, Minimize, Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, HelpCircle, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home } from 'lucide-react';
+import { Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, HelpCircle, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home } from 'lucide-react';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
@@ -38,7 +37,6 @@ const Fab = ({ icon, label, on, onClick, gold }: { icon: React.ReactNode; label:
 
 export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, onMenu }: Props) {
   useGame(g);
-  const fs = useFullscreen();
   const [buildOpen, setBuildOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
@@ -68,7 +66,6 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
       <div className="absolute top-0 inset-x-0 p-1.5 flex flex-col gap-1.5" style={{ paddingTop: 'max(6px, env(safe-area-inset-top))', paddingLeft: 'max(6px, env(safe-area-inset-left))', paddingRight: 'max(6px, env(safe-area-inset-right))' }}>
         <div className="flex flex-wrap items-center gap-1.5">
           <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={onMenu} aria-label="Меню"><Menu size={22} /></button>
-          {fullscreenSupported() && <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={() => toggleFullscreen()} aria-label="На весь экран">{fs ? <Minimize size={20} /> : <Maximize size={20} />}</button>}
           <div className={`${box} h-11 flex items-center gap-1.5 px-2.5`}>
             <SI size={20} color={SEASON_COLOR[g.season]} />
             <div className="leading-none">

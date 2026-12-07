@@ -1,4 +1,5 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Wheat, TreePine, Mountain, Pickaxe, Coins, Hexagon, PawPrint, Sparkles, Hammer } from 'lucide-react';
 import type { Game } from '../game/game';
 import type { Unit } from '../game/entities';
@@ -92,11 +93,27 @@ export function Bar({ v, color = '#e8c26a', h = 8, label }: { v: number; color?:
   );
 }
 
-export function Tip({ children, tip, side = 'top' }: { children: ReactNode; tip: ReactNode; side?: 'top' | 'bottom' | 'left' }) {
+type TipSide = 'top' | 'bottom' | 'left' | 'bottom-start' | 'bottom-end';
+const TIP_W = 256;
+/** Подсказка при наведении. Рисуется через портал в <body> с fixed-позицией, поэтому её не обрезают
+ *  прокручиваемые контейнеры (меню строительства, панель выбора) и не сдвигают окна с backdrop-filter. */
+export function Tip({ children, tip, side = 'top' }: { children: ReactNode; tip: ReactNode; side?: TipSide }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [r, setR] = useState<DOMRect | null>(null);
+  let box: React.CSSProperties | null = null;
+  if (r) {
+    const vw = window.innerWidth, vh = window.innerHeight, clampX = (x: number) => Math.max(8, Math.min(vw - TIP_W - 8, x));
+    box = { position: 'fixed', width: TIP_W, zIndex: 9999 };
+    if (side === 'top') { box.left = clampX(r.left + r.width / 2 - TIP_W / 2); box.bottom = vh - r.top + 8; }
+    else if (side === 'bottom') { box.left = clampX(r.left + r.width / 2 - TIP_W / 2); box.top = r.bottom + 8; }
+    else if (side === 'bottom-start') { box.left = clampX(r.left); box.top = r.bottom + 12; }
+    else if (side === 'bottom-end') { box.left = clampX(r.right - TIP_W); box.top = r.bottom + 12; }
+    else { box.left = clampX(r.left - TIP_W - 8); box.top = Math.max(8, r.top); }
+  }
   return (
-    <div className="relative group" style={{ zIndex: 'auto' }}>
+    <div ref={ref} className="relative" onPointerEnter={() => setR(ref.current?.getBoundingClientRect() ?? null)} onPointerLeave={() => setR(null)}>
       {children}
-      <div className={`pointer-events-none absolute hidden group-hover:block w-64 panel panel-gold p-3 text-xs leading-snug ${side === 'top' ? 'bottom-full mb-2 left-1/2 -translate-x-1/2' : side === 'bottom' ? 'top-full mt-2 left-1/2 -translate-x-1/2' : 'right-full mr-2 top-0'}`} style={{ zIndex: 9999 }}>{tip}</div>
+      {box && createPortal(<div className="pointer-events-none panel panel-gold p-3 text-xs leading-snug text-[#e9e4d6]" style={box}>{tip}</div>, document.body)}
     </div>
   );
 }
@@ -107,13 +124,13 @@ export function ModalShell({ title, icon, onClose, children, width = 760, footer
   return (
     <div className="modal-area z-40 flex items-start justify-center pt-3 pb-2 bg-black/30 pointer-events-auto" onMouseDown={onClose} onContextMenu={e => { e.preventDefault(); onClose(); }}>
       <div className="panel panel-gold pop-in flex flex-col max-h-full overflow-hidden" style={{ width, maxWidth: '96vw' }} onMouseDown={e => e.stopPropagation()} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}>
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/10">
+        <div className="flex items-center gap-2 px-5 py-2.5 border-b border-[#e8c26a]/15">
           {icon}
           <div className="font-title text-xl text-amber-200 flex-1 leading-none">{title}</div>
-          <button className="btn !p-1.5 !min-w-[40px]" onClick={onClose} title="Закрыть (Esc)">✕</button>
+          <button className="btn !p-1 !min-w-[32px]" onClick={onClose} title="Закрыть (Esc)">✕</button>
         </div>
-        <div className="overflow-y-auto p-4 flex-1">{children}</div>
-        {footer && <div className="px-4 py-2.5 border-t border-white/10">{footer}</div>}
+        <div className="overflow-y-auto px-5 py-4 flex-1">{children}</div>
+        {footer && <div className="px-5 py-2.5 border-t border-[#e8c26a]/15">{footer}</div>}
       </div>
     </div>
   );

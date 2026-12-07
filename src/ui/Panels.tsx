@@ -7,47 +7,106 @@ import { offerLeshy } from '../game/story';
 import { orderMove } from '../game/ai';
 import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
 import { GW, GH, W, H, CS } from '../game/world';
-import { Crosshair, Hammer, Shield, Swords, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp } from 'lucide-react';
+import { Crosshair, Hammer, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints, Home, Wheat, Sparkles } from 'lucide-react';
+
+/** высота нижних карточек (миникарта, выбор, строительство) — у всех одна */
+export const DOCK_H = 172;
 
 /* ---------------- Миникарта ---------------- */
+const MM_W = 232, MM_H = 160;
+
+/** Бесшовная текстура дымки: fbm-шум на периодических решётках. Создаётся один раз. */
+let mistTile: HTMLCanvasElement | null = null;
+function getMistTile(): HTMLCanvasElement {
+  if (mistTile) return mistTile;
+  const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d')!, img = c.createImageData(S, S);
+  let seed = 90210; const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const amp = [0.5, 0.28, 0.14, 0.08];
+  const octs = [4, 8, 16, 32].map(n => ({ n, a: Array.from({ length: n * n }, rnd) }));
+  const sm = (t: number) => t * t * (3 - 2 * t);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v = 0;
+    octs.forEach((o, k) => {
+      const fx = (x / S) * o.n, fy = (y / S) * o.n, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = sm(fx - x0), ty = sm(fy - y0);
+      const X0 = x0 % o.n, Y0 = y0 % o.n, X1 = (x0 + 1) % o.n, Y1 = (y0 + 1) % o.n;
+      const p00 = o.a[Y0 * o.n + X0], p10 = o.a[Y0 * o.n + X1], p01 = o.a[Y1 * o.n + X0], p11 = o.a[Y1 * o.n + X1];
+      v += amp[k] * (p00 + (p10 - p00) * tx + (p01 - p00) * ty + (p00 - p10 - p01 + p11) * tx * ty);
+    });
+    v = Math.max(0, Math.min(1, (v - 0.3) * 2.2)); // облака с просветами между ними
+    const o = (y * S + x) * 4; img.data[o] = 170; img.data[o + 1] = 198; img.data[o + 2] = 222; img.data[o + 3] = Math.round(v * 255);
+  }
+  c.putImageData(img, 0, 0); mistTile = cv; return cv;
+}
+
 export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const fogCv = useRef<HTMLCanvasElement | null>(null);
-  const ownCv = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef(false);
-  const Wp = 232, Hp = 160;
   useEffect(() => {
-    const draw = () => {
-      const cv = ref.current; if (!cv) return;
-      const c = cv.getContext('2d')!;
-      c.imageSmoothingEnabled = true;
-      c.clearRect(0, 0, Wp, Hp);
-      c.fillStyle = '#05080c'; c.fillRect(0, 0, Wp, Hp);
-      c.drawImage(g.minimapBase, 0, 0, Wp, Hp);
-      if (!ownCv.current) { ownCv.current = document.createElement('canvas'); ownCv.current.width = GW; ownCv.current.height = GH; }
-      if (!fogCv.current) { fogCv.current = document.createElement('canvas'); fogCv.current.width = GW; fogCv.current.height = GH; }
-      const oc = ownCv.current.getContext('2d')!, fc = fogCv.current.getContext('2d')!;
-      const oi = oc.createImageData(GW, GH), fi = fc.createImageData(GW, GH);
+    const cv = ref.current; if (!cv) return;
+    const c = cv.getContext('2d')!;
+    const mk = (w: number, h: number) => { const k = document.createElement('canvas'); k.width = w; k.height = h; return k; };
+    const ownCv = mk(GW, GH), maskCv = mk(GW, GH), mist = mk(MM_W, MM_H);
+    const oc = ownCv.getContext('2d')!, kc = maskCv.getContext('2d')!, mc = mist.getContext('2d')!;
+    const own = oc.createImageData(GW, GH), mask = kc.createImageData(GW, GH);
+    const A = new Float32Array(GW * GH), B = new Float32Array(GW * GH);
+    const pat = mc.createPattern(getMistTile(), 'repeat')!;
+    const TILE = 128;
+
+    /* раз в 250 мс: что принадлежит нам и где лежит дымка (неизведано — густая, изведано, но не видно — лёгкая) */
+    const rebuild = () => {
       const f = g.world.fog;
       for (let i = 0; i < GW * GH; i++) {
-        const z = g.world.zoneGrid[i], own = g.zones[z].owner === 1 && g.world.landGrid[i];
-        oi.data[i * 4] = 255; oi.data[i * 4 + 1] = 215; oi.data[i * 4 + 2] = 90; oi.data[i * 4 + 3] = own ? 55 : 0;
-        fi.data[i * 4 + 3] = f.visible[i] ? 0 : f.explored[i] ? 120 : 245; fi.data[i * 4] = 4; fi.data[i * 4 + 1] = 8; fi.data[i * 4 + 2] = 12;
+        const z = g.world.zoneGrid[i], mine = g.zones[z].owner === 1 && g.world.landGrid[i];
+        own.data[i * 4] = 255; own.data[i * 4 + 1] = 215; own.data[i * 4 + 2] = 90; own.data[i * 4 + 3] = mine ? 52 : 0;
+        A[i] = f.visible[i] ? 0 : f.explored[i] ? 0.4 : 0.94;
       }
-      oc.putImageData(oi, 0, 0); fc.putImageData(fi, 0, 0);
-      c.drawImage(ownCv.current, 0, 0, Wp, Hp);
-      // границы зон
-      c.strokeStyle = 'rgba(255,255,255,0.18)'; c.lineWidth = 1;
-      c.fillStyle = 'rgba(0,0,0,0)';
-      c.drawImage(fogCv.current, 0, 0, Wp, Hp);
-      const sx = Wp / W, sy = Hp / H;
-      for (const b of g.buildings) { if (b.dead) continue; c.fillStyle = '#d8c08a'; c.fillRect(b.x * sx - 2, b.z * sy - 2, 4, 4); }
+      for (let pass = 0; pass < 2; pass++) { // размытие 3×3: края дымки мягкие, без «пикселей» карты
+        for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+          let sum = 0, n = 0;
+          for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= GH) continue; for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= GW) continue; sum += A[yy * GW + xx]; n++; } }
+          B[y * GW + x] = sum / n;
+        }
+        A.set(B);
+      }
+      for (let i = 0; i < GW * GH; i++) { mask.data[i * 4] = 255; mask.data[i * 4 + 1] = 255; mask.data[i * 4 + 2] = 255; mask.data[i * 4 + 3] = Math.round(A[i] * 255); }
+      oc.putImageData(own, 0, 0); kc.putImageData(mask, 0, 0);
+    };
+
+    /* живая дымка: тёмно-синяя основа и два слоя облаков, плывущие в разные стороны */
+    const drawMist = (sec: number) => {
+      mc.globalCompositeOperation = 'source-over'; mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, MM_W, MM_H);
+      const base = mc.createLinearGradient(0, 0, MM_W, MM_H); base.addColorStop(0, '#243746'); base.addColorStop(1, '#172532');
+      mc.fillStyle = base; mc.fillRect(0, 0, MM_W, MM_H);
+      const layer = (scale: number, vx: number, vy: number, alpha: number) => {
+        const span = TILE * scale, ox = (vx * sec) % span, oy = (vy * sec) % span;
+        mc.globalAlpha = alpha * (0.88 + 0.12 * Math.sin(sec * 0.45 + scale * 3));
+        mc.setTransform(scale, 0, 0, scale, ox, oy); mc.fillStyle = pat;
+        mc.fillRect(-ox / scale - TILE, -oy / scale - TILE, MM_W / scale + TILE * 2, MM_H / scale + TILE * 2);
+      };
+      layer(1.55, 4.5, 1.2, 0.78); layer(0.9, -3, 2.6, 0.5);
+      mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalAlpha = 1;
+      mc.globalCompositeOperation = 'destination-in'; mc.imageSmoothingEnabled = true; mc.drawImage(maskCv, 0, 0, MM_W, MM_H);
+      mc.globalCompositeOperation = 'source-over';
+    };
+
+    const diamond = (x: number, y: number, r: number) => { c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fill(); };
+    const draw = (now: number) => {
+      c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+      c.drawImage(g.minimapBase, 0, 0, MM_W, MM_H);
+      c.drawImage(ownCv, 0, 0, MM_W, MM_H);
+      drawMist(now / 1000);
+      c.drawImage(mist, 0, 0);
+      const sx = MM_W / W, sy = MM_H / H;
+      c.fillStyle = '#e6cf94';
+      for (const b of g.buildings) { if (b.dead) continue; diamond(b.x * sx, b.z * sy, 2.6); }
       for (const z of g.zones) { if (z.explored > 0.1 && z.owner === 0 && z.hostile > 0) { c.fillStyle = 'rgba(255,60,50,.9)'; c.beginPath(); c.arc(z.def.cx * sx, z.def.cz * sy, 3, 0, 7); c.fill(); } }
+      const dot = (x: number, y: number, r: number, col: string) => { c.fillStyle = col; c.beginPath(); c.arc(x * sx, y * sy, r, 0, 7); c.fill(); };
       for (const u of g.units) {
         if (u.dead) continue;
-        if (u.team === 'player') { c.fillStyle = u.isSoldier ? '#ffe08a' : '#8ff0a8'; c.fillRect(u.x * sx - 1.5, u.z * sy - 1.5, 3, 3); }
-        else if (g.cellVisible(u.x, u.z) && (u.team === 'enemy' || u.flags.hostile)) { c.fillStyle = '#ff4a3a'; c.fillRect(u.x * sx - 1.5, u.z * sy - 1.5, 3, 3); }
-        else if (u.kind === 'leshy' && g.cellVisible(u.x, u.z)) { c.fillStyle = '#6aff8a'; c.fillRect(u.x * sx - 2, u.z * sy - 2, 4, 4); }
+        if (u.team === 'player') dot(u.x, u.z, 1.7, u.isSoldier ? '#ffe08a' : '#8ff0a8');
+        else if (g.cellVisible(u.x, u.z) && (u.team === 'enemy' || u.flags.hostile)) dot(u.x, u.z, 1.8, '#ff4a3a');
+        else if (u.kind === 'leshy' && g.cellVisible(u.x, u.z)) dot(u.x, u.z, 2.2, '#6aff8a');
       }
       // камера
       const cm = g.cam, hw = cm.dist * 0.75, hh = cm.dist * 0.5;
@@ -55,11 +114,20 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
         const cy = Math.cos(cm.yaw), sn = Math.sin(cm.yaw);
         return [(cm.x + x * cy + z * sn) * sx, (cm.z - x * sn + z * cy) * sy];
       });
-      c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.stroke();
+      c.save(); c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = 1.3; c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 3; c.lineJoin = 'round';
+      c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.stroke(); c.restore();
     };
-    draw();
-    const id = setInterval(draw, 250);
-    return () => clearInterval(id);
+
+    let raf = 0, lastDraw = 0, lastBuild = -1e9;
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      if (now - lastDraw < 40) return; // ~25 кадров/с — дымке хватает
+      lastDraw = now;
+      if (now - lastBuild > 250) { lastBuild = now; rebuild(); }
+      draw(now);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
   }, [g]);
   const handle = (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -71,9 +139,9 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
     } else g.centerOn(x, z, true);
   };
   return (
-    <div className="panel panel-gold p-1.5 pointer-events-auto" onContextMenu={e => e.preventDefault()}>
-      <div className="wc-frame" style={{ width: compact ? 200 : Wp, height: compact ? 138 : Hp }}>
-        <canvas ref={ref} width={Wp} height={Hp} className="block cursor-crosshair" style={{ width: '100%', height: '100%', touchAction: 'none' }}
+    <div className={`panel panel-gold panel-slim pointer-events-auto ${compact ? 'p-2' : 'w-full p-2.5'}`} style={compact ? undefined : { height: DOCK_H }} onContextMenu={e => e.preventDefault()}>
+      <div className="mm-frame" style={{ width: compact ? 200 : '100%', height: compact ? 138 : '100%' }}>
+        <canvas ref={ref} width={MM_W} height={MM_H} className="block cursor-crosshair" style={{ width: '100%', height: '100%', touchAction: 'none' }}
           onPointerDown={e => { drag.current = true; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); handle(e as any); }} onPointerMove={e => { if (drag.current && (e.buttons === 1 || e.pointerType === 'touch')) handle(e as any); }}
           onPointerUp={() => (drag.current = false)} onPointerCancel={() => (drag.current = false)} onContextMenu={e => { if ((e.nativeEvent as any).pointerType !== 'touch') handle(e); else e.preventDefault(); }} />
       </div>
@@ -89,7 +157,7 @@ export function BuildPanel({ g }: { g: Game }) {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(BUILD_COLLAPSE_KEY) === '1'; } catch { return false; } });
   const setCol = (v: boolean) => { setCollapsed(v); try { localStorage.setItem(BUILD_COLLAPSE_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
   const cats: BCat[] = ['housing', 'economy', 'military', 'magic'];
-  const catIcon: Record<BCat, string> = { housing: '🏠', economy: '🌾', military: '⚔️', magic: '🔮' };
+  const CatIcon: Record<BCat, typeof Home> = { housing: Home, economy: Wheat, military: Swords, magic: Sparkles };
   const list = BUILD_ORDER.filter(id => BDEFS[id].cat === cat);
   const placing = g.input.placing?.id;
   // внешняя обёртка держит прежнюю ширину, чтобы центральная панель не «ездила» при сворачивании; сама обёртка клики не ловит
@@ -97,37 +165,33 @@ export function BuildPanel({ g }: { g: Game }) {
     <div className="w-[344px] shrink-0 flex justify-end items-end">
       {collapsed ? (
         <button onClick={() => setCol(false)} title="Развернуть меню строительства"
-          className="panel panel-gold pop-in pointer-events-auto flex items-center gap-1.5 pl-3 pr-2.5 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition">
+          className="panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition">
           <Hammer size={14} /> Строительство
           {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" title="Выбрано здание для постройки" />}
           <ChevronUp size={16} className="text-amber-200/80" />
         </button>
       ) : (
-        <div className="panel panel-gold pop-in p-2 pointer-events-auto w-full">
-          <div className="flex items-center justify-between gap-2 px-0.5 pb-1">
-            <div className="font-title text-amber-200 text-sm tracking-wide flex items-center gap-1.5 shrink-0"><Hammer size={14} /> Строительство</div>
-            <div className="text-[9.5px] text-slate-400 truncate min-w-0 ml-auto">ЛКМ — поставить · Shift — серия</div>
-            <button onClick={() => setCol(true)} title="Свернуть" aria-label="Свернуть меню строительства"
-              className="shrink-0 w-6 h-6 -mr-0.5 flex items-center justify-center rounded-md border border-white/10 bg-white/5 text-slate-200 hover:bg-white/15 hover:border-amber-200/50 transition cursor-pointer"><ChevronDown size={16} /></button>
-          </div>
-          <div className="flex gap-1 mb-1.5">
-            {cats.map(c => (
-              <button key={c} onClick={() => setCat(c)} className={`flex-1 rounded-md py-1 text-[11px] font-semibold border transition ${cat === c ? 'bg-amber-400/20 border-amber-300/70 text-amber-100' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'}`}>
-                <div className="text-sm leading-none">{catIcon[c]}</div>{CAT_NAME[c]}
+        <div className="panel panel-gold panel-slim pop-in p-2.5 pointer-events-auto w-full flex flex-col" style={{ height: DOCK_H }}>
+          <div className="flex items-center gap-1 mb-1.5 shrink-0">
+            {cats.map(c => { const I = CatIcon[c]; return (
+              <button key={c} onClick={() => setCat(c)} title={CAT_NAME[c]} className={`flex items-center justify-center gap-1 h-6 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-all ${cat === c ? 'flex-[2.4] bg-amber-300/15 border-amber-300/45 text-amber-100' : 'flex-1 bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
+                <I size={13} />{cat === c && CAT_NAME[c]}
               </button>
-            ))}
+            ); })}
+            <button onClick={() => setCol(true)} title="Свернуть · ЛКМ — поставить, Shift — серия" aria-label="Свернуть меню строительства"
+              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-amber-200 transition cursor-pointer"><ChevronDown size={16} /></button>
           </div>
-          <div className="grid grid-cols-4 gap-1.5 content-start overflow-y-auto overflow-x-hidden h-[180px]">
+          <div className="grid grid-cols-4 gap-1.5 content-start overflow-y-auto overflow-x-hidden flex-1 min-h-0 pr-px">
             {list.map(id => {
               const d = BDEFS[id];
               const afford = g.canAfford(d.cost);
               return (
                 <Tip key={id} tip={<BuildTip id={id} g={g} />} side="top">
                   <button onPointerEnter={() => void ensureBuildingModel(id)} onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
-                    className={`relative w-full rounded-md overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-2 ring-emerald-300/60' : 'border-amber-200/25 hover:border-amber-200/80'} ${afford ? '' : 'opacity-60'}`}
-                    style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
-                    {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-xl">🏠</div>}
-                    <div className="absolute bottom-0 inset-x-0 bg-black/70 px-0.5 py-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold">{d.name}</div>
+                    className={`relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${afford ? '' : 'opacity-55 saturate-50'}`}
+                    style={{ background: '#16231f' }}>
+                    {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
+                    <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
                   </button>
                 </Tip>
               );
@@ -181,11 +245,13 @@ export function taskText(u: Unit): string {
 
 function UnitStats({ u, g }: { u: Unit; g: Game }) {
   const dmg = (u.def.dmg * g.dmgMul(u)).toFixed(0), armor = g.armorOf(u).toFixed(1);
+  const items: [typeof Heart, string, string, string][] = [
+    [Heart, '#ff8a8a', `${Math.ceil(u.hp)}/${Math.ceil(u.maxHp)}`, 'Здоровье'], [Sword, '#ffd27a', u.def.dmg ? dmg : '—', 'Урон'],
+    [Shield, '#9fd0ff', armor, 'Броня'], [Footprints, '#a8e6a0', (u.def.speed * u.speedMul).toFixed(1), 'Скорость'],
+  ];
   return (
-    <div className="grid grid-cols-4 gap-1 text-[11px]">
-      {[['❤️', `${Math.ceil(u.hp)}/${Math.ceil(u.maxHp)}`, 'Здоровье'], ['⚔️', u.def.dmg ? dmg : '—', 'Урон'], ['🛡', armor, 'Броня'], ['👣', (u.def.speed * u.speedMul).toFixed(1), 'Скорость']].map(([i, v, t]) => (
-        <div key={t as string} className="chip px-1.5 py-1 text-center" title={t as string}><div>{i}</div><div className="font-semibold">{v}</div></div>
-      ))}
+    <div className="flex items-center gap-3.5 text-[12px] text-slate-100">
+      {items.map(([I, col, v, t]) => <span key={t} className="inline-flex items-center gap-1" title={t}><I size={13} color={col} /><b className="font-semibold tabular-nums">{v}</b></span>)}
     </div>
   );
 }
@@ -209,7 +275,7 @@ export function SelectionContent({ g }: { g: Game }) {
   return <Overview g={g} />;
 }
 export function SelectionPanel({ g }: { g: Game }) {
-  return <div className="panel panel-gold pointer-events-auto w-[640px] max-w-[48vw] h-[196px] p-3 overflow-y-auto @container"><SelectionContent g={g} /></div>;
+  return <div className="panel panel-gold panel-slim pointer-events-auto flex-1 min-w-0 max-w-[640px] px-4 py-3 overflow-y-auto @container" style={{ height: DOCK_H }}><SelectionContent g={g} /></div>;
 }
 
 function Overview({ g }: { g: Game }) {
@@ -218,26 +284,23 @@ function Overview({ g }: { g: Game }) {
   const sold = g.units.filter(u => !u.dead && u.isSoldier);
   const th = g.townhall;
   return (
-    <div className="flex flex-col @lg:flex-row gap-3 @lg:h-full">
+    <div className="flex flex-col @lg:flex-row gap-x-5 gap-y-2 @lg:h-full">
       <div className="flex-1 min-w-0">
-        <div className="font-title text-amber-200 text-lg leading-none mb-1">Поселение «Новая земля»</div>
-        <div className="text-xs text-slate-400 mb-2">ЛКМ — выбрать жителя, здание или район · ПКМ — приказ · Рамка — группа (воины в приоритете, Shift — все)</div>
+        <div className="font-title text-amber-200 text-[17px] leading-none mb-2.5">Поселение «Новая земля»</div>
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(PROFS) as ProfId[]).filter(p => p !== 'warrior' && counts[p]).map(p => (
-            <button key={p} className="btn !py-1 !px-2 !text-xs" onClick={() => g.input.selectUnits(g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === p))}>
+            <button key={p} className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === p))}>
               {PROF_EMOJI[p]} {PROFS[p].name} <b className="text-amber-300">{counts[p]}</b>
             </button>
           ))}
-          {sold.length > 0 && <button className="btn !py-1 !px-2 !text-xs" onClick={() => g.input.selectUnits(sold)}>⚔️ Дружина <b className="text-amber-300">{sold.length}</b></button>}
+          {sold.length > 0 && <button className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(sold)}>⚔️ Дружина <b className="text-amber-300">{sold.length}</b></button>}
         </div>
       </div>
-      <div className="w-full @lg:w-52 @lg:shrink-0 space-y-1.5 text-xs">
-        <div className="chip p-2">
-          <div className="flex justify-between"><span>Жители</span><b>{g.pop} / {g.housing}</b></div>
-          <div className="text-slate-400">Свободных: {g.free} · Работают: {g.working} · Воинов: {g.military}</div>
-          <div className="mt-1"><Bar v={g.pop < g.housing && g.res.food >= 15 ? g.growT / 26 : 0} color="#7ee08a" h={10} label={g.pop >= g.housing ? 'Нужно жильё!' : g.res.food < 15 ? 'Нужна еда' : 'Новый житель'} /></div>
-        </div>
-        <button className="btn w-full" onClick={() => g.centerOn(th.x, th.z)}><Crosshair size={14} /> К поселению (Пробел)</button>
+      <div className="w-full @lg:w-56 @lg:shrink-0 space-y-1.5 text-xs">
+        <div className="flex justify-between"><span className="text-slate-400">Жители</span><b>{g.pop} / {g.housing}</b></div>
+        <div className="text-[11px] text-slate-500 leading-tight">Свободных {g.free} · заняты {g.working} · воинов {g.military}</div>
+        <Bar v={g.pop < g.housing && g.res.food >= 15 ? g.growT / 26 : 0} color="#7ee08a" h={9} label={g.pop >= g.housing ? 'Нужно жильё!' : g.res.food < 15 ? 'Нужна еда' : 'Новый житель'} />
+        <button className="btn w-full !text-xs !py-1" onClick={() => g.centerOn(th.x, th.z)}><Crosshair size={13} /> К поселению</button>
       </div>
     </div>
   );
@@ -253,7 +316,7 @@ function ProfPicker({ g, units }: { g: Game; units: Unit[] }) {
   };
   return (
     <div>
-      <div className="text-[11px] text-slate-400 mb-1">Профессия (или ПКМ по профессиональному зданию):</div>
+      <div className="text-[11px] text-slate-500 mb-1">Профессия</div>
       <div className="flex flex-wrap gap-1">
         {profs.map(p => {
           const free = g.buildings.filter(b => b.done && b.def.prof === p).reduce((a, b) => a + b.slots - b.workers.length, 0);
@@ -275,16 +338,16 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
   const allVill = units.every(x => x.kind === 'villager');
   const hasSold = units.some(x => x.isSoldier);
   return (
-    <div className="flex gap-3 h-full">
+    <div className="flex gap-3.5 h-full">
       <div className="shrink-0 flex flex-col gap-1">
-        <UnitPortrait u={u} size={units.length > 1 ? 70 : 96} hp />
+        <UnitPortrait u={u} size={units.length > 1 ? 52 : 68} hp />
         {units.length > 1 && <div className="text-center text-xs text-amber-200 font-bold">× {units.length}</div>}
       </div>
       <div className="flex-1 min-w-0 space-y-1.5">
         {units.length === 1 ? (
           <>
-            <div className="flex items-baseline gap-2">
-              <div className="font-title text-amber-200 text-lg leading-none">{u.name}</div>
+            <div className="flex items-baseline flex-wrap gap-x-2.5 gap-y-0.5">
+              <div className="font-title text-amber-200 text-[17px] leading-none">{u.name}</div>
               <div className="text-xs text-sky-200">{u.female ? '♀' : '♂'} {u.title}</div>
               <div className="text-xs text-emerald-300">{taskText(u)}</div>
               {g.isCapturer(u) && <button className="btn red !py-0.5 !px-2 !text-[11px]" onClick={() => { const z = g.zones.find(zz => zz.capUnit === u); if (z) g.cancelCapture(z.def.id); }}>✕ Отменить захват</button>}
@@ -294,7 +357,7 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
           </>
         ) : (
           <div className="flex flex-wrap gap-1">
-            {units.slice(0, 18).map(x => <button key={x.id} title={`${x.name} — ${x.title}`} onClick={() => g.input.selectUnits([x])}><UnitPortrait u={x} size={34} hp /></button>)}
+            {units.slice(0, 18).map(x => <button key={x.id} title={`${x.name} — ${x.title}`} onClick={() => g.input.selectUnits([x])}><UnitPortrait u={x} size={32} hp /></button>)}
             {units.length > 18 && <div className="text-xs self-center">+{units.length - 18}</div>}
           </div>
         )}
@@ -316,10 +379,10 @@ function OtherInfo({ g, u }: { g: Game; u: Unit }) {
   const lesh = u.kind === 'leshy';
   const st = g.flags.leshy as string;
   return (
-    <div className="flex gap-3">
-      <UnitPortrait u={u} size={96} hp />
+    <div className="flex gap-3.5">
+      <UnitPortrait u={u} size={68} hp />
       <div className="flex-1 space-y-1.5">
-        <div className="flex items-baseline gap-2"><div className="font-title text-xl text-amber-200">{u.name || u.def.name}</div>{u.name && <div className="text-xs text-slate-300">{u.def.name}</div>}
+        <div className="flex items-baseline flex-wrap gap-x-2.5 gap-y-0.5"><div className="font-title text-[17px] leading-none text-amber-200">{u.name || u.def.name}</div>{u.name && <div className="text-xs text-slate-300">{u.def.name}</div>}
           <div className={`text-xs ${u.team === 'enemy' ? 'text-red-400' : 'text-yellow-300'}`}>{u.team === 'enemy' ? 'Враг' : u.flags.hostile ? 'Разъярён' : 'Нейтрален'}</div></div>
         <div className="text-xs text-slate-300">{u.def.desc}</div>
         <UnitStats u={u} g={g} />
@@ -329,7 +392,6 @@ function OtherInfo({ g, u }: { g: Game; u: Unit }) {
             {(st === 'wary' || st === 'unmet') && <button className="btn gold !text-xs" onClick={() => offerLeshy(g)}>🤝 Договориться</button>}
           </div>
         )}
-        <div className="text-[11px] text-slate-400">Выделите воинов и кликните ПКМ по цели, чтобы атаковать.</div>
       </div>
     </div>
   );
@@ -344,17 +406,17 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
     <div className="flex flex-col @lg:flex-row gap-3 @lg:h-full">
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-baseline gap-2">
-          <div className="font-title text-xl text-amber-200 leading-none">{known ? d.name : 'Неизведанная земля'}</div>
+          <div className="font-title text-[17px] text-amber-200 leading-none">{known ? d.name : 'Неизведанная земля'}</div>
           <span className={`text-xs ${z.owner ? 'text-emerald-300' : 'text-slate-400'}`}>{z.owner ? 'Ваша земля' : 'Нейтральная'}</span>
         </div>
         {known ? (
           <>
             <div className="text-xs text-slate-300">{d.desc}</div>
-            <div className="flex flex-wrap gap-1">{d.features.map(f => <span key={f} className="chip px-2 py-0.5 text-[11px]">{f}</span>)}</div>
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-              <div className="chip p-1.5">Разведано <b>{Math.round(z.explored * 100)}%</b></div>
-              <div className="chip p-1.5">Места <b>{used}/{d.slots}</b></div>
-              <div className={`chip p-1.5 ${z.hostile ? 'text-red-300' : ''}`}>Угроза: <b>{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</b></div>
+            <div className="text-[11px] text-amber-100/70">{d.features.join(' · ')}</div>
+            <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-slate-400">
+              <span>Разведано <b className="text-slate-100">{Math.round(z.explored * 100)}%</b></span>
+              <span>Места <b className="text-slate-100">{used}/{d.slots}</b></span>
+              <span className={z.hostile ? 'text-red-300' : ''}>Угроза: <b className={z.hostile ? '' : 'text-slate-100'}>{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</b></span>
             </div>
           </>
         ) : <div className="text-xs text-slate-400">Отправьте юнитов на разведку (ПКМ по карте), чтобы узнать, что здесь.</div>}
@@ -381,13 +443,13 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
   const canUp = b.done && b.level < 3;
   const dem = () => { if (b.type === 'townhall') return; g.refund(d.cost, 0.5); g.destroyBuilding(b, true); };
   return (
-    <div className="flex gap-3 h-full">
+    <div className="flex gap-3.5 h-full">
       <div className="shrink-0 space-y-1">
-        <div className="wc-frame gold" style={{ width: 92, height: 92 }}>{g.icons[b.type] ? <img src={g.icons[b.type]} draggable={false} /> : null}</div>
-        <div className="text-center text-[11px] text-amber-200">Уровень {b.level}/3</div>
+        <div className="wc-frame gold" style={{ width: 84, height: 63 }}>{g.icons[b.type] ? <img src={g.icons[b.type]} draggable={false} /> : null}</div>
+        <div className="text-center text-[11px] text-amber-200/90">Уровень {b.level}/3</div>
       </div>
       <div className="flex-1 min-w-0 space-y-1.5">
-        <div className="flex items-baseline gap-2"><div className="font-title text-lg text-amber-200 leading-none">{d.name}</div>
+        <div className="flex items-baseline gap-2"><div className="font-title text-[17px] text-amber-200 leading-none">{d.name}</div>
           <span className="text-xs text-slate-400">{Math.ceil(b.hp)}/{Math.ceil(b.maxHp)} ❤</span></div>
         {!b.done ? (
           <div className="space-y-1">
@@ -429,7 +491,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                         if (g.free <= b.queue.length) return g.notify('Нужен свободный житель — освободите работника (ПКМ по Граднице)', 'warn');
                         if (b.queue.length >= 4) return;
                         g.pay(ud.cost, 'train'); b.queue.push({ kind: k, t: 0, total: ud.train }); g.emit();
-                      }}><Portrait kind={k} size={34} /><span className="text-left text-[11px] leading-tight"><b>{ud.name}</b><br /><CostRow cost={ud.cost} g={g} size={11} /></span></button>
+                      }}><Portrait kind={k} size={30} /><span className="text-left text-[11px] leading-tight"><b>{ud.name}</b><br /><CostRow cost={ud.cost} g={g} size={11} /></span></button>
                     </Tip>
                   );
                 })}

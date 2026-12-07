@@ -2,71 +2,92 @@ import { useEffect, useState } from 'react';
 import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, SEASON_LEN, type Res } from '../game/defs';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
-import { Bar, CostRow, ResIcon, Tip } from './common';
-import { Pause, Play, FastForward, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Maximize, Minimize } from 'lucide-react';
-import { fullscreenSupported, toggleFullscreen, useFullscreen } from '../game/fullscreen';
+import { CostRow, ResIcon, Tip } from './common';
+import { Pause, Play, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake } from 'lucide-react';
+import { MusicToggle } from './MusicToggle';
+import { OrnBand, SvgDefs } from './MainMenu';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
 
-export function TopBar({ g, onMenu, onHelp, onRes, onPop, openRes, popOpen }: { g: Game; onMenu: () => void; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; openRes: Res | null; popOpen: boolean }) {
-  const fs = useFullscreen();
-  const SI = SEASON_ICON[g.season];
+interface TopBarProps {
+  g: Game; parties: number;
+  onMenu: () => void; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; onLands: () => void; onDip: () => void;
+  openRes: Res | null; popOpen: boolean; landsOpen: boolean; dipOpen: boolean;
+}
+
+/** Одна компактная карточка на всю ширину: время и сезон · ресурсы · население и воины · земли и дипломатия */
+export function TopBar({ g, parties, onMenu, onHelp, onRes, onPop, onLands, onDip, openRes, popOpen, landsOpen, dipOpen }: TopBarProps) {
+  const SI = SEASON_ICON[g.season], col = SEASON_COLOR[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
   const seasonProg = g.seasonF % 1;
   const winterSoon = g.season === 2 && seasonProg > 0.4;
-  const rate = (r: Res) => g.rate[r];
   return (
-    <div className="absolute top-0 inset-x-0 flex items-start justify-between gap-2 p-2 pointer-events-none">
-      {/* время и сезон */}
-      <div className="panel panel-gold pointer-events-auto flex items-center gap-3 px-3 py-1.5 min-w-[232px]">
-        <div className="rounded-full p-2" style={{ background: `${SEASON_COLOR[g.season]}22`, border: `1px solid ${SEASON_COLOR[g.season]}77` }}><SI size={22} color={SEASON_COLOR[g.season]} /></div>
-        <div className="flex-1 leading-tight">
-          <div className="font-title text-lg" style={{ color: SEASON_COLOR[g.season] }}>{SEASONS[g.season]} <span className="text-xs text-slate-400 font-sans">· год {g.year}</span></div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-300">{night ? <Moon size={12} /> : <SunMedium size={12} />} {String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</div>
-          <Tip tip={<div>Сезон длится {SEASON_LEN / 60} мин. Зима: расход еды ×1.5, фермы почти встают, нужны дрова.</div>} side="bottom"><div className="mt-0.5"><Bar v={seasonProg} color={SEASON_COLOR[g.season]} h={5} /></div></Tip>
-        </div>
-        {winterSoon && <div className="text-[10px] text-sky-200 font-bold leading-tight text-center pulse-red rounded px-1">❄ Скоро<br />зима!</div>}
-      </div>
+    <div className="absolute top-2 inset-x-2 pointer-events-none">
+      <div className="panel panel-gold panel-slim pointer-events-auto flex items-center gap-2.5 h-11 px-3.5">
+        {/* время и сезон */}
+        <Tip side="bottom-start" tip={<div>Сезон длится {SEASON_LEN / 60} мин. Зима: расход еды ×1.5, фермы почти встают, нужны дрова.</div>}>
+          <div className="relative flex items-center gap-2 pb-[3px] min-w-[188px]">
+            <SI size={17} color={col} className="shrink-0" />
+            <div className="font-title text-[15px] leading-none whitespace-nowrap" style={{ color: col }}>{SEASONS[g.season]} <span className="text-[11px] text-slate-400 font-sans">· год {g.year}</span></div>
+            <div className="flex items-center gap-1 text-xs text-slate-300 tabular-nums leading-none">{night ? <Moon size={12} /> : <SunMedium size={12} />}{String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</div>
+            {winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">❄ зима</span>}
+            <div className="absolute left-0 right-0 bottom-[-4px] h-[2px] rounded-full bg-white/10 overflow-hidden"><i className="block h-full rounded-full" style={{ width: `${seasonProg * 100}%`, background: col }} /></div>
+          </div>
+        </Tip>
 
-      {/* ресурсы */}
-      <div className="panel panel-gold pointer-events-auto flex items-stretch gap-1 px-2 py-1.5">
-        {RES_LIST.map(r => {
-          const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = rate(r.id);
-          const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
-          return (
-            <button key={r.id} title={`${r.name}: нажмите, чтобы увидеть подробности`} onClick={() => onRes(r.id)} className={`text-left flex items-center gap-1.5 px-2 py-0.5 rounded-lg transition cursor-pointer ${low ? 'pulse-red bg-red-900/30' : openRes === r.id ? 'bg-amber-300/20' : 'bg-white/5 hover:bg-white/15'} border ${openRes === r.id ? 'border-amber-300/70' : 'border-white/5'} min-w-[74px]`}>
-              <ResIcon r={r.id} size={20} />
-              <div className="leading-none">
-                <div className={`text-sm font-bold tabular-nums ${full ? 'text-amber-300' : 'text-white'}`}>{v}<span className="text-[10px] text-slate-500 font-medium">/{cap}</span></div>
-                <div className={`text-[10px] tabular-nums font-semibold ${rt > 0.05 ? 'text-emerald-400' : rt < -0.05 ? 'text-red-400' : 'text-slate-500'}`}>{rt >= 0 ? '+' : ''}{rt.toFixed(1)}/м</div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+        <div className="hud-sep" />
 
-      {/* население и скорость */}
-      <div className="flex gap-2 pointer-events-auto">
-        <button title="Список населения" onClick={onPop} className={`panel panel-gold flex items-center gap-2 px-3 py-1.5 h-full cursor-pointer hover:brightness-125 ${popOpen ? 'ring-2 ring-amber-300/60' : ''}`}>
-          <Users size={20} className="text-amber-200" />
-          <div className="leading-tight text-left"><div className="text-base font-bold tabular-nums">{g.pop}<span className="text-xs text-slate-400">/{g.housing}</span></div>
-            <div className="text-[10px] text-slate-400 flex items-center gap-1"><Swords size={10} />{g.military} · свободных {g.free}</div></div>
-        </button>
-        <button title="Выделить всех воинов (повторный клик — показать их на карте)" onClick={() => g.input.selectArmy()} className={`panel panel-gold flex items-center gap-1.5 px-2.5 py-1.5 h-full cursor-pointer hover:brightness-125 ${g.military ? '' : 'opacity-60'}`}>
-          <Swords size={20} className="text-amber-200" />
-          <div className="leading-tight text-left text-[11px] font-bold text-amber-100">Все<br />войска <span className="text-slate-400 font-semibold tabular-nums">{g.military}</span></div>
-        </button>
-        <div className="panel panel-gold flex items-center gap-1 px-2 py-1.5">
-          <button className={`btn !p-1.5 ${g.paused ? 'gold' : ''}`} title="Пауза (P)" onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={15} /> : <Pause size={15} />}</button>
-          {[1, 2, 4].map(s => <button key={s} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} className={`btn !px-2 !py-1.5 ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>{s === 1 ? '×1' : <>×{s}</>}</button>)}
-          <FastForward size={0} />
-          <button className="btn !p-1.5" title="Справка" onClick={onHelp}><HelpCircle size={15} /></button>
-          {fullscreenSupported() && <button className="btn !p-1.5" title={fs ? 'Выйти из полноэкранного режима' : 'На весь экран'} onClick={() => toggleFullscreen()}>{fs ? <Minimize size={15} /> : <Maximize size={15} />}</button>}
-          <button className="btn !p-1.5" title="Главное меню" onClick={onMenu}><Menu size={15} /></button>
+        {/* ресурсы — без отдельных карточек: значок, число, прирост и тонкая шкала заполнения склада */}
+        <div className="flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto no-scrollbar justify-center">
+          {RES_LIST.map(r => {
+            const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id];
+            const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
+            return (
+              <button key={r.id} onClick={() => onRes(r.id)} className={`tb-res ${openRes === r.id ? 'open' : ''} ${low ? 'pulse-red' : ''}`}
+                title={`${r.name}: ${v} / ${cap} · ${rt >= 0 ? '+' : ''}${rt.toFixed(1)} в минуту — нажмите, чтобы увидеть подробности`}>
+                <ResIcon r={r.id} size={16} />
+                <span className={`text-[13px] font-bold tabular-nums ${full ? 'text-amber-300' : low ? 'text-red-300' : 'text-white'}`}>{v}</span>
+                <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rt > 0.05 ? 'text-emerald-400' : rt < -0.05 ? 'text-red-400' : 'text-slate-600'}`}>{rt >= 0 ? '+' : ''}{rt.toFixed(1)}</span>
+                {r.id !== 'silver' && <span className="cap"><i style={{ width: `${Math.min(1, v / Math.max(1, cap)) * 100}%`, background: full ? '#f2c14e' : r.color, opacity: full ? 1 : 0.75 }} /></span>}
+              </button>
+            );
+          })}
         </div>
+
+        <div className="hud-sep" />
+
+        {/* население и воины */}
+        <button className={`tb-btn ${popOpen ? 'on' : ''}`} title={`Население: ${g.pop} из ${g.housing} · свободных ${g.free} · работают ${g.working}`} onClick={onPop}>
+          <Users size={16} className="text-amber-200" /><span className="tabular-nums">{g.pop}<span className="text-[10px] text-slate-400 font-semibold">/{g.housing}</span></span>
+        </button>
+        <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title="Выделить всех воинов (повторный клик — показать их на карте)" onClick={() => g.input.selectArmy()}>
+          <Swords size={16} className="text-amber-200" /><span className="tabular-nums">{g.military}</span>
+        </button>
+
+        <div className="hud-sep" />
+
+        {/* земли и дипломатия */}
+        <button className={`tb-btn ${landsOpen ? 'on' : ''}`} title="Земли: что известно об исследованных территориях" onClick={onLands}><Globe2 size={17} /></button>
+        <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Леший, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
+
+        <div className="hud-sep" />
+        <MusicToggle bare />
+        <button className="tb-btn dim" title="Справка" onClick={onHelp}><HelpCircle size={16} /></button>
+        <button className="tb-btn dim" title="Меню (Esc)" onClick={onMenu}><Menu size={16} /></button>
       </div>
+    </div>
+  );
+}
+
+/** Тонкая полоска управления временем — над миникартой */
+export function SpeedStrip({ g }: { g: Game }) {
+  return (
+    <div className="strip pointer-events-auto">
+      <button className={g.paused ? 'on' : ''} title="Пауза (P)" onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}</button>
+      <i />
+      {[1, 2, 4].map(s => <button key={s} className={g.speed === s ? 'on' : ''} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
     </div>
   );
 }
@@ -105,11 +126,13 @@ export function Notices({ g, max = 8 }: { g: Game; max?: number }) {
   useEffect(() => { const id = setInterval(() => force(x => x + 1), 500); return () => clearInterval(id); }, []);
   const now = performance.now();
   const list = g.notices.filter(n => now - n.t < 8000).slice(-max);
-  const col = { info: 'border-sky-300/40', good: 'border-emerald-400/60', bad: 'border-red-400/70', warn: 'border-amber-300/70' };
+  const col = { info: '#7dd3fc', good: '#34d399', bad: '#f87171', warn: '#fcd34d' };
   return (
-    <div className="flex flex-col gap-1.5 w-[300px] max-w-full">
+    <div className="flex flex-col gap-1.5 w-[290px] max-w-full">
       {list.map(n => (
-        <div key={n.id} className={`panel pop-in border-l-4 ${col[n.kind]} px-3 py-1.5 text-xs`} style={{ animation: 'pop .25s ease-out, fadeout 8s linear forwards' }}>{n.text}</div>
+        <div key={n.id} className="panel panel-slim pop-in flex items-start gap-2 px-3 py-1.5 text-xs leading-snug" style={{ animation: 'pop .25s ease-out, fadeout 8s linear forwards' }}>
+          <i className="mt-[5px] block w-1.5 h-1.5 rotate-45 shrink-0" style={{ background: col[n.kind], boxShadow: `0 0 6px ${col[n.kind]}` }} /><span>{n.text}</span>
+        </div>
       ))}
     </div>
   );
@@ -131,7 +154,7 @@ export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
   const left = ev.expire !== undefined ? Math.max(0, ev.expire - g.time) : null;
   const tone = { good: '#7ee08a', bad: '#ff8a6a', neutral: '#e8c26a', mystic: '#b8a8ff' }[ev.kind];
   return (
-    <div className="panel panel-gold pop-in pointer-events-auto w-[540px] max-w-[94vw] p-3 sm:p-4" style={{ background: 'linear-gradient(180deg, rgba(27,37,50,.8), rgba(12,17,25,.84))', boxShadow: `0 0 40px ${tone}33, 0 10px 40px rgba(0,0,0,.6)` }}>
+    <div className="panel panel-gold pop-in pointer-events-auto w-[540px] max-w-[94vw] p-3 sm:p-4" style={{ ['--panel-bg' as any]: 'linear-gradient(180deg, rgba(27,37,50,.82), rgba(12,17,25,.88))', boxShadow: `0 0 40px ${tone}33, 0 10px 40px rgba(0,0,0,.6)` }}>
       <div className="flex gap-3">
         <div className="text-4xl w-14 h-14 rounded-xl flex items-center justify-center shrink-0" style={{ background: `${tone}22`, border: `1px solid ${tone}88` }}>{ev.icon}</div>
         <div className="flex-1">
@@ -158,65 +181,37 @@ export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
 export function PlacementBanner({ g }: { g: Game }) {
   const p = g.input.placing; if (!p) return null;
   return (
-    <div className="panel pointer-events-none px-4 py-2 text-center text-sm">
-      <div className="font-title text-amber-200">{p.name}</div>
-      {g.input.placeMsg ? <div className="text-red-300 text-xs font-semibold">✖ {g.input.placeMsg}</div> : <div className="text-emerald-300 text-xs font-semibold">✔ Можно строить · ЛКМ — поставить · ПКМ / Esc — отмена</div>}
-      <div className="mt-1 flex items-center justify-center gap-2 text-[11px] text-slate-300">
-        <span><b className="text-amber-200">Колесо мыши</b> / <b className="text-amber-200">R</b> — повернуть здание на 90°</span>
+    <div className="panel panel-slim pointer-events-none px-4 py-1.5 text-center text-xs">
+      <div className="flex items-center justify-center gap-3">
+        <span className="font-title text-sm text-amber-200">{p.name}</span>
+        {g.input.placeMsg ? <span className="text-red-300 font-semibold">✖ {g.input.placeMsg}</span> : <span className="text-emerald-300 font-semibold">✔ Можно строить</span>}
+      </div>
+      <div className="mt-0.5 flex items-center justify-center gap-2 text-[11px] text-slate-400">
+        <span>ЛКМ — поставить · <b className="text-amber-200/90">Колесо</b> / <b className="text-amber-200/90">R</b> — повернуть · ПКМ / Esc — отмена</span>
         <button className="vm-cbtn dark pointer-events-auto !min-h-0 !py-0.5 !px-2 !text-xs inline-flex items-center gap-1" onClick={() => g.input.rotatePlacing()} title="Повернуть (колесо мыши / R)"><RotateCw size={12} /> {(g.input.placeRot * 90) % 360}°</button>
       </div>
     </div>
   );
 }
 
-function HudOrn() {
-  return (
-    <svg viewBox="0 0 420 22" className="block w-full h-auto" style={{ overflow: 'visible' }}>
-      <defs>
-        <pattern id="hud-rh" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M5 0.8 L9.2 5 L5 9.2 L0.8 5Z" fill="none" stroke="#c2352b" strokeWidth="1.3" /><circle cx="5" cy="5" r="1" fill="#ead9b4" /></pattern>
-      </defs>
-      <rect x="6" y="3" width="408" height="2" fill="#a8261e" /><rect x="6" y="18" width="408" height="2" fill="#a8261e" />
-      <rect x="6" y="6.5" width="408" height="10" fill="url(#hud-rh)" opacity=".95" />
-      <g transform="translate(210 11.5)"><path d="M0 -11 L16 0 L0 11 L-16 0Z" fill="#a8261e" stroke="#2e0806" strokeWidth="2" /><path d="M0 -6 L7 0 L0 6 L-7 0Z" fill="#ead9b4" /></g>
-    </svg>
-  );
-}
-
+/** Брифинг перед стартом: красивая надпись «Новая земля», описание задания и кнопки */
 export function StartScreen({ onStart, onBack }: { onStart: () => void; onBack: () => void }) {
-  const K = ({ children }: { children: React.ReactNode }) => <b>{children}</b>;
   return (
     <div className="vm-modal-bg pointer-events-auto" style={{ zIndex: 60 }}>
+      <SvgDefs />
       <div className="vm-modal vm-brief">
-        <div className="vm-modal-head"><h2>ВЕЛЕС</h2></div>
         <div className="vm-brief-body">
-          <div className="kicker">Стратегия в реальном времени</div>
-          <div className="mission">Миссия «Новая земля»</div>
-          <HudOrn />
+          <OrnBand cls="top" />
+          <div className="vm-brief-title-wrap"><div className="vm-title-glow" /><div className="vm-title-shadow"><span className="vm-title">Новая земля</span></div></div>
+          <OrnBand cls="bot" mini />
           <p>
             Князь отправил небольшую дружину переселенцев в неведомые земли. Основайте деревню, освойте окрестные леса, найдите древнее капище в чаще.
             Но земля не пуста: в лесах рыщут волки, в чаще хозяйничает Леший, а неподалёку встала лагерем шайка разбойников. Готовьтесь и к зиме — она не прощает безрассудных.
           </p>
-          <div className="keys hidden [@media(pointer:fine)]:grid">
-            <div><K>ЛКМ</K> — выбрать · <K>рамка</K> — группа</div>
-            <div><K>ПКМ</K> — приказ / профессия</div>
-            <div><K>WASD</K> / края экрана — камера</div>
-            <div><K>Колесо</K> — зум · <K>Q/E</K> — поворот</div>
-            <div><K>Колесо при стройке</K> — повернуть здание</div>
-            <div><K>Средняя кнопка</K> — наклон камеры</div>
-            <div><K>X</K> стоять · <K>H</K> держать · <K>F</K> марш</div>
-            <div><K>P</K> пауза · <K>1/2/3</K> скорость</div>
-          </div>
-          <div className="keys grid [@media(pointer:fine)]:hidden" style={{ gridTemplateColumns: '1fr' }}>
-            <div>👆 <K>Тап</K> — выбрать; с выбранными жителями — приказ</div>
-            <div>↔ <K>Свайп</K> — камера · 🤏 <K>щипок</K> — зум</div>
-            <div>⏺ <K>Долгое нажатие + протяжка</K> — рамка</div>
-            <div>🔨 <K>«Строить»</K> — меню строительства, ⟳ — повернуть здание</div>
-          </div>
           <div className="btns">
             <button className="vm-cbtn dark" onClick={onBack}>← В меню</button>
             <button className="vm-cbtn" onClick={onStart}>В путь!</button>
           </div>
-          <div className="foot">Сутки — 24 минуты, ночь с 20:00 до 4:00. Один сезон — 4,5 минуты.</div>
         </div>
       </div>
     </div>
@@ -236,7 +231,7 @@ export function EndScreen({ g }: { g: Game }) {
   ];
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto">
-      <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ background: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.84) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.84) 70%)' }}>
+      <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ ['--panel-bg' as any]: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.88) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.88) 70%)' }}>
         <div className="text-center">
           <div className="text-5xl mb-1">{win ? '🏆' : '💀'}</div>
           <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? 'Миссия выполнена!' : 'Поселение погибло'}</h2>

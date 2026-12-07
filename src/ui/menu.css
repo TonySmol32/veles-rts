@@ -162,11 +162,14 @@
   backdrop-filter: blur(6px);
   border: 2px solid #15130f; box-shadow: 0 0 0 1px rgba(200, 160, 90, .35), 0 20px 60px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(255, 255, 255, .1); }
 @keyframes vm-pop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
-.vm-modal-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 2px solid #15130f; background: linear-gradient(180deg, rgba(143, 29, 24, .9), rgba(93, 14, 11, .9)); }
+/* угловые узоры окон (общие с игровыми панелями — переменные --cTL … --cBR из index.css) */
+.vm-modal::before, .vm-obj::before { content: ''; position: absolute; inset: 5px; z-index: 3; pointer-events: none;
+  background: var(--cTL) left top / 18px 18px no-repeat, var(--cTR) right top / 18px 18px no-repeat, var(--cBL) left bottom / 18px 18px no-repeat, var(--cBR) right bottom / 18px 18px no-repeat; }
+.vm-modal-head { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 2px solid #15130f; background: linear-gradient(180deg, rgba(143, 29, 24, .9), rgba(93, 14, 11, .9)); }
 .vm-modal-head h2 { flex: 1; margin: 0; font-size: 22px; font-weight: 700; letter-spacing: .04em; text-shadow: 0 2px 3px #000; }
 .vm-x { width: 40px; height: 40px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .5); background: rgba(0, 0, 0, .3); color: #fff; font-size: 18px; cursor: pointer; }
 .vm-x:hover { background: rgba(0, 0, 0, .5); }
-.vm-modal-body { padding: 14px 16px 16px; overflow-y: auto; font-size: 16px; line-height: 1.45; }
+.vm-modal-body { padding: 14px 24px 22px; overflow-y: auto; font-size: 16px; line-height: 1.45; }
 .vm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px dashed rgba(255, 255, 255, .12); }
 .vm-row:last-child { border-bottom: 0; }
 .vm-row small { display: block; color: #a89f8a; font-size: 12px; line-height: 1.2; }
@@ -187,34 +190,32 @@
 @media (max-height: 480px) { .vm-modal-body { padding: 8px 12px 10px; } .vm-row { padding: 6px 0; } .vm-modal-head { padding: 6px 12px; } }
 
 /* ===== экран брифинга перед стартом (в стиле главного меню) ===== */
-.vm-brief { font-family: 'Philosopher', Georgia, serif; width: min(470px, 100%); color: #efe6d2; }
-.vm-brief .vm-modal-head { justify-content: center; padding: 6px 14px; }
-.vm-brief .vm-modal-head h2 { flex: none; margin: 0; font-family: 'Podkova', 'Philosopher', Georgia, serif; font-weight: 800; font-size: 24px; letter-spacing: .16em; color: #f3eee2; text-shadow: 0 2px 0 #3b0b08, 0 3px 6px rgba(0, 0, 0, .7); }
-.vm-brief-body { padding: 10px 18px 14px; text-align: center; overflow-y: auto; }
-.vm-brief .kicker { font-size: 10px; letter-spacing: .34em; color: #d8c79d; opacity: .85; text-transform: uppercase; }
-.vm-brief .mission { font-size: 17px; font-weight: 700; color: #f1e6c8; margin: 1px 0 5px; text-shadow: 0 2px 3px #000; }
-.vm-brief p { font-size: 12.5px; line-height: 1.45; color: #cfc6b0; margin: 8px 0 0; }
-.vm-brief .keys { grid-template-columns: 1fr 1fr; gap: 3px 14px; text-align: left; font-size: 11.5px; color: #b8ae98; margin-top: 10px; padding: 8px 10px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .07); border-radius: 3px; }
-.vm-brief .keys b { color: #e8c26a; font-weight: 700; }
-.vm-brief .btns { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
-.vm-brief .vm-cbtn { min-height: 38px; padding: 7px 22px; font-size: 15px; }
-.vm-brief .foot { font-size: 10.5px; color: #8d8574; margin-top: 8px; }
+.vm-brief { --col: 360px; font-family: 'Philosopher', Georgia, serif; width: min(520px, 100%); color: #efe6d2; }
+.vm-brief-body { padding: 22px 30px 24px; text-align: center; overflow-y: auto; }
+.vm-brief .vm-brief-title-wrap { position: relative; margin: 2px 0 0; }
+.vm-brief .vm-title { font-size: min(62px, 13vw); letter-spacing: .02em; white-space: nowrap; }
+.vm-brief .vm-orn.top { margin-bottom: 4px; }
+.vm-brief .vm-orn.bot { margin-top: -2px; }
+.vm-brief p { font-size: 15px; line-height: 1.55; color: #d6ccb4; margin: 14px 0 0; text-wrap: pretty; }
+.vm-brief .btns { display: flex; gap: 12px; justify-content: center; margin-top: 22px; }
+.vm-brief .vm-cbtn { min-height: 42px; padding: 8px 26px; font-size: 16px; }
 
 /* ===== окно квестов ===== */
-.vm-obj { width: 236px; font-family: 'Philosopher', Georgia, serif; color: #e6dcc6; border-radius: 4px; border: 2px solid #15130f;
-  background: repeating-linear-gradient(88deg, rgba(255, 255, 255, .025) 0 2px, rgba(0, 0, 0, .05) 2px 5px, transparent 5px 11px), linear-gradient(180deg, rgba(52, 51, 58, .8), rgba(34, 33, 40, .82));
-  backdrop-filter: blur(6px);
-  box-shadow: 0 0 0 1px rgba(200, 160, 90, .3), 0 8px 24px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08); }
-.vm-obj-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-bottom: 2px solid #15130f; cursor: pointer; color: #fff0d8;
-  background: linear-gradient(180deg, rgba(143, 29, 24, .88), rgba(93, 14, 11, .88)); font: 700 12.5px 'Philosopher', Georgia, serif; letter-spacing: .03em; text-shadow: 0 1px 2px #000; }
-.vm-obj-head:hover { filter: brightness(1.12); }
-.vm-obj-body { padding: 6px 9px 8px; max-height: min(40vh, 330px); overflow-y: auto; font-size: 11px; line-height: 1.3; scrollbar-width: thin; scrollbar-color: #6a2a24 transparent; }
-.vm-obj .stage { font-weight: 700; font-size: 11.5px; color: #e8c26a; margin-bottom: 3px; letter-spacing: .02em; }
+.vm-obj { position: relative; width: 232px; font-family: 'Philosopher', Georgia, serif; color: #e6dcc6; border-radius: 10px; border: 1px solid rgba(232, 194, 106, .3);
+  background: linear-gradient(180deg, rgba(20, 28, 38, .78), rgba(9, 13, 19, .84));
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 0 26px rgba(0, 0, 0, .28); }
+.vm-obj::before { inset: 3px; }
+.vm-obj-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 6px 12px 5px; border: 0; cursor: pointer; color: #f1dca0;
+  background: transparent; font: 700 14px 'Philosopher', Georgia, serif; letter-spacing: .03em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+.vm-obj-head:hover { color: #fff0c0; }
+.vm-obj-body { padding: 0 14px 10px; max-height: min(40vh, 330px); overflow-y: auto; font-size: 11.5px; line-height: 1.32; scrollbar-width: thin; scrollbar-color: #6a5a2a transparent; border-top: 1px solid rgba(232, 194, 106, .16); padding-top: 7px; }
+.vm-obj .stage { font-weight: 700; font-size: 12px; color: #e8c26a; margin-bottom: 3px; letter-spacing: .02em; }
 .vm-obj .it { display: flex; gap: 6px; align-items: flex-start; margin: 2px 0; color: #ddd3bd; }
-.vm-obj .it i { flex: none; width: 7px; height: 7px; margin: 4px 1px 0 1px; transform: rotate(45deg); border: 1px solid #c2352b; }
+.vm-obj .it i { flex: none; width: 6px; height: 6px; margin: 5px 2px 0 1px; transform: rotate(45deg); border: 1px solid #d9a441; }
 .vm-obj .it.done { color: #9fd49a; }
 .vm-obj .it.done i { background: #7fc47a; border-color: #3a6a36; }
 .vm-obj .it.done span { text-decoration: line-through; opacity: .7; }
-.vm-obj .hint { margin-top: 5px; padding-left: 6px; border-left: 2px solid #a8261e; font-style: italic; color: #a89f8a; font-size: 10.5px; }
-.vm-obj .sep { margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(255, 255, 255, .14); }
+.vm-obj .hint { margin-top: 5px; padding-left: 7px; border-left: 2px solid rgba(232, 194, 106, .5); font-style: italic; color: #a89f8a; font-size: 11px; }
+.vm-obj .sep { margin-top: 7px; padding-top: 5px; border-top: 1px dashed rgba(255, 255, 255, .12); }
 .vm-obj .vt { font-size: 10px; font-weight: 700; color: #b8aa88; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 2px; }

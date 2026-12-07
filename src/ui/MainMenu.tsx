@@ -11,7 +11,7 @@ import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, typ
 import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
 
 /* ---------- SVG-элементы ---------- */
-function SvgDefs() {
+export function SvgDefs() {
   return (
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
       <defs>
@@ -40,7 +40,7 @@ function SvgDefs() {
   );
 }
 
-function OrnBand({ cls, mini }: { cls: string; mini?: boolean }) {
+export function OrnBand({ cls, mini }: { cls: string; mini?: boolean }) {
   return (
     <svg className={`vm-orn ${cls}`} viewBox="0 0 420 46" style={{ overflow: 'visible' }}>
       <rect x="6" y="19" width="408" height="2.4" fill="#a8261e" />
@@ -327,11 +327,12 @@ export function MainMenu({ started, onContinue, onNew }: { started: boolean; onC
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && e.repeat) return; // зажатый Esc не должен «проваливаться» через несколько окон подряд
       if (modal) { if (e.key === 'Escape') setModal(null); return; }
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => (a + 1) % items.length); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => (a + items.length - 1) % items.length); }
       else if (e.key === 'Enter') { e.preventDefault(); items[active].run(); }
-      else if (e.key === 'Escape' && started) onContinue();
+      else if (e.key === 'Escape' && started && !e.repeat) onContinue();
     };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   });

@@ -1,20 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Game } from './game/game';
 import { useGame } from './ui/common';
-import { BuildPanel, Minimap, SelectionPanel } from './ui/Panels';
+import { BuildPanel, Minimap, SelectionPanel, DOCK_H } from './ui/Panels';
 import { ResourceModal } from './ui/ResourceModal';
 import { PopulationModal } from './ui/PopulationModal';
 import { LandsModal } from './ui/LandsModal';
 import { DiplomacyModal } from './ui/Diplomacy';
 import { leshyKnown, banditsKnown } from './game/diplomacy';
 import type { Res } from './game/defs';
-import { Globe2, Handshake } from 'lucide-react';
-import { AttackAlert, EndScreen, EventCard, HelpModal, Notices, Objectives, PlacementBanner, StartScreen, TopBar } from './ui/HUD';
+import { AttackAlert, EndScreen, EventCard, HelpModal, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
 import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
-import { MusicToggle } from './ui/MusicToggle';
+import { stylizeBuildingIcons } from './game/icons';
 
 const NEW_KEY = 'veles-new-game';
 
@@ -30,10 +29,6 @@ function Hud({ g }: { g: Game }) {
   const [panel, setPanel] = useState<Panel>(null);
   useEffect(() => { try { sessionStorage.removeItem(NEW_KEY); } catch { /* ignore */ } }, []);
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setPanel(null); };
-    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
-  }, []);
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
   const ev = g.events[0];
@@ -52,6 +47,27 @@ function Hud({ g }: { g: Game }) {
     location.reload();
   };
 
+  /* Esc по слоям: отмена стройки / атаки-марша (это делает input.ts) → закрыть справку или окно → брифинг назад в меню →
+     иначе открыть меню. Когда меню уже открыто, Esc обрабатывает само меню (закрыть окно настроек / продолжить игру). */
+  const escRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  escRef.current = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.repeat || menu) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    if (g.over) return;
+    const eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (help) { eat(); setHelp(false); return; }
+    if (panel) { eat(); setPanel(null); return; }
+    if (briefing) { eat(); setBriefing(false); g.hideScene = true; setMenu(true); g.emit(); return; }
+    if (g.input.placing || g.input.attackMode) return;
+    eat(); openMenu();
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => escRef.current(e);
+    window.addEventListener('keydown', h, true); // в фазе перехвата — раньше обработчика input.ts
+    return () => window.removeEventListener('keydown', h, true);
+  }, []);
+
   return (
     <div className={`absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
       {mobile ? (
@@ -59,24 +75,23 @@ function Hud({ g }: { g: Game }) {
           onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} />
       ) : (
         <>
-          <TopBar g={g} onMenu={openMenu} onHelp={() => setHelp(true)} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} />
-          <div className="absolute left-2 top-[104px]"><Notices g={g} /></div>
-          <div className="absolute right-2 top-[88px]"><Objectives g={g} /></div>
+          <TopBar g={g} parties={parties} onMenu={openMenu} onHelp={() => setHelp(true)} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
+            openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
+          <div className="absolute left-2 top-[62px]"><Notices g={g} /></div>
+          <div className="absolute right-2 top-[62px]"><Objectives g={g} /></div>
           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
-          <div className="absolute top-[88px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
+          <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
             <AttackAlert g={g} />
             {ev && g.started && <EventCard g={g} ev={ev} />}
-            {g.paused && g.started && !g.over && !ev && <div className="panel px-6 py-2 font-title text-2xl text-amber-200 tracking-widest">ПАУЗА</div>}
+            {g.paused && g.started && !g.over && !ev && <div className="panel panel-slim px-6 py-1.5 font-title text-xl text-amber-200 tracking-[.3em]">ПАУЗА</div>}
           </div>
-          {g.input.placing && <div className="absolute bottom-[222px] left-1/2 -translate-x-1/2"><PlacementBanner g={g} /></div>}
-          {g.input.attackMode && <div className="absolute bottom-[222px] left-1/2 -translate-x-1/2 panel px-4 py-2 text-sm text-red-300 font-semibold">⚔ Атака-марш: кликните ЛКМ по цели на карте (ПКМ — отмена)</div>}
-          <div className="absolute left-2 bottom-[192px] flex gap-1.5 pointer-events-auto">
-            <button className={`btn !py-1 !px-2.5 !text-xs ${panel?.k === 'lands' ? 'gold' : ''}`} title="Земли: что известно об исследованных территориях" onClick={() => toggle({ k: 'lands' })}><Globe2 size={14} /> Земли</button>
-            <button className={`btn !py-1 !px-2.5 !text-xs ${panel?.k === 'dip' ? 'gold' : ''}`} title="Дипломатия: князь, Леший, разбойники" onClick={() => toggle({ k: 'dip' })}><Handshake size={14} /> Дипломатия <span className="rounded-full bg-black/40 px-1.5 text-[10px] text-amber-200">{parties}</span></button>
-            <MusicToggle className="!py-1 !px-2" />
-          </div>
+          {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><PlacementBanner g={g} /></div>}
+          {g.input.attackMode && <div className="absolute left-1/2 -translate-x-1/2 panel panel-slim px-4 py-2 text-sm text-red-300 font-semibold" style={{ bottom: DOCK_H + 18 }}>⚔ Атака-марш: кликните ЛКМ по цели на карте (ПКМ — отмена)</div>}
           <div className="absolute bottom-0 inset-x-0 p-2 flex items-end justify-between gap-2">
-            <Minimap g={g} />
+            <div className="flex flex-col gap-1.5 w-[238px] shrink-0">
+              <SpeedStrip g={g} />
+              <Minimap g={g} />
+            </div>
             <SelectionPanel g={g} />
             <BuildPanel g={g} />
           </div>
@@ -102,7 +117,7 @@ export default function GameApp() {
   const [prog, setProg] = useState(0);
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
   // до создания игры грузим только то, что нужно сразу: крестьяне и градница. Остальные здания — по первой постройке (assets.ts)
-  useEffect(() => { let on = true; loadModels(CORE_MODELS, (d, t) => on && setProg(d / t)).catch(e => console.warn(e)).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; Promise.all([loadModels(CORE_MODELS, (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
     if (!ready) return;
     let g: Game | null = null;

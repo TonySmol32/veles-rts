@@ -4,6 +4,8 @@
    Теперь арт есть у всех зданий. Если для нового здания арта ещё нет — оно по-прежнему
    получит иконку-рендер 3D-модели (см. Game.makeIcons).
    ===================================================================== */
+import { composeIcon } from './iconStyle';
+
 const urls = import.meta.glob('../assets/icons/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
 /** id здания → имя файла арта (без .webp) */
@@ -21,3 +23,16 @@ for (const [p, u] of Object.entries(urls)) byName.set(p.split('/').pop()!.replac
 
 export const BUILDING_ICONS: Record<string, string> = {};
 for (const [id, f] of Object.entries(ICON_FILE)) { const u = byName.get(f); if (u) BUILDING_ICONS[id] = u; }
+
+/** Один раз при загрузке игры: вырезает белый фон у артов и ставит здания на атмосферный сумеречный фон (см. iconStyle.ts).
+ *  Подменяет ссылки в BUILDING_ICONS на готовые картинки; при любой ошибке остаётся исходный арт. */
+export async function stylizeBuildingIcons(): Promise<void> {
+  const make = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, ctx: c.getContext('2d', { willReadFrequently: true })! }; };
+  await Promise.all(Object.entries(BUILDING_ICONS).map(async ([id, url]) => {
+    try {
+      const img = new Image(); img.src = url; await img.decode();
+      const cv = composeIcon(img, 320, 240, make) as HTMLCanvasElement;
+      BUILDING_ICONS[id] = cv.toDataURL('image/webp', 0.9);
+    } catch (e) { console.warn('icon style failed', id, e); }
+  }));
+}

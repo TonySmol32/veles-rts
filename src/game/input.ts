@@ -495,7 +495,8 @@ export class Input {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     this.keys.add(e.code);
     const g = this.g;
-    if (e.code === 'Escape') { if (this.placing) this.cancelPlacing(); else if (this.attackMode) { this.attackMode = false; g.emit(); } else this.clearSel(); }
+    // Esc: отмена стройки / атаки-марша. Всё остальное (закрыть окно, открыть меню) решает интерфейс — см. GameApp.tsx
+    if (e.code === 'Escape') { if (this.placing) this.cancelPlacing(); else if (this.attackMode) { this.attackMode = false; g.emit(); } }
     if (e.code === 'Space') { e.preventDefault(); const b = this.selBuilding; if (b) g.centerOn(b.x, b.z); else if (this.selUnits[0]) g.centerOn(this.selUnits[0].x, this.selUnits[0].z); else g.centerOn(g.townhall.x, g.townhall.z); }
     if (e.code === 'KeyR' && this.placing) this.rotatePlacing(e.shiftKey ? -1 : 1);
     if (e.code === 'KeyX') this.stop();
