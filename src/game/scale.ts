@@ -26,12 +26,14 @@ export const isBeast = (kind: string) => kind in BEAST_K;
 
 /** итоговый масштаб корня модели юнита */
 export function unitScale(kind: string, defScale = 1) {
+  if (kind === 'totem') return defScale; // тотем строится сразу в мировых единицах
   if (kind === 'leshy') return defScale * LESHY_K;
   if (isBeast(kind)) return defScale * BEAST_K[kind];
   return defScale * HUMAN_K;
 }
 /** высота тела юнита в мировых единицах */
 export function unitHeight(kind: string, defScale = 1) {
+  if (kind === 'totem') return 4.9 * defScale; // = TOTEM_H (models.ts)
   const n = kind === 'leshy' ? NATIVE_H.leshy : isBeast(kind) ? NATIVE_H[kind] : NATIVE_H.human;
   return n * unitScale(kind, defScale);
 }

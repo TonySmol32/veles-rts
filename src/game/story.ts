@@ -10,7 +10,7 @@ export interface EvOption { label: string; sub?: string; need?: Cost; act: () =>
 export interface GameEvent { id: string; arg?: number; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number }
 
 interface Item { id: string; text: string; check: (g: Game) => boolean }
-interface Stage { title: string; hint: string; items: Item[] }
+interface Stage { title: string; items: Item[] }
 
 const has = (g: Game, t: string, n = 1) => (g.stats.built[t] ?? 0) >= n;
 const prof = (g: Game, p: string) => g.units.some(u => !u.dead && u.team === 'player' && u.prof === p);
@@ -18,7 +18,6 @@ const prof = (g: Game, p: string) => g.units.some(u => !u.dead && u.team === 'pl
 const STAGES: Stage[] = [
   {
     title: 'I. Основание деревни',
-    hint: 'Выберите здание в меню строительства (справа внизу) и поставьте его на землю. Свободные крестьяне сами придут строить. Чтобы дать жителю профессию — выделите его и кликните ПРАВОЙ кнопкой по профессиональному зданию (например, по Лесопилке).',
     items: [
       { id: 'saw', text: 'Построить лесопилку', check: g => has(g, 'sawmill') },
       { id: 'lumber', text: 'Назначить лесоруба (ПКМ жителя по лесопилке)', check: g => prof(g, 'lumberjack') },
@@ -31,7 +30,6 @@ const STAGES: Stage[] = [
   },
   {
     title: 'II. Освоение территории',
-    hint: 'Отправьте разведчика (ПКМ по карте) в Сосновый бор. Кликните ЛКМ по району — в панели появится кнопка «Захватить». Ягодная поляна безопасна и дёшева. Стройте там — у каждого района свои ресурсы.',
     items: [
       { id: 'explorePine', text: 'Разведать Сосновый бор', check: g => g.zones[2].explored > 0.2 },
       { id: 'wolves', text: 'Обнаружить волчье логово', check: g => !!g.flags.seen_wolf },
@@ -42,7 +40,6 @@ const STAGES: Stage[] = [
   },
   {
     title: 'III. Военная подготовка',
-    hint: 'Казармы превращают свободных жителей в воинов. Выделите воинов рамкой, ПКМ — идти или атаковать. Волки опасны — ходите отрядом.',
     items: [
       { id: 'barracks', text: 'Построить казармы', check: g => has(g, 'barracks') },
       { id: 'trained', text: 'Обучить 3 воинов', check: g => g.stats.trained >= 3 },
@@ -52,15 +49,14 @@ const STAGES: Stage[] = [
   },
   {
     title: 'IV. Встреча с Лешим',
-    hint: 'Хозяин леса ждёт в священной роще. Подойдите к нему отрядом — он предложит сделку.',
     items: [{ id: 'leshy', text: 'Решить судьбу Лешего', check: g => !!g.flags.leshyDecided }],
   },
   {
     title: 'V. Финальное испытание',
-    hint: 'Разбойники идут на поселение! Соберите дружину, постройте частокол и башни. После победы падёт завеса капища — отправьте отряд к алтарю.',
     items: [
       { id: 'army', text: 'Собрать дружину (6 воинов)', check: g => g.military >= 6 },
       { id: 'raid', text: 'Отразить набег разбойников', check: g => !!g.flags.raidDone },
+      { id: 'totem', text: 'Разрушить тотем разбойников', check: g => !!g.flags.banditTotemDown || g.zones[7].owner === 1 || (g.units.length > 0 && !g.banditTotemAlive()) },
       { id: 'camp', text: 'Захватить лагерь разбойников', check: g => g.zones[7].owner === 1 },
       { id: 'shrine', text: 'Исследовать древнее капище', check: g => !!g.flags.shrineExplored },
     ],
@@ -76,11 +72,13 @@ export const VICTORY = [
   { id: 'shrine', text: 'Древнее капище исследовано', check: (g: Game) => !!g.flags.shrineExplored },
 ];
 
-export interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number }
+/** набег, который пока некуда выпустить (нет допустимой точки появления) — ждёт, пока она появится */
+export interface PendingRaid { type: 'raid' | 'small' | 'wolf'; n: number }
+export interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number; pending?: PendingRaid[] }
 
 export function initStory(g: Game) {
-  (g as any).story = { t: 0, chk: 0, nextEvent: 150, lastEv: '', raidAt: -1, season: -1, smallAt: -1 } as StoryState;
-  g.objectives = STAGES.map((s, i) => ({ stage: i, title: s.title, hint: s.hint, items: s.items.map(it => ({ id: it.id, text: it.text, done: false })) }));
+  (g as any).story = { t: 0, chk: 0, nextEvent: 150, lastEv: '', raidAt: -1, season: -1, smallAt: -1, pending: [] } as StoryState;
+  g.objectives = STAGES.map((s, i) => ({ stage: i, title: s.title, items: s.items.map(it => ({ id: it.id, text: it.text, done: false })) }));
 }
 
 export function resolveEvent(g: Game, ev: GameEvent, i: number) {
@@ -97,14 +95,21 @@ export function pushEvent(g: Game, ev: GameEvent) {
   sfx.onEvent(ev.kind);
 }
 
+/** Точка рядом с (cx, cz), где можно появиться налётчику (не наша земля, не неразведанная, не вода). Сама (cx, cz) уже проверена. */
 function landPoint(g: Game, cx: number, cz: number, r: number): { x: number; z: number } {
   for (let k = 0; k < 40; k++) {
     const a = Math.random() * 6.28, rr = r * (0.5 + Math.random() * 0.5);
     const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
-    if (g.world.heightAt(x, z) > 0.4 && !g.blockedFor(x, z, true)) return { x, z };
+    if (g.raidSpawnOk(x, z)) return { x, z };
   }
   return { x: cx, z: cz };
 }
+/** Выпустить набег; если сейчас нет ни одной допустимой точки — поставить в очередь (повтор каждые полсекунды) */
+function launch(g: Game, p: PendingRaid) {
+  if (spawnPending(g, p)) return;
+  const s = (g as any).story as StoryState; (s.pending ??= []).push(p);
+}
+function spawnPending(g: Game, p: PendingRaid) { return p.type === 'raid' ? spawnRaid(g, p.n) : p.type === 'small' ? spawnSmallRaid(g, p.n) : wolfPack(g); }
 
 /* ---------- Леший ---------- */
 function leshyEvent(g: Game): GameEvent | null {
@@ -126,39 +131,46 @@ export function offerLeshy(g: Game) {
 }
 
 /* ---------- набег ---------- */
-function spawnRaid(g: Game, n: number) {
+function spawnRaid(g: Game, n: number): boolean {
+  const a = g.raidSpawnPoint(112, 27, 6); if (!a) return false;
   const raiders: Unit[] = [];
   for (let i = 0; i < n; i++) {
     const kind = i === 0 && n >= 6 ? 'ataman' : i % 3 === 2 ? 'banditarcher' : 'bandit';
-    const p = landPoint(g, 112, 27, 6);
+    const p = landPoint(g, a.x, a.z, 3);
     const u = g.spawnUnit(kind, 'enemy', p.x, p.z);
     u.home = { x: 116, z: 20 }; u.order = { type: 'raid', target: g.townhall };
     raiders.push(u);
   }
   g.flags.raiders = raiders; g.flags.raidSent = true;
   g.notify(`Разбойников: ${n}. Они идут к вашему поселению!`, 'bad');
+  return true;
 }
-function spawnSmallRaid(g: Game, n: number) {
+function spawnSmallRaid(g: Game, n: number): boolean {
+  const a = g.raidSpawnPoint(112, 27, 6); if (!a) return false;
   const list: Unit[] = [];
   for (let i = 0; i < n; i++) {
-    const p = landPoint(g, 112, 27, 6);
+    const p = landPoint(g, a.x, a.z, 3);
     const u = g.spawnUnit(i === 2 ? 'banditarcher' : 'bandit', 'enemy', p.x, p.z);
     u.home = { x: 116, z: 20 }; u.order = { type: 'raid', target: g.townhall }; u.flags.small = true;
     list.push(u);
   }
   g.flags.smallRaiders = list;
   g.notify(`Шайка из ${n} разбойников вышла на тропу к вашему поселению!`, 'bad');
+  return true;
 }
 const banditsAlive = (g: Game) => g.units.some(u => !u.dead && u.team === 'enemy' && ['bandit', 'banditarcher', 'ataman'].includes(u.kind));
-function wolfPack(g: Game) {
+function wolfPack(g: Game): boolean {
   const t = g.townhall;
   const ang = Math.random() * 6.28;
-  const p = landPoint(g, t.x + Math.cos(ang) * 30, t.z + Math.sin(ang) * 26, 6);
+  // стая выходит из леса за пределами нашей земли и неразведанных районов; не ближе 18 ед. к граднице
+  const a = g.raidSpawnPoint(t.x + Math.cos(ang) * 30, t.z + Math.sin(ang) * 26, 6, { x: t.x, z: t.z, d: 18 }); if (!a) return false;
   for (let i = 0; i < 3; i++) {
-    const u = g.spawnUnit('wolf', 'enemy', p.x + i, p.z + (i % 2));
+    const p = landPoint(g, a.x, a.z, 2.5);
+    const u = g.spawnUnit('wolf', 'enemy', p.x, p.z);
     u.home = { x: t.x, z: t.z }; u.order = { type: 'raid', target: t }; u.flags.temp = true;
   }
   g.notify('Волчья стая у границ поселения!', 'bad');
+  return true;
 }
 
 /* ---------- случайные события ---------- */
@@ -169,8 +181,8 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
         id: 'wolfpack', title: 'Волчья стая', icon: '🐺', kind: 'bad', expire: g.time + 60, defaultOpt: 1,
         text: 'В окрестностях поселения появилась голодная стая. Волки подбираются к избам и скоту.',
         options: [
-          { label: 'Дать отпор', sub: 'Три волка нападут. Нужны воины. Шкуры — трофеи.', act: () => wolfPack(g) },
-          { label: 'Откупиться припасами (−30 еды)', sub: 'Стая уйдёт.', need: { food: 30 }, act: () => g.notify('Волки ушли, получив мясо.', 'info') },
+          { label: 'Дать отпор', sub: 'Три волка нападут. Нужны воины. Шкуры — трофеи.', act: () => launch(g, { type: 'wolf', n: 3 }) },
+          { label: 'Пожертвовать припасами (−30 еды)', sub: 'Стая уйдёт.', need: { food: 30 }, act: () => g.notify('Волки ушли, получив мясо.', 'info') },
         ],
       }),
     },
@@ -222,8 +234,8 @@ function raidEvent(g: Game): GameEvent {
       id: 'raid', title: 'Набег разбойников!', icon: '🪓', kind: 'bad', expire: g.time + 45, defaultOpt: 0,
       text: 'Атаман собрал шайку и идёт на ваше поселение с востока. Они хотят забрать припасы и сжечь избы. Соберите дружину!',
       options: [
-        { label: 'К бою!', sub: 'Налёт: 7 разбойников (с атаманом).', act: () => spawnRaid(g, 7) },
-        { label: 'Откупиться (60 серебра)', sub: 'Разбойников придёт только 4.', need: { silver: 60 }, act: () => spawnRaid(g, 4) },
+        { label: 'К бою!', sub: 'Налёт: 7 разбойников (с атаманом).', act: () => launch(g, { type: 'raid', n: 7 }) },
+        { label: 'Откупиться (60 серебра)', sub: 'Разбойников придёт только 4.', need: { silver: 60 }, act: () => launch(g, { type: 'raid', n: 4 }) },
       ],
     };
 }
@@ -232,7 +244,7 @@ function smallRaidEvent(g: Game, n: number): GameEvent {
           id: 'smallraid', arg: n, title: 'Разбойники на тропе', icon: '🗡️', kind: 'bad', expire: g.time + 40, defaultOpt: 0,
           text: `Дозорные видят шайку из ${n} разбойников — они крадутся к вашим избам за припасами. Вы можете встретить их, или отправить гонца с серебром. (Постоянный откуп — во вкладке «Дипломатия».)`,
           options: [
-            { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => spawnSmallRaid(g, n) },
+            { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => launch(g, { type: 'small', n }) },
             { label: 'Откупиться (35 серебра)', sub: 'Шайка повернёт обратно.', need: { silver: 35 }, act: () => g.notify('Разбойники взяли серебро и ушли.', 'info') },
           ],
         };
@@ -303,7 +315,10 @@ export function updateStory(g: Game, dt: number) {
   if (le && g.flags.leshy === 'dead') g.flags.leshyDecided = true;
 
   // набег: после IV этапа
-  if (g.stageIdx >= 4 && !g.flags.raidSent && s.raidAt < 0) {
+  // набеги, которым не нашлось допустимой точки появления: пробуем снова
+  if (s.pending?.length && !g.over) s.pending = s.pending.filter(p => !spawnPending(g, p));
+  const raidWaiting = !!s.pending?.some(p => p.type === 'raid');
+  if (g.stageIdx >= 4 && !g.flags.raidSent && s.raidAt < 0 && !raidWaiting) {
     s.raidAt = g.time + 25;
     g.notify('Дозорные видят дым над лагерем разбойников...', 'warn');
   }
@@ -312,8 +327,8 @@ export function updateStory(g: Game, dt: number) {
     pushEvent(g, raidEvent(g));
   }
   if (g.flags.raidSent && !g.flags.raidDone) {
-    const rs = g.flags.raiders as Unit[];
-    if (rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30, undefined, undefined, 'event'); g.notify('Набег отражён! Трофеи: +30 серебра.', 'good'); }
+    const rs = g.flags.raiders as Unit[] | undefined;
+    if (rs && rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30, undefined, undefined, 'event'); g.notify('Набег отражён! Трофеи: +30 серебра.', 'good'); }
   }
   // откуп закончился — отступившие налётчики возвращаются
   if (g.time >= g.truceUntil) {

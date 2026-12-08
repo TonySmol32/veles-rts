@@ -20,7 +20,7 @@ export const START_RES: Record<Res, number> = {
 };
 export const BASE_CAP = 200;
 
-export type ProfId = 'free' | 'farmer' | 'lumberjack' | 'hunter' | 'fisher' | 'mason' | 'miner' | 'craftsman' | 'trader' | 'volkhv' | 'warrior';
+export type ProfId = 'free' | 'farmer' | 'lumberjack' | 'hunter' | 'fisher' | 'mason' | 'miner' | 'craftsman' | 'trader' | 'volkhv' | 'sentry' | 'warrior';
 export const PROFS: Record<ProfId, { name: string; color: string; hat: string; desc: string }> = {
   free: { name: 'Крестьянин', color: '#e8e1cf', hat: '#c9b99a', desc: 'Свободный житель: строит и ждёт назначения.' },
   farmer: { name: 'Земледелец', color: '#e9dcb0', hat: '#d4b45c', desc: 'Растит хлеб на ферме, собирает мёд на пасеке.' },
@@ -32,6 +32,7 @@ export const PROFS: Record<ProfId, { name: string; color: string; hat: string; d
   craftsman: { name: 'Ремесленник', color: '#b87a4a', hat: '#6a4a2a', desc: 'Делает орудия из дерева и железа.' },
   trader: { name: 'Торговец', color: '#a64a4a', hat: '#d9b44a', desc: 'Торгует на рынке, приносит серебро.' },
   volkhv: { name: 'Волхв', color: '#e8e8f0', hat: '#cfd8e6', desc: 'Общается с духами, добывает духовную силу.' },
+  sentry: { name: 'Часовой', color: '#7d8a62', hat: '#5a4a3a', desc: 'Несёт службу в дозорной башне. Только с часовым башня стреляет из лука.' },
   warrior: { name: 'Воин', color: '#9a2f2f', hat: '#8a929c', desc: 'Защищает землю.' },
 };
 
@@ -48,7 +49,7 @@ export const CAT_NAME: Record<BCat, string> = { housing: 'Жильё', economy: 
 export interface BDef {
   id: string; name: string; cat: BCat | 'main'; desc: string; cost: Cost; time: number;
   size: [number, number]; slots: number; prof?: ProfId; housing?: number; storage?: number;
-  needs?: Need; hp: number; research?: 'farm' | 'war' | 'spirit'; trains?: string[]; vision?: number;
+  needs?: Need; hp: number; research?: 'farm' | 'war' | 'spirit' | 'signal'; trains?: string[]; vision?: number;
   tower?: boolean; wall?: boolean; gate?: boolean; output?: string; spiritCap?: number; key?: string;
 }
 
@@ -56,7 +57,7 @@ export const BDEFS: Record<string, BDef> = {
   townhall: { id: 'townhall', name: 'Градница', cat: 'main', desc: 'Сердце поселения. Здесь живут первые поселенцы, хранятся припасы и рождаются новые жители.', cost: {}, time: 1, size: [4, 4], slots: 0, housing: 6, storage: 200, hp: 1000, vision: 22 },
   hut: { id: 'hut', name: 'Крестьянская изба', cat: 'housing', desc: 'Простой бревенчатый дом. +4 места для жителей.', cost: { wood: 25 }, time: 14, size: [2, 2], slots: 0, housing: 4, hp: 220, vision: 10 },
   manor: { id: 'manor', name: 'Усадьба', cat: 'housing', desc: 'Большой двор зажиточной семьи. +8 мест, немного серебра в казну.', cost: { wood: 60, stone: 20 }, time: 32, size: [3, 3], slots: 0, housing: 8, hp: 380, vision: 12 },
-  craft: { id: 'craft', name: 'Дом ремесленника', cat: 'housing', desc: 'Мастерская и жильё (+3). Ремесленник делает орудия (2 дерева + 1 железо). Здесь изучается ХОЗЯЙСТВО.', cost: { wood: 50, stone: 10 }, time: 26, size: [2, 3], slots: 1, prof: 'craftsman', housing: 3, hp: 300, research: 'farm', output: 'Орудия', vision: 10 },
+  craft: { id: 'craft', name: 'Дом ремесленника', cat: 'housing', desc: 'Мастерская и жильё (+3). Ремесленник делает орудия. Здесь изучается ХОЗЯЙСТВО.', cost: { wood: 50, stone: 10 }, time: 26, size: [2, 3], slots: 1, prof: 'craftsman', housing: 3, hp: 300, research: 'farm', output: 'Орудия', vision: 10 },
 
   farm: { id: 'farm', name: 'Ферма', cat: 'economy', desc: 'Поле и амбар. Земледельцы выращивают еду. Зависит от плодородия района и сезона.', cost: { wood: 30 }, time: 18, size: [4, 3], slots: 2, prof: 'farmer', needs: 'fertile', hp: 200, output: 'Еда', vision: 10 },
   lodge: { id: 'lodge', name: 'Охотничий двор', cat: 'economy', desc: 'Охотники добывают мясо и шкуры. Нужна дичь в районе.', cost: { wood: 35 }, time: 16, size: [2, 3], slots: 2, prof: 'hunter', needs: 'game', hp: 220, output: 'Еда, меха', vision: 14 },
@@ -70,10 +71,10 @@ export const BDEFS: Record<string, BDef> = {
 
   barracks: { id: 'barracks', name: 'Казармы', cat: 'military', desc: 'Здесь обучают ополченцев, копейщиков и лучников. Каждый воин — бывший житель.', cost: { wood: 70, stone: 15 }, time: 30, size: [4, 2], slots: 0, hp: 420, trains: ['militia', 'spearman', 'archer'], vision: 12 },
   armory: { id: 'armory', name: 'Оружейная', cat: 'military', desc: 'Куют мечи и бронь. Обучает мечников. Здесь изучается ВОЕННОЕ ДЕЛО.', cost: { wood: 60, stone: 20, iron: 10 }, time: 32, size: [3, 3], slots: 0, hp: 380, trains: ['swordsman'], research: 'war', vision: 10 },
-  stable: { id: 'stable', name: 'Конюшня', cat: 'military', desc: 'Богатырские кони. Здесь является на службу Богатырь.', cost: { wood: 80, stone: 20, iron: 15 }, time: 36, size: [2, 3], slots: 0, hp: 380, trains: ['bogatyr'], vision: 12 },
-  tower: { id: 'tower', name: 'Дозорная башня', cat: 'military', desc: 'Открывает обзор и обстреливает врагов из лука.', cost: { wood: 40, stone: 15 }, time: 22, size: [2, 2], slots: 0, hp: 360, tower: true, vision: 24 },
-  palisade: { id: 'palisade', name: 'Частокол', cat: 'military', desc: 'Звено ограды. Строится только на границе района: поставьте одно звено, а вторым кликом на расстоянии до 5 звеньев достройте стену — звенья соединятся и повернут вместе с границей. Враги вынуждены ломать его.', cost: { wood: 6 }, time: 4, size: [1, 1], slots: 0, hp: 160, wall: true, vision: 3 },
-  gate: { id: 'gate', name: 'Крепостные ворота', cat: 'military', desc: 'Проход в ограде для ваших; враги вынуждены ломать. Строится только на границе района, занимает два звена частокола (может заменить уже построенные).', cost: { wood: 25, stone: 5 }, time: 10, size: [2, 1], slots: 0, hp: 260, gate: true, vision: 6 },
+  stable: { id: 'stable', name: 'Терем', cat: 'military', desc: 'Княжий терем. Здесь является на службу Богатырь.', cost: { wood: 80, stone: 20, iron: 15 }, time: 36, size: [2, 3], slots: 0, hp: 380, trains: ['bogatyr'], vision: 12 },
+  tower: { id: 'tower', name: 'Дозорная башня', cat: 'military', desc: 'Открывает обзор и сообщает о врагах поблизости.', cost: { wood: 40, stone: 15 }, time: 22, size: [2, 2], slots: 1, prof: 'sentry', hp: 360, tower: true, vision: 24, output: 'Охрана', research: 'signal' },
+  palisade: { id: 'palisade', name: 'Частокол', cat: 'military', desc: 'Звено ограды. Враги вынуждены ломать его.', cost: { wood: 6 }, time: 4, size: [1, 1], slots: 0, hp: 160, wall: true, vision: 3 },
+  gate: { id: 'gate', name: 'Крепостные ворота', cat: 'military', desc: 'Проход в ограде для ваших; враги вынуждены ломать.', cost: { wood: 25, stone: 5 }, time: 10, size: [2, 1], slots: 0, hp: 260, gate: true, vision: 6 },
 
   idol: { id: 'idol', name: 'Капище', cat: 'magic', desc: 'Резные идолы богов. Волхв приносит дары — духовная сила.', cost: { wood: 40, stone: 10 }, time: 20, size: [2, 2], slots: 1, prof: 'volkhv', hp: 200, output: 'Дух', vision: 10 },
   shrine: { id: 'shrine', name: 'Святилище', cat: 'magic', desc: 'Священное место. Много духовной силы. Здесь изучается ДУХОВНЫЙ ПУТЬ.', cost: { wood: 60, stone: 40, silver: 20 }, time: 34, size: [3, 3], slots: 2, prof: 'volkhv', hp: 320, research: 'spirit', spiritCap: 100, output: 'Дух', vision: 12 },
@@ -100,11 +101,12 @@ export const UDEFS: Record<string, UDef> = {
   bandit: { id: 'bandit', name: 'Разбойник', hp: 48, dmg: 7, range: 1.8, speed: 3.4, armor: 1.5, cd: 1.0, vision: 12, upkeep: 0, silverUp: 0, cost: {}, train: 0, desc: 'Лихой человек с топором.', portrait: 'bandit' },
   banditarcher: { id: 'banditarcher', name: 'Разбойник-стрелок', hp: 32, dmg: 6, range: 10, speed: 3.3, armor: 0.5, cd: 1.5, vision: 14, upkeep: 0, silverUp: 0, cost: {}, train: 0, ranged: true, desc: 'Стреляет из засады.', portrait: 'bandit' },
   ataman: { id: 'ataman', name: 'Атаман', hp: 150, dmg: 14, range: 2, speed: 3.4, armor: 3, cd: 1.0, vision: 14, upkeep: 0, silverUp: 0, cost: {}, train: 0, desc: 'Предводитель шайки.', portrait: 'bandit', scale: 1.2 },
+  totem: { id: 'totem', name: 'Тотем разбойников', hp: 320, dmg: 0, range: 0, speed: 0, armor: 2, cd: 1, vision: 0, upkeep: 0, silverUp: 0, cost: {}, train: 0, desc: 'Проклятый столб шайки. Пока он стоит, лагерь не захватить — разрушьте его.', portrait: 'totem' },
   leshy: { id: 'leshy', name: 'Леший', hp: 450, dmg: 22, range: 2.6, speed: 3.2, armor: 4, cd: 1.5, vision: 14, upkeep: 0, silverUp: 0, cost: {}, train: 0, desc: 'Хозяин леса. С ним можно договориться.', portrait: 'leshy', scale: 2.3 },
 };
 export const PORTRAIT_FALLBACK: Record<string, string> = { deer: '🦌', boar: '🐗' };
 
-export interface TechDef { id: string; branch: 'farm' | 'war' | 'spirit'; name: string; desc: string; cost: Cost; time: number; req?: string; icon: string }
+export interface TechDef { id: string; branch: 'farm' | 'war' | 'spirit' | 'signal'; name: string; desc: string; cost: Cost; time: number; req?: string; icon: string }
 export const TECHS: TechDef[] = [
   { id: 'plow', branch: 'farm', name: 'Железный плуг', desc: '+25% еды с ферм', cost: { wood: 40, tools: 2 }, time: 45, icon: '🌾' },
   { id: 'barns', branch: 'farm', name: 'Просторные амбары', desc: '+150 к вместимости запасов', cost: { wood: 60, stone: 15 }, time: 50, icon: '🏚️' },
@@ -117,6 +119,7 @@ export const TECHS: TechDef[] = [
   { id: 'respect', branch: 'spirit', name: 'Почтение духов', desc: '+40% духовной силы', cost: { silver: 25, honey: 2 }, time: 45, icon: '🕯️' },
   { id: 'ancestors', branch: 'spirit', name: 'Благословение предков', desc: '+10% ко всей добыче', cost: { spirit: 15, honey: 2 }, time: 55, req: 'respect', icon: '☀️' },
   { id: 'peace', branch: 'spirit', name: 'Договор с лесом', desc: 'Звери и духи менее агрессивны (−40% радиус)', cost: { spirit: 10 }, time: 40, icon: '🌲' },
+  { id: 'beacon', branch: 'signal', name: 'Сигнальный огонь', desc: 'Когда враги входят на нашу землю, на башне вспыхивает огонь, и все воины на ваших землях спешат на защиту', cost: { wood: 50, stone: 15 }, time: 40, icon: '🔥' },
   { id: 'rites', branch: 'spirit', name: 'Тайные обряды', desc: 'Открывает ритуал «Покровительство духов»', cost: { spirit: 20, silver: 20 }, time: 60, req: 'respect', icon: '🔮' },
 ];
 
@@ -134,7 +137,7 @@ export const ZONES: ZoneDef[] = [
   { id: 4, key: 'shore', name: 'Каменистый берег', cx: 34, cz: 92, weight: 1, color: [0.62, 0.6, 0.48], treeDensity: 0.07, treeKind: 'mixed', fertility: 0, game: false, flowers: false, slots: 6, cost: 40, needsClear: false, magic: 1, desc: 'Галечный берег залива, много валунов и рыбы.', threat: 'Безопасно', features: ['Рыба', 'Камень', 'Залив'], treeClear: 0 },
   { id: 5, key: 'swamp', name: 'Мшистое болото', cx: 122, cz: 92, weight: 0.95, color: [0.36, 0.42, 0.22], treeDensity: 0.18, treeKind: 'dead', fertility: 0, game: false, flowers: false, slots: 4, cost: 60, needsClear: false, magic: 1.6, desc: 'Топи, туман и огоньки. Здесь растут редкие травы для зелий.', threat: 'Кикимора (дремлет)', features: ['Алхимические травы', 'Духовная сила ×1.6'], treeClear: 0 },
   { id: 6, key: 'leshy', name: 'Древняя чаща', cx: 114, cz: 56, weight: 1.05, color: [0.12, 0.34, 0.26], treeDensity: 0.5, treeKind: 'broad', fertility: 0, game: true, flowers: false, slots: 3, cost: 70, needsClear: true, magic: 1.4, desc: 'Исполинские дубы и священная роща. Это владения Лешего.', threat: 'Леший', features: ['Священная роща', 'Дерево', 'Духовная сила ×1.4'], treeClear: 0 },
-  { id: 7, key: 'bandits', name: 'Лагерь разбойников', cx: 116, cz: 20, weight: 0.95, color: [0.5, 0.4, 0.28], treeDensity: 0.1, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 6, cost: 80, needsClear: true, magic: 1, desc: 'Укреплённая стоянка шайки, что промышляет на тропах.', threat: 'Разбойники', features: ['Шайка атамана', 'Награбленное'], treeClear: 0 },
+  { id: 7, key: 'bandits', name: 'Лагерь разбойников', cx: 116, cz: 20, weight: 0.95, color: [0.5, 0.4, 0.28], treeDensity: 0.1, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 6, cost: 80, needsClear: true, magic: 1, desc: 'Укреплённая стоянка шайки, что промышляет на тропах.', threat: 'Разбойники', features: ['Шайка атамана', 'Награбленное', 'Тотем разбойников'], treeClear: 0 },
   { id: 8, key: 'shrine', name: 'Заброшенное капище', cx: 146, cz: 62, weight: 0.85, color: [0.42, 0.5, 0.4], treeDensity: 0.14, treeKind: 'broad', fertility: 0, game: false, flowers: false, slots: 3, cost: 0, needsClear: false, magic: 2, desc: 'Древние идолы и алтарь, скрытые за волшебной завесой.', threat: 'Запечатано', features: ['Древний алтарь', 'Артефакт'], treeClear: 0 },
 ];
 
@@ -153,7 +156,7 @@ export const TRADE_PRICES: Partial<Record<Res, { buy: number; sell: number }>> =
 /* ---------- женские формы названий ---------- */
 export const PROF_F: Record<ProfId, string> = {
   free: 'Крестьянка', farmer: 'Земледелка', lumberjack: 'Лесорубка', hunter: 'Охотница', fisher: 'Рыбачка', mason: 'Каменщица',
-  miner: 'Рудокопка', craftsman: 'Ремесленница', trader: 'Торговка', volkhv: 'Ведунья', warrior: 'Воительница',
+  miner: 'Рудокопка', craftsman: 'Ремесленница', trader: 'Торговка', volkhv: 'Ведунья', sentry: 'Часовая', warrior: 'Воительница',
 };
 export const UNIT_F: Record<string, string> = {
   militia: 'Ополченка', spearman: 'Копейщица', archer: 'Лучница', swordsman: 'Мечница', bogatyr: 'Поляница', druzhinnik: 'Княжья дружинница',

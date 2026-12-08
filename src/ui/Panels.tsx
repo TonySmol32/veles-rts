@@ -468,7 +468,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
             {d.storage && b.type !== 'townhall' && <div className="text-xs text-slate-300">Расширяет склад: <b>+{d.storage}</b></div>}
             {b.slots > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] text-slate-400">Работники {b.workers.length}/{b.slots}:</span>
+                <span className="text-[11px] text-slate-400">{b.type === 'tower' ? 'Часовой' : 'Работники'} {b.workers.length}/{b.slots}:</span>
                 {Array.from({ length: b.slots }).map((_, i) => {
                   const w = b.workers[i];
                   return w ? (
@@ -481,6 +481,12 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                 {b.stallMsg && <span className="text-[11px] text-red-300">⚠ {b.stallMsg}</span>}
               </div>
             )}
+            {b.type === 'tower' && (() => {
+              const on = b.workers.filter(w => w.flags.inTower === b).length;
+              return on ? <div className="text-xs text-emerald-300">🏹 На посту: {on} — башня стреляет по врагам на вашей земле и чуть за границей района.</div>
+                : b.workers.length ? <div className="text-xs text-amber-300">⏳ Часовой поднимается на башню…</div>
+                : <div className="text-xs text-red-300">⚠ В башне нет часового — стрелять она не будет. Нажмите «+» или ПКМ жителем по башне.</div>;
+            })()}
             {/* обучение */}
             {d.trains && (
               <div className="flex gap-1.5 flex-wrap items-center">
@@ -548,7 +554,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
 function Research({ g, b }: { g: Game; b: Building }) {
   const branch = b.def.research!;
   const list = TECHS.filter(t => t.branch === branch);
-  const title = { farm: 'Хозяйство', war: 'Военное дело', spirit: 'Духовный путь' }[branch];
+  const title = { farm: 'Хозяйство', war: 'Военное дело', spirit: 'Духовный путь', signal: 'Дозор' }[branch];
   return (
     <div>
       <div className="text-[11px] text-amber-200 font-semibold mb-0.5">Развитие: {title}</div>

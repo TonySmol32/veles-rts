@@ -38,6 +38,8 @@ export interface Settings {
 export const isTouchDevice = () =>
   typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && window.matchMedia?.('(pointer: coarse)').matches;
 
+/** Боевые кличи, объёмный звук с эхом и 3D для наушников — всегда включены (пункты из настроек убраны; старые сохранённые значения игнорируем) */
+const ALWAYS_ON = { sfxVoices: true, sfxSpatial: true, sfxHrtf: true } as const;
 const KEY = 'veles-settings-v1';
 const defaults = (): Settings => ({
   quality: isTouchDevice() ? 'medium' : 'high',
@@ -63,7 +65,7 @@ const defaults = (): Settings => ({
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaults(), ...JSON.parse(raw) };
+    if (raw) return { ...defaults(), ...JSON.parse(raw), ...ALWAYS_ON };
   } catch { /* ignore */ }
   return defaults();
 }
@@ -72,7 +74,7 @@ export const settings: Settings = load();
 const listeners = new Set<() => void>();
 
 export function updateSettings(patch: Partial<Settings>) {
-  Object.assign(settings, patch);
+  Object.assign(settings, patch, ALWAYS_ON);
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* ignore */ }
   listeners.forEach(f => f());
 }

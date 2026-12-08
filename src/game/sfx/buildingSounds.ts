@@ -31,7 +31,7 @@ export function buildingSelect(type: string, done: boolean): Recipe {
     case 'apiary': return s('apiary');             // Пасека
     case 'market': return s('market');             // Рынок
     case 'barracks': return s('barracks');         // Казармы
-    case 'stable': return s('stable');             // Конюшня (отдельной записи нет — другой кусок казарменной)
+    case 'stable': return s('stable');             // Терем (отдельной записи нет — другой кусок казарменной)
     case 'idol': return s('idol');                 // Капище
     case 'shrine': return s('shrine');             // Святилище
     case 'volkhvhut': return s('volkhv');          // Изба волхва

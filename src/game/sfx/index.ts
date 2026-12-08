@@ -6,6 +6,7 @@ import { initEngine, play2D, playAt, setListener, setEnvFn, gate, ready, L, type
 import { buildingSelect, BUILDING_AMBIENT } from './buildingSounds';
 import { sample, seq, HIT_IDS } from './samples';
 import { jit, rand, pick, type Recipe } from './recipe';
+import { captureChime } from './capture';
 
 /* =====================================================================
    ЗВУКИ ИГРЫ — единственная точка входа для остального кода (`import { sfx } from './sfx'`).
@@ -84,7 +85,8 @@ function onPlace(b: Building) {
 function onBuilt(_b: Building) { /* стройка завершена: без звука */ }
 function onCollapse(_b: Building) { /* без звука */ }
 function onCancelBuild(_b: Building) { /* без звука */ }
-function onCapture() { /* без звука */ }
+/** захват земли: гонг, колокольчики и «воздушная» волна — слышно из любой точки карты */
+function onCapture() { if (gate('capture', 1500)) play2D(captureChime, { bus: 'world', vol: 0.85, rev: 0.4, env: 'hall', life: 4.2, prio: 1 }); }
 function onTech() { /* без звука */ }
 function onTrained(_u: Unit) { /* без звука */ }
 function onBirth(_u: Unit) { /* без звука */ }

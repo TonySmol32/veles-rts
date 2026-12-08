@@ -17,6 +17,8 @@ import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
 import { Post } from './post';
+import { Shockwaves } from './shockwave';
+import { onPost } from './ai';
 import { lookU } from './look';
 import { UNIT_LOD1, UNIT_LOD2 } from './lod';
 import { setSpriteLight } from './rig';
@@ -26,9 +28,15 @@ import { puffTexture, type PuffKind } from './smoke';
 import { Sky } from './air';
 import { snowCover } from './snow';
 import { sfx } from './sfx';
+import { makeBeacon, updateBeacon } from './beacon';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
-export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number }
+export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number; /** точка на карте: клик по уведомлению переносит туда камеру */ at?: { x: number; z: number } }
+
+/** Дозорная башня: на сколько единиц бьёт по своей земле, и насколько далеко за границу района (чтобы стрелять через частокол по тем, кто его ломает) */
+export const TOWER_RANGE = 17, TOWER_OUT = 7;
+/** Высота идола Велеса на земле (раньше 4.6 — теперь вдвое меньше) */
+const IDOL_H = 2.3;
 export interface Projectile { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; target: Unit | Building; dmg: number; attacker: Unit | Building | null }
 interface Puff { m: THREE.Sprite; kind: PuffKind; vx: number; vy: number; vz: number; life: number; max: number; grow: number; a: number; s0: number; rv: number; ph: number }
 
@@ -44,7 +52,7 @@ const PUFF_COL = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7af
 export class Game {
   container: HTMLElement;
   renderer!: THREE.WebGLRenderer;
-  post!: Post; usePost = true;
+  post!: Post; usePost = true; shock!: Shockwaves;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(42, 1, 0.5, 400);
   sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight;
@@ -71,7 +79,7 @@ export class Game {
   events: GameEvent[] = [];
   flags: Record<string, any> = { leshy: 'unmet' };
   stats = { kills: {} as Record<string, number>, built: {} as Record<string, number>, trained: 0, lost: 0, starved: 0, remote: 0, captured: 0, peakPop: 0, produced: {} as Record<Res, number>, eventsDone: 0, builtRemote: 0 };
-  objectives: { stage: number; title: string; hint: string; items: { id: string; text: string; done: boolean }[] }[] = [];
+  objectives: { stage: number; title: string; items: { id: string; text: string; done: boolean }[] }[] = [];
   stageIdx = 0;
   icons: Record<string, string> = {};
   version = 0;
@@ -113,6 +121,7 @@ export class Game {
     // лёгкая атмосферная дымка: даль чуть светлеет и голубеет (цвет и плотность меняются в updateLighting)
     this.scene.fog = new THREE.FogExp2(0x9fb4c4, 0.0055);
     this.post = new Post(this.renderer, this.scene, this.camera, msaaFor(settings.quality) || 2);
+    this.shock = new Shockwaves(this.scene);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
@@ -267,7 +276,7 @@ export class Game {
   };
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
-    if (this.usePost) this.post.render(dt); else this.renderer.render(this.scene, this.camera);
+    if (this.usePost) { this.post.setShocks(this.shock.forPost()); this.post.render(dt); } else this.renderer.render(this.scene, this.camera);
   }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   emit() { this.version++; this.listeners.forEach(f => f()); }
@@ -489,6 +498,12 @@ export class Game {
     animals('bear', 1, 94, 16, 3);
     animals('deer', 3, 108, 62, 12);
     animals('bandit', 4, 116, 22, 5, 'enemy'); animals('banditarcher', 2, 116, 20, 4, 'enemy'); animals('ataman', 1, 117, 19, 1, 'enemy');
+    // тотем разбойников: стоит у входа в лагерь; пока он цел — захватить лагерь нельзя (captureCheck), воины разрушают его как любого врага
+    for (const [dx, dz] of [[-4.5, 5.5], [5.5, 6], [-6.5, 0.5], [0, 7]]) {
+      const x = ZONES[7].cx + dx, z = ZONES[7].cz + dz;
+      if (this.world.heightAt(x, z) < 0.3 || this.world.zoneAt(x, z) !== 7) continue;
+      const t = this.spawnUnit('totem', 'enemy', x, z); t.home = { x, z }; t.rot = -0.7; break;
+    }
     const le = this.spawnUnit('leshy', 'wild', 114, 56); le.home = { x: 114, z: 56 }; le.flags.leshy = true;
     for (const u of this.units) if (u.team === 'enemy' && u.kind !== 'wolf') { u.order = { type: 'guard' }; }
     for (const u of this.units) if (u.kind === 'wolf') u.order = { type: 'guard' };
@@ -548,9 +563,9 @@ export class Game {
     this.floatLayer.appendChild(d);
     setTimeout(() => d.remove(), 1400);
   }
-  notify(text: string, kind: Notice['kind'] = 'info', quiet = false) {
+  notify(text: string, kind: Notice['kind'] = 'info', quiet = false, at?: { x: number; z: number }) {
     if (!quiet) sfx.onNotice(kind);
-    this.notices.push({ id: this.nid++, text, kind, t: performance.now() });
+    this.notices.push({ id: this.nid++, text, kind, t: performance.now(), at });
     if (this.notices.length > 7) this.notices.shift();
   }
 
@@ -682,6 +697,14 @@ export class Game {
       return;
     }
     this.stats.kills[u.kind] = (this.stats.kills[u.kind] ?? 0) + 1;
+    if (u.kind === 'totem') { // тотем разбойников рухнул: путь к захвату лагеря открыт
+      this.flags.banditTotemDown = true;
+      this.puff(u.x, u.y + 2.2, u.z, 'dust', 26); this.puff(u.x, u.y + 3.5, u.z, 'spark', 12);
+      this.shock.add(u.x, u.y, u.z, 20, 3.2);
+      this.notify('Тотем разбойников разрушён! Путь к лагерю открыт.', 'good', false, { x: u.x, z: u.z });
+      if (by && by.team === 'player') this.addRes('silver', 15, u.x, u.z, 'kill');
+      return;
+    }
     if (by && by.team === 'player') {
       const k = u.kind;
       const isHunter = by.job && by.job.type === 'lodge';
@@ -778,6 +801,7 @@ export class Game {
     }
   }
   updatePuffs(dt: number) {
+    this.shock.update(dt, this.usePost);
     let w = 0;
     for (const p of this.puffs) {
       p.life += dt; const k = Math.min(1, p.life / p.max), m = p.m, mat = m.material as THREE.SpriteMaterial, smoke = p.kind === 'smoke';
@@ -858,15 +882,15 @@ export class Game {
         this.puff(b.x, 3, b.z, 'gold', 14); sfx.onTech();
       }
     }
-    if (b.def.tower || b.type === 'townhall') { // градница стреляет со своей башни так же, как дозорная
+    if (b.type === 'townhall') { // градница стреляет со своей башни, как и раньше: без часового, по всему радиусу
       b.cd -= dt;
       if (b.cd <= 0) {
-        let best: Unit | null = null, bd = 17 * 17;
-        for (const u of this.units) { if (u.dead || !(u.team === 'enemy' || (u.team === 'wild' && u.provoked && u.def.dmg > 0 && u.flags.hostile))) continue; const d = (u.x - b.x) ** 2 + (u.z - b.z) ** 2; if (d < bd) { bd = d; best = u; } }
+        let best: Unit | null = null, bd = TOWER_RANGE * TOWER_RANGE;
+        for (const u of this.units) { if (u.dead || !this.isFoe(u)) continue; const d = (u.x - b.x) ** 2 + (u.z - b.z) ** 2; if (d < bd) { bd = d; best = u; } }
         if (best) { this.shoot(b, best, 9 * (this.techs.has('weapons') ? 1.2 : 1), b.x + b.shootFrom[0], b.group.position.y + b.shootFrom[1], b.z + b.shootFrom[2]); b.cd = 1.5; }
         else b.cd = 0.4;
       }
-    }
+    } else if (b.def.tower) this.updateTower(b, dt);
     if (b.buff > 0) b.buff -= dt;
     if (b.hp < b.maxHp && b.hp > 0) b.hp = Math.min(b.maxHp, b.hp + dt * 0.8);
     b.smokeT -= dt;
@@ -893,6 +917,7 @@ export class Game {
     return true;
   }
   unassign(u: Unit, silent = false) {
+    if (u.flags.inTower) { u.flags.inTower = null; u.flags.sentryTry = 0; u.group.visible = true; } // покинул башню — снова на виду
     if (u.job) { u.job.workers = u.job.workers.filter(w => w !== u); u.job = null; }
     if (u.prof !== 'free' && u.kind === 'villager') { if (!silent) u.setProf('free'); }
     u.carry = null; if (u.parts) { const c = u.parts.carry; if (c) c.children.forEach(x => (x.visible = false)); }
@@ -934,6 +959,7 @@ export class Game {
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return 'Нет границы с вашими землями';
     if (z.explored < 0.12) return 'Район не разведан — отправьте юнитов';
+    if (zi === 7 && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
     if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
     if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
     if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Леший не позволит: заключите договор или победите его';
@@ -941,6 +967,8 @@ export class Game {
     if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return 'Нужен свободный крестьянин (поселенец)';
     return null;
   }
+  /** тотем разбойников ещё стоит */
+  banditTotemAlive() { return this.units.some(u => u.kind === 'totem' && !u.dead); }
   zonePoint(zi: number) {
     const d = ZONES[zi];
     const c = this.world.zoneCells[zi]; let best = c[0], bd = 1e9;
@@ -985,21 +1013,19 @@ export class Game {
   }
   /** Метка захваченной земли: идол Велеса (idol-veles.glb). Пока файл не загружен — прежний флаг (userData.fallback), он сам заменится идолом. */
   makeBanner(x: number, zz: number, grow: boolean): THREE.Group {
-    let b = makeVelesIdol();
+    let b = makeVelesIdol(IDOL_H);
     if (!b) {
       b = new THREE.Group(); add(b, cylG(0.1, 0.12, 6, 6), M.dark, 0, 3, 0); add(b, boxG(1.8, 1.2, 0.06), M.cloth, 1.0, 5.2, 0); add(b, cylG(0.34, 0.34, 0.07, 10), M.gold, 1.0, 5.2, 0.04).rotation.x = Math.PI / 2;
-      b.userData.fallback = true;
+      b.userData.fallback = true; b.userData.full = 0.5; // запасной флаг — вдвое меньше прежнего, как и идол
     }
-    b.position.set(x, this.world.heightAt(x, zz), zz); b.scale.setScalar(grow ? 0.01 : 1); this.scene.add(b);
+    b.position.set(x, this.world.heightAt(x, zz), zz); b.scale.setScalar(grow ? 0.01 : (b.userData.full ?? 1)); this.scene.add(b);
     return b;
   }
   finishCapture(zi: number) {
     const z = this.zones[zi]; z.owner = 1; z.capUnit = null; z.ownBlend = 0.01;
     this.stats.captured++;
     const p = this.zonePoint(zi);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.9, depthWrite: false }));
-    ring.position.set(p.x, this.world.heightAt(p.x, p.z) + 0.5, p.z); this.scene.add(ring);
-    this.waves.push({ m: ring, t: 0, max: 24, z: zi });
+    this.shock.add(p.x, this.world.heightAt(p.x, p.z), p.z, 26, 3.6); // тонкая волна-искажение вместо прежнего толстого кольца
     z.banner = this.makeBanner(p.x, p.z, true);
     this.puff(p.x, 2, p.z, 'gold', 20);
     this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good', true);
@@ -1028,7 +1054,7 @@ export class Game {
     this.zones.forEach((z, i) => { z.explored = cnt[i] / Math.max(1, this.world.zoneCells[i].length); });
     // видимость нейтральных/вражеских юнитов
     for (const u of this.units) {
-      if (u.team === 'player') { u.group.visible = true; continue; }
+      if (u.team === 'player') { u.group.visible = !u.flags.inTower; continue; } // часовой на посту скрыт внутри башни
       const vis = this.cellVisible(u.x, u.z);
       u.group.visible = vis || u.dead && vis;
       if (vis && !this.flags['seen_' + u.kind]) { this.flags['seen_' + u.kind] = true; }
@@ -1113,7 +1139,7 @@ export class Game {
         const t = this.townhall;
         const u = this.spawnUnit('villager', 'player', t.x + (Math.random() - 0.5) * 4, t.z + 6);
         this.puff(u.x, 1.5, u.z, 'heal', 8);
-        this.notify(`${u.female ? 'Родилась' : 'Родился'} ${u.name} — новый житель`, 'good', true);
+        this.notify(`${u.name} - новый житель готов к работе`, 'good', true);
         sfx.onBirth(u);
       }
     }
@@ -1183,15 +1209,30 @@ export class Game {
 
   /* ---------- нападение: враги на землях игрока ---------- */
   /** враги (и разъярённые звери), которые сейчас находятся на территории игрока; пока список не пуст — идёт нападение */
-  invaders: Unit[] = []; invaderText = ''; invT = 0; invFocus = 0;
+  invaders: Unit[] = []; invaderText = ''; invT = 0; invFocus = 0; towerAlertAt = -1e9;
+  /** интерфейс скрыт (клавиша U / кнопка в верхней панели): остаётся только мир и маленькая кнопка «показать» */
+  uiHidden = false;
+  toggleUi() { this.uiHidden = !this.uiHidden; this.emit(); }
   isInvader(u: Unit) {
     if (u.dead) return false;
     const hostile = u.team === 'enemy' || (u.team === 'wild' && !!u.flags.hostile);
     return hostile && this.zones[u.zone]?.owner === 1;
   }
-  updateInvaders() {
-    const list = this.units.filter(u => this.isInvader(u));
-    // подпись: «Разбойники ×5 · Волки ×3»
+  /** противник для башни и градницы: враждебная команда либо спровоцированный зверь, готовый драться */
+  isFoe(u: Unit) { return u.team === 'enemy' || (u.team === 'wild' && !!u.provoked && u.def.dmg > 0 && !!u.flags.hostile); }
+  /** наша ли земля в точке (район, которым владеет игрок) */
+  ownedAt(x: number, z: number) { return this.zones[this.world.zoneAt(x, z)].owner === 1; }
+  /** Достанет ли башня до точки: свою землю — на весь радиус; за границей района — только узкая полоса (TOWER_OUT ед. после последней нашей точки на линии выстрела). */
+  towerReach(b: Building, x: number, z: number) {
+    const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz);
+    if (d > TOWER_RANGE) return false;
+    if (this.ownedAt(x, z)) return true;
+    const n = Math.max(1, Math.ceil(d));
+    for (let i = n - 1; i >= 0; i--) { const t = i / n; if (this.ownedAt(b.x + dx * t, b.z + dz * t)) return d * (1 - t) <= TOWER_OUT; }
+    return false;
+  }
+  /** подпись для группы врагов: «Разбойники ×5 · Волки ×3» */
+  groupText(list: Unit[]) {
     const GROUP: Record<string, [string, string, string]> = {
       bandit: ['b', 'Разбойник', 'Разбойники'], banditarcher: ['b', 'Разбойник', 'Разбойники'], ataman: ['b', 'Разбойник', 'Разбойники'],
       wolf: ['w', 'Волк', 'Волки'], bear: ['r', 'Медведь', 'Медведи'], boar: ['p', 'Кабан', 'Кабаны'], leshy: ['l', 'Леший', 'Лешие'],
@@ -1201,10 +1242,93 @@ export class Game {
       const gr = GROUP[u.kind] ?? ['x', 'Враг', 'Враги'];
       const c = cnt.get(gr[0]) ?? { n: 0, one: gr[1], many: gr[2] }; c.n++; cnt.set(gr[0], c);
     }
-    const text = [...cnt.values()].map(c => (c.n === 1 ? c.one : `${c.many} ×${c.n}`)).join(' · ');
+    return [...cnt.values()].map(c => (c.n === 1 ? c.one : `${c.many} ×${c.n}`)).join(' · ');
+  }
+  /** Дозорная башня: 1) предупреждает о врагах поблизости (даже без часового); 2) стреляет из лука ТОЛЬКО если на посту часовой. */
+  updateTower(b: Building, dt: number) {
+    const vis = (b.def.vision ?? 24) * (b.level > 1 ? 1.15 : 1);
+    // --- осмотр окрестностей: раз в ~0.7 с
+    b.watchT -= dt;
+    if (b.watchT <= 0) {
+      b.watchT = 0.7;
+      const near = this.units.filter(u => !u.dead && this.isFoe(u) && (u.x - b.x) ** 2 + (u.z - b.z) ** 2 < vis * vis);
+      if (near.length) {
+        b.calmFor = 0;
+        const again = b.alarmOn && this.time - b.alarmAt > 60; // враги задержались — напоминаем раз в минуту
+        if ((!b.alarmOn || again) && this.started && this.time - this.towerAlertAt > 4) {
+          b.alarmOn = true; b.alarmAt = this.time; this.towerAlertAt = this.time;
+          let cx = 0, cz = 0; for (const u of near) { cx += u.x; cz += u.z; }
+          const manned = b.workers.some(w => onPost(w, b));
+          this.notify(`Дозорная башня: ${this.groupText(near)} рядом!${manned ? '' : ' В башне нет часового — она не стреляет.'}`, 'bad', false, { x: cx / near.length, z: cz / near.length });
+        } else b.alarmOn = true;
+      } else if (b.alarmOn && (b.calmFor += 0.7) > 10) b.alarmOn = false;
+    }
+    // --- стрельба: только с часовым на посту
+    const guards = b.workers.filter(w => onPost(w, b)).length;
+    b.cd -= dt;
+    if (b.cd > 0) return;
+    if (!guards) { b.cd = 0.5; return; }
+    let best: Unit | null = null, bd = TOWER_RANGE * TOWER_RANGE;
+    for (const u of this.units) {
+      if (u.dead || !this.isFoe(u)) continue;
+      const d = (u.x - b.x) ** 2 + (u.z - b.z) ** 2; if (d >= bd) continue;
+      if (!this.towerReach(b, u.x, u.z)) continue;
+      bd = d; best = u;
+    }
+    if (best) { this.shoot(b, best, 9 * (this.techs.has('weapons') ? 1.2 : 1), b.x + b.shootFrom[0], b.group.position.y + b.shootFrom[1], b.z + b.shootFrom[2]); b.cd = 1.5 / (1 + 0.5 * (Math.min(guards, 3) - 1)); }
+    else b.cd = 0.4;
+  }
+
+  /* ---------- где могут появляться налётчики ---------- */
+  /** Налётчики (разбойники, волки набега) НИКОГДА не появляются на нашей земле, на воде и в районах, о которых у игрока ещё нет ни клочка карты. */
+  raidSpawnOk(x: number, z: number) {
+    if (x < 3 || z < 3 || x > GW * CS - 3 || z > GH * CS - 3) return false;
+    const ci = Math.floor(z / CS) * GW + Math.floor(x / CS);
+    if (!this.world.landGrid[ci] || this.world.heightAt(x, z) < 0.4) return false;
+    const zi = this.world.zoneGrid[ci], zs = this.zones[zi];
+    if (zi === 8 && !this.flags.shrineUnlocked) return false; // запечатанное капище
+    return zs.owner !== 1 && zs.explored > 0 && !this.blockedFor(x, z, true);
+  }
+  /** Точка появления группы у (cx, cz) в радиусе r. Если там нельзя (земля ваша или неразведана) — ближайшая допустимая точка карты
+   *  (по возможности вне поля зрения, не ближе away.d от away). null — допустимых мест сейчас нет вообще (налёт откладывается). */
+  raidSpawnPoint(cx: number, cz: number, r: number, away?: { x: number; z: number; d: number }): { x: number; z: number } | null {
+    const okp = (x: number, z: number) => this.raidSpawnOk(x, z) && (!away || dist(x, z, away.x, away.z) >= away.d);
+    for (let k = 0; k < 40; k++) {
+      const a = Math.random() * 6.283, rr = r * (0.5 + Math.random() * 0.5);
+      const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+      if (okp(x, z)) return { x, z };
+    }
+    const cand: { x: number; z: number; d: number }[] = [];
+    for (let zi = 0; zi < this.zones.length; zi++) {
+      const zs = this.zones[zi]; if (zs.owner === 1 || zs.explored <= 0) continue;
+      for (const i of this.world.zoneCells[zi]) {
+        const x = ((i % GW) + 0.5) * CS, z = (Math.floor(i / GW) + 0.5) * CS;
+        if (okp(x, z)) cand.push({ x, z, d: (x - cx) ** 2 + (z - cz) ** 2 });
+      }
+    }
+    cand.sort((a, c) => a.d - c.d);
+    const near = cand.slice(0, 24), hid = near.filter(c => !this.cellVisible(c.x, c.z)), pool = hid.length ? hid : near;
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+  }
+
+  /** «Сигнальный огонь» изучен и есть хотя бы одна готовая дозорная башня, на которой он горит */
+  beaconReady = false;
+  /** огонь на башнях зажжён: враги на нашей земле, а сигнал работает */
+  get beaconLit() { return this.beaconReady && this.invaders.length > 0; }
+  updateInvaders() {
+    const list = this.units.filter(u => this.isInvader(u));
+    const text = this.groupText(list);
     const changed = list.length !== this.invaders.length || text !== this.invaderText;
+    this.beaconReady = this.techs.has('beacon') && this.buildings.some(b => b.type === 'tower' && b.done && !b.dead);
+    const fresh = list.length > 0 && (this.invaders.length === 0 || list.length >= this.invaders.length + 3);
     // рог тревоги: враги впервые вступили на нашу землю (или подошла новая волна)
-    if (this.started && list.length > 0 && (this.invaders.length === 0 || list.length >= this.invaders.length + 3)) sfx.onAlarm();
+    if (this.started && fresh) sfx.onAlarm();
+    // сигнальный огонь: башни зажигают огонь, воины на наших землях спешат к врагам
+    if (this.started && fresh && this.beaconReady) {
+      const rally = this.units.filter(u => !u.dead && u.team === 'player' && u.isSoldier && u.stance !== 'hold' && u.order.type === 'none' && this.zones[u.zone]?.owner === 1).length;
+      let cx = 0, cz = 0; for (const u of list) { cx += u.x; cz += u.z; }
+      this.notify(rally ? `Сигнальный огонь! Воины (${rally}) спешат на защиту` : 'Сигнальный огонь зажжён!', 'warn', false, { x: cx / list.length, z: cz / list.length });
+    }
     this.invaders = list; this.invaderText = text;
     if (!list.length) this.invFocus = 0;
     if (changed) this.emit();
@@ -1225,6 +1349,21 @@ export class Game {
     let x = 0, z = 0; for (const u of gr) { x += u.x; z += u.z; }
     this.centerOn(x / gr.length, z / gr.length);
     if (this.cam.td > 60) this.cam.td = 60; // совсем издалека врагов не разглядеть — слегка приближаем
+  }
+  /** жаровня «Сигнального огня» над башней: появляется после изучения, пламя — пока враги на нашей земле */
+  beaconVisual(b: Building, now: number, real: number) {
+    const has = this.techs.has('beacon');
+    if (has && !b.beacon) { b.beacon = makeBeacon(); b.beacon.position.set(0, b.top - 0.15, 0); b.group.add(b.beacon); }
+    if (!b.beacon) return;
+    b.beacon.visible = has;
+    if (!has) return;
+    const burning = updateBeacon(b.beacon, now, real, this.beaconLit);
+    if (burning && !this.paused && (b.beaconT -= real) <= 0) {
+      b.beaconT = 0.28 + Math.random() * 0.12;
+      const y = b.group.position.y + b.top + 2.3;
+      this.puff(b.x, y, b.z, 'smoke', 1);
+      if (Math.random() < 0.5) this.puff(b.x + (Math.random() - 0.5) * 0.3, y - 0.4, b.z + (Math.random() - 0.5) * 0.3, 'spark', 1);
+    }
   }
   lastSeason = -1;
   loop = () => {
@@ -1269,6 +1408,7 @@ export class Game {
       if (!fr.intersectsSphere(_sph)) continue;
       const u = b.model.userData.update as ((t: number) => void) | undefined;
       if (u && b.done) u(now);
+      if (b.type === 'tower' && b.done) this.beaconVisual(b, now, real);
       if (b.bar.visible) b.bar.quaternion.copy(cam.quaternion);
       if (!b.done && b.builders.length) dyn = true;
       const crops = b.model.userData.crops as THREE.MeshStandardMaterial[] | undefined;
@@ -1276,7 +1416,7 @@ export class Game {
     }
     for (const z of this.zones) {
       if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
-      if (z.banner) { const s = Math.min(1, z.banner.scale.x + real * 0.7); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
+      if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
     for (const u of this.units) {
       u.group.position.set(u.x, u.y, u.z);

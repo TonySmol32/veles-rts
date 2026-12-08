@@ -203,8 +203,10 @@ function clipFor(d: CharData, key: string): THREE.AnimationClip {
   const gp = gripP(tool);
   switch (kind) {
     case 'idle':
-      if (tool) c = buildClip(d, key, 3.6, u => mkPose({ ...gp, a: (gp.a ?? 0.05) + 0.02 * S(u), la: 0.04 + 0.03 * S(u, 1, 0.25), lean: 0.03 + 0.012 * S(u), hy: 0.3 * S(u) * (0.5 + 0.5 * S(u, 2)), hx: 0.03 * S(u, 2), roll: 0.02 * S(u), twist: 0.04 * S(u), hipY: 0.004 * S(u, 2) }));
-      else c = buildClip(d, key, 3.6, u => mkPose({ a: 0.04 + 0.03 * S(u, 1, 0.5), f: 0.18 + 0.03 * S(u), la: 0.04 + 0.03 * S(u, 1, 0.25), lean: 0.03 + 0.012 * S(u), hy: 0.3 * S(u) * (0.5 + 0.5 * S(u, 2)), hx: 0.03 * S(u, 2), roll: 0.02 * S(u), twist: 0.04 * S(u), hipY: 0.004 * S(u, 2) }));
+      /* Руки в покое: раньше плечи отводились наружу на ≈0.1 рад поверх «шагового» нейтрального положения — руки висели слишком широко.
+         Теперь плечи слегка прижаты к корпусу (rOut / lOut < 0 — внутрь), с тем же лёгким «дыханием». */
+      if (tool) c = buildClip(d, key, 3.6, u => mkPose({ ...gp, rOut: 0.0, lOut: -0.08, a: (gp.a ?? 0.05) + 0.02 * S(u), la: 0.04 + 0.03 * S(u, 1, 0.25), lean: 0.03 + 0.012 * S(u), hy: 0.3 * S(u) * (0.5 + 0.5 * S(u, 2)), hx: 0.03 * S(u, 2), roll: 0.02 * S(u), twist: 0.04 * S(u), hipY: 0.004 * S(u, 2) }));
+      else c = buildClip(d, key, 3.6, u => mkPose({ rOut: -0.08, lOut: -0.08, a: 0.04 + 0.03 * S(u, 1, 0.5), f: 0.18 + 0.03 * S(u), la: 0.04 + 0.03 * S(u, 1, 0.25), lean: 0.03 + 0.012 * S(u), hy: 0.3 * S(u) * (0.5 + 0.5 * S(u, 2)), hx: 0.03 * S(u, 2), roll: 0.02 * S(u), twist: 0.04 * S(u), hipY: 0.004 * S(u, 2) }));
       break;
     case 'walk': {
       if (!tool) { c = d.walk; break; }

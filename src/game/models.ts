@@ -218,6 +218,40 @@ export function makeLeshy(): Parts {
   return { root, body, head, armL, armR, legL, legR, glow };
 }
 
+/* ---------- тотем разбойников ---------- */
+/** Высота тотема в мировых единицах (модель строится сразу в них, без множителя людей — см. scale.ts) */
+export const TOTEM_H = 4.9;
+/** Тотем разбойников: каменный курган с черепами, тёмный резной столб с тремя «ликами», перекладина с рогами и лоскутами, череп с рогами и красными глазами на вершине.
+ *  Не похож на золотого идола Велеса: тёмное дерево, кости и багровый цвет. Стоит неподвижно; падает, когда разрушен. */
+export function makeTotem(): Parts {
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const wood = cm(0x4a3626), dark = cm(0x2a1d14), bone = cm(0xd9d2bd), red = cm(0x8a1c16), eye = cm(0xff4020, 0.4, 0xff2a10, 2.2);
+  // курган из камней и черепов
+  add(body, cylG(1.0, 1.3, 0.4, 8), cm(0x6a6a66), 0, 0.2, 0);
+  for (let i = 0; i < 7; i++) { const a = i * 0.9 + 0.3; add(body, sphG(0.2, 0), bone, Math.cos(a) * 0.95, 0.38, Math.sin(a) * 0.95).scale.set(1, 0.85, 1.1); }
+  // столб и три резных «лика»
+  add(body, cylG(0.26, 0.34, 3.8, 7), wood, 0, 2.3, 0);
+  for (const [y, w] of [[1.15, 0.84], [2.1, 0.74], [3.0, 0.66]]) {
+    add(body, boxG(w, 0.72, w), dark, 0, y, 0);
+    add(body, boxG(w + 0.05, 0.08, w + 0.05), red, 0, y + 0.34, 0);
+    add(body, boxG(0.13, 0.08, 0.05), eye, -0.16, y + 0.1, w / 2 + 0.01); add(body, boxG(0.13, 0.08, 0.05), eye, 0.16, y + 0.1, w / 2 + 0.01);
+    add(body, boxG(0.36, 0.07, 0.05), bone, 0, y - 0.14, w / 2 + 0.01);
+  }
+  // перекладина с рогами и красными лоскутами
+  add(body, boxG(2.1, 0.14, 0.14), wood, 0, 3.55, 0);
+  for (const s of [-1, 1]) {
+    add(body, coneG(0.12, 0.75, 5), bone, s * 1.05, 3.95, 0, 0, 0, -s * 0.35);
+    for (let i = 0; i < 3; i++) add(body, boxG(0.11, 0.5 + i * 0.1, 0.02), red, s * (0.4 + i * 0.28), 3.25 - i * 0.04, 0.06, 0, 0, s * 0.08 * (i - 1));
+  }
+  // череп с рогами на вершине
+  add(body, sphG(0.34, 1), bone, 0, 4.12, 0).scale.set(1, 1.05, 1.1);
+  add(body, boxG(0.3, 0.2, 0.3), bone, 0, 3.86, 0.1);
+  add(body, sphG(0.085, 0), eye, -0.13, 4.15, 0.3); add(body, sphG(0.085, 0), eye, 0.13, 4.15, 0.3);
+  for (const s of [-1, 1]) add(body, coneG(0.1, 0.6, 5), bone, s * 0.3, 4.5, 0, 0, 0, -s * 0.6);
+  const head = new THREE.Group(); body.add(head); // заглушки: у тотема нет рук и ног, но интерфейс ждёт их у любого существа
+  return { root, body, head, armL: new THREE.Group(), armR: new THREE.Group(), legL: new THREE.Group(), legR: new THREE.Group() };
+}
+
 /* ---------- звери ---------- */
 export function makeAnimal(kind: string): Parts {
   const root = new THREE.Group();

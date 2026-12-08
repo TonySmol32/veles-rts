@@ -134,3 +134,29 @@ canvas { outline: none; }
 .attack-alert.compact .aa-txt b { font-size: 15px; }
 .attack-alert.compact .aa-txt span { font-size: 11px; }
 .attack-alert.compact .aa-go { padding: 3px 8px; font-size: 11px; }
+
+
+/* ---- табличка над идолом Велеса (по клику на идол) ---- */
+.idol-label { position: absolute; left: 0; top: 0; display: none; pointer-events: none; z-index: 4; will-change: transform; }
+.idol-label .idol-plate {
+  position: absolute; left: 0; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  padding: 5px 14px 6px; font-family: 'Philosopher', Georgia, serif; font-size: 15px; letter-spacing: .05em; color: #ffe7a8; text-shadow: 0 1px 2px #000;
+  background: linear-gradient(180deg, rgba(38, 29, 15, .9), rgba(15, 11, 7, .92)); border: 1px solid rgba(232, 194, 106, .7); border-radius: 6px;
+  box-shadow: 0 0 20px rgba(232, 194, 106, .35), 0 6px 16px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .08);
+  animation: idolIn .28s cubic-bezier(.2, .9, .3, 1.2) both, idolOut .7s ease-in 4.5s forwards; transform-origin: 50% 100%;
+}
+.idol-label .idol-plate i { width: 6px; height: 6px; transform: rotate(45deg); background: #e8c26a; box-shadow: 0 0 6px #e8c26a; }
+.idol-label .idol-plate::after {
+  content: ''; position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; margin-left: -5px; transform: rotate(45deg);
+  background: #0f0b07; border-right: 1px solid rgba(232, 194, 106, .7); border-bottom: 1px solid rgba(232, 194, 106, .7);
+}
+@keyframes idolIn { from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(.85); } to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+@keyframes idolOut { to { opacity: 0; } }
+
+/* ---- кнопка «показать интерфейс» (когда он скрыт) ---- */
+.ui-restore {
+  position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 10px;
+  color: #e8c26a; background: rgba(12, 17, 24, .55); border: 1px solid rgba(232, 194, 106, .3); backdrop-filter: blur(6px);
+  opacity: .28; transition: opacity .2s, background .2s; cursor: pointer;
+}
+.ui-restore:hover, .ui-restore:focus-visible { opacity: 1; background: rgba(12, 17, 24, .85); }

@@ -250,10 +250,7 @@ function SettingsModal({ onClose, onWipe }: { onClose: () => void; onWipe: () =>
       <SfxSlider label="Кличи воинов" hint="Боевой клич воинов, когда они бросаются в бой" k="sfxVoiceVolume" cat="voice" />
       <SfxSlider label="Стройка, работа и бой" hint="Удары молотков рабочих, взмахи мечей и копий, лязг клинков, выстрелы, звуки выбранных зданий" k="sfxWorldVolume" cat="world" />
       <SfxSlider label="Природа вокруг" hint="Петух на рассвете, вой волка ночью, пчёлы на пасеке" k="sfxAmbientVolume" cat="ambient" />
-      <div className="vm-row" style={settings.sfx ? undefined : { opacity: .45 }}><div>Боевые кличи<small>Воины кричат, когда вступают в бой</small></div><Switch on={settings.sfxVoices} onChange={v => updateSettings({ sfxVoices: v })} /></div>
-      <div className="vm-row" style={settings.sfx ? undefined : { opacity: .45 }}><div>Объёмный звук и эхо<small>Звук слева и справа по экрану, дальний — глуше, эхо зависит от местности. Чем ближе камера, тем лучше слышно</small></div><Switch on={settings.sfxSpatial} onChange={v => updateSettings({ sfxSpatial: v })} /></div>
-      <div className="vm-row" style={settings.sfx && settings.sfxSpatial ? undefined : { opacity: .45 }}><div>3D для наушников (HRTF)<small>Слышно, что выше или ниже и ближе или дальше по экрану. Для колонок можно выключить — тогда простая стерео-панорама</small></div><Switch on={settings.sfxHrtf} onChange={v => updateSettings({ sfxHrtf: v })} /></div>
-      <div className="vm-row" style={settings.sfx && settings.sfxSpatial ? undefined : { opacity: .45 }}><div>Поменять левый и правый каналы<small>Источник справа на экране должен звучать справа, слева — слева. Если у вас выходит наоборот (каналы устройства или наушники перепутаны) — включите</small></div><Switch on={settings.sfxSwapLR} onChange={v => updateSettings({ sfxSwapLR: v })} /></div>
+      <div className="vm-row" style={settings.sfx ? undefined : { opacity: .45 }}><div>Поменять левый и правый каналы<small>Источник справа на экране должен звучать справа, слева — слева. Если у вас выходит наоборот (каналы устройства или наушники перепутаны) — включите</small></div><Switch on={settings.sfxSwapLR} onChange={v => updateSettings({ sfxSwapLR: v })} /></div>
       <div className="vm-row"><div>Качество графики<small>Разрешение отрисовки и размер теней</small></div>
         <Seg<Quality> value={settings.quality} opts={[['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']]} onChange={q => updateSettings({ quality: q })} /></div>
       <div className="vm-row"><div>Тени<small>Отключите, если игра тормозит</small></div><Switch on={settings.shadows} onChange={v => updateSettings({ shadows: v })} /></div>
@@ -280,14 +277,12 @@ function CreditsModal({ onClose }: { onClose: () => void }) {
     <Modal title="Авторы" onClose={onClose}>
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontFamily: 'Podkova, serif', fontWeight: 800, fontSize: 34, color: '#d8cfbd', textShadow: '0 3px 0 #3b3228' }}>Велес</div>
-        <div style={{ color: '#b8aa88', letterSpacing: '.2em', fontSize: 12, textTransform: 'uppercase', marginBottom: 14 }}>Славянская стратегия в реальном времени</div>
+        <div style={{ color: '#b8aa88', letterSpacing: '.2em', fontSize: 12, textTransform: 'uppercase', marginBottom: 14 }}>Построй новый мир</div>
         <div style={{ lineHeight: 1.8 }}>
-          <div style={{ color: '#a89f8a', fontSize: 13 }}>Идея, дизайн и разработка</div>
+          <div style={{ color: '#a89f8a', fontSize: 13 }}>Автор игры</div>
           <div style={{ fontSize: 20, fontWeight: 700 }}>TonySmol32</div>
-          <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>Движок и интерфейс</div>
+          <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>Движок</div>
           <div>Three.js · React · Vite · Tailwind CSS</div>
-          <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>Иллюстрация главного меню</div>
-          <div>Создана с помощью ИИ по концепту автора</div>
           <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>Шрифты</div>
           <div>Podkova · Philosopher</div>
         </div>
@@ -486,7 +481,7 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onQuit, o
           <div className="vm-title-glow" />
           <div className="vm-title-shadow"><span className="vm-title">Велес</span></div>
           <OrnBand cls="bot" mini />
-          <div className="vm-sub">Стратегия</div>
+          <div className="vm-sub">Построй новый мир</div>
         </div>
         <div className="vm-list">
           {items.map((it, i) => (

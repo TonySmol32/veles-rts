@@ -367,6 +367,7 @@ export function makeVillagerModel(prof: string, seed: number, female = false): P
     case 'miner': return makeHumanoid(fem({ ...base, shirt: '#8d7a6a', pants: '#3a3a42', hatKind: 'miner', tool: 'pick', chunky: 1.08 }));
     case 'craftsman': return makeHumanoid(fem({ ...base, shirt: '#d8b88a', pants: '#5a3a24', hatKind: 'cap', hat: '#6a4a2a', tool: 'hammer', apron: '#5a3a24', beard: hair }));
     case 'trader': return makeHumanoid(fem({ ...base, shirt: '#a64a4a', pants: '#3a2a4a', hatKind: 'merchant', tool: 'sack', trim: '#e0b04a', beard: hair }));
+    case 'sentry': return makeHumanoid(fem({ ...base, shirt: '#7d8a62', pants: '#4a3a28', hatKind: 'iron', tool: 'bow', quiver: true, cloak: '#6a5a44', trim: '#d9d0b8' }));
     case 'volkhv': return makeHumanoid(fem({ ...base, shirt: '#e8e8f0', pants: '#cfd8e6', hatKind: 'wizard', tool: 'staff', beard: '#e8e8e8', hair: '#e0e0e6', cloak: '#6a7a9a', trim: '#4aa0c8' }));
   }
   return makeHumanoid(fem(base));

@@ -26,7 +26,7 @@ export function portraitKey(kind: string, prof: string, seed = 0, female = false
   if (female) return 'woman';
   switch (kind) {
     case 'villager':
-      if (prof === 'hunter') return 'hunter';
+      if (prof === 'hunter' || prof === 'sentry') return 'hunter';
       if (prof === 'volkhv') return 'volkhv';
       if (prof === 'warrior') return 'druzhinnik';
       return 'woodcutter';
@@ -46,7 +46,7 @@ export function Portrait({ kind, prof = 'free', seed = 0, size = 64, gold = fals
   const src = IMG[k];
   return (
     <div className={`wc-frame ${gold ? 'gold' : ''} shrink-0`} style={{ width: size, height: size }}>
-      {src ? <img src={src} alt={kind} draggable={false} /> : <div className="w-full h-full flex items-center justify-center" style={{ fontSize: size * 0.55 }}>{k === 'deer' ? '🦌' : k === 'boar' ? '🐗' : '❔'}</div>}
+      {src ? <img src={src} alt={kind} draggable={false} /> : <div className="w-full h-full flex items-center justify-center" style={{ fontSize: size * 0.55 }}>{k === 'deer' ? '🦌' : k === 'boar' ? '🐗' : k === 'totem' ? '🗿' : '❔'}</div>}
       {hp !== undefined && <div className="absolute left-0 right-0 bottom-0 h-1.5 bg-black/70"><div className="h-full" style={{ width: `${Math.max(0, hp) * 100}%`, background: hp > 0.5 ? '#5ee05e' : hp > 0.25 ? '#e0c04e' : '#e05e4e' }} /></div>}
     </div>
   );
@@ -118,7 +118,7 @@ export function Tip({ children, tip, side = 'top' }: { children: ReactNode; tip:
   );
 }
 
-export const PROF_EMOJI: Record<string, string> = { free: '🏠', farmer: '🌾', lumberjack: '🪓', hunter: '🏹', fisher: '🎣', mason: '🧱', miner: '⛏️', craftsman: '⚒️', trader: '💰', volkhv: '🔮', warrior: '⚔️' };
+export const PROF_EMOJI: Record<string, string> = { free: '🏠', farmer: '🌾', lumberjack: '🪓', hunter: '🏹', fisher: '🎣', mason: '🧱', miner: '⛏️', craftsman: '⚒️', trader: '💰', volkhv: '🔮', sentry: '🛡️', warrior: '⚔️' };
 
 export function ModalShell({ title, icon, onClose, children, width = 760, footer }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; width?: number; footer?: ReactNode }) {
   return (
@@ -137,3 +137,8 @@ export function ModalShell({ title, icon, onClose, children, width = 760, footer
 }
 
 export const fmtTime = (s: number) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+/** Приход / расход в минуту — всегда целое число: «+12», «−3», «0» (без знака, если после округления ноль) */
+export const fmtRate = (v: number) => { const r = Math.round(v); return r > 0 ? `+${r}` : r < 0 ? `−${Math.abs(r)}` : '0'; };
+/** Целое «в минуту» без знака (для сумм прихода и расхода) */
+export const fmtInt = (v: number) => String(Math.round(Math.abs(v)));

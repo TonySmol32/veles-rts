@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Game } from '../game/game';
 import { BDEFS, BUILD_ORDER, CAT_NAME, RES_LIST, SEASONS, type BCat, type Res } from '../game/defs';
-import { useGame, CostRow, ResIcon } from './common';
+import { useGame, CostRow, ResIcon, fmtRate } from './common';
 import { Minimap, SelectionContent, selectionTitle } from './Panels';
 import { Objectives, Notices, EventCard, AttackAlert } from './HUD';
-import { MusicToggle, SfxToggle } from './MusicToggle';
-import { Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, HelpCircle, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home } from 'lucide-react';
+import { Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home, EyeOff } from 'lucide-react';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
@@ -28,14 +27,14 @@ export function useIsMobile() {
 
 interface Props {
   g: Game; parties: number;
-  onRes: (r: Res) => void; onPop: () => void; onLands: () => void; onDip: () => void; onHelp: () => void; onMenu: () => void;
+  onRes: (r: Res) => void; onPop: () => void; onLands: () => void; onDip: () => void; onMenu: () => void;
 }
 
 const Fab = ({ icon, label, on, onClick, gold }: { icon: React.ReactNode; label: string; on?: boolean; onClick: () => void; gold?: boolean }) => (
   <button onClick={onClick} className={`fab pointer-events-auto ${on ? 'on' : ''} ${gold ? 'gold' : ''}`}>{icon}<span>{label}</span></button>
 );
 
-export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, onMenu }: Props) {
+export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: Props) {
   useGame(g);
   const [buildOpen, setBuildOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -77,14 +76,14 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
           <div className="order-last w-full min-w-0 min-[700px]:order-none min-[700px]:w-auto min-[700px]:flex-1">
             <div className={`${box} flex gap-1 overflow-x-auto no-scrollbar px-1.5 py-1`}>
               {RES_LIST.map(r => {
-                const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id];
+                const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id], rr = Math.round(rt);
                 const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
                 return (
                   <button key={r.id} onClick={() => onRes(r.id)} className={`shrink-0 h-10 min-w-[62px] px-2 rounded-lg flex items-center gap-1.5 border ${low ? 'pulse-red bg-red-900/30 border-red-400/40' : 'bg-white/5 border-white/10'}`}>
                     <ResIcon r={r.id} size={20} />
                     <div className="leading-none text-left">
                       <div className={`text-sm font-bold tabular-nums ${full ? 'text-amber-300' : 'text-white'}`}>{v}</div>
-                      <div className={`text-[10px] tabular-nums ${rt > 0.05 ? 'text-emerald-400' : rt < -0.05 ? 'text-red-400' : 'text-slate-500'}`}>{rt >= 0 ? '+' : ''}{rt.toFixed(1)}</div>
+                      <div className={`text-[10px] tabular-nums ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-500'}`}>{fmtRate(rt)}</div>
                     </div>
                   </button>
                 );
@@ -155,9 +154,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onHelp, on
                     <button className="mrow" onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} /> Земли</button>
                     <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} /> Дипломатия <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
                     <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} /> К поселению</button>
-                    <button className="mrow" onClick={() => { onHelp(); setMoreOpen(false); }}><HelpCircle size={18} /> Справка</button>
-                    <MusicToggle row />
-                    <SfxToggle row />
+                    <button className="mrow" onClick={() => { g.toggleUi(); setMoreOpen(false); }}><EyeOff size={18} /> Скрыть интерфейс</button>
                     <div className="flex gap-1 pt-1 border-t border-white/10">
                       {[1, 2, 4].map(s => <button key={s} className={`btn flex-1 !min-h-[42px] ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
                     </div>

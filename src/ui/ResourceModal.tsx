@@ -1,6 +1,6 @@
 import type { Game } from '../game/game';
 import { BDEFS, RES_LIST, TRADE_PRICES, ZONES, type Res } from '../game/defs';
-import { Bar, ModalShell, ResIcon, fmtTime } from './common';
+import { Bar, ModalShell, ResIcon, fmtInt, fmtRate, fmtTime } from './common';
 import { Store } from 'lucide-react';
 
 const TAG: Record<string, string> = {
@@ -16,7 +16,6 @@ const PRODUCERS: Partial<Record<Res, string[]>> = {
   food: ['farm', 'lodge', 'pier'], wood: ['sawmill'], stone: ['quarry'], iron: ['mine'], silver: ['market'],
   honey: ['apiary'], fur: ['lodge'], spirit: ['idol', 'shrine', 'volkhvhut'], tools: ['craft'],
 };
-const sgn = (v: number) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
 
 function Mods({ g, r }: { g: Game; r: Res }) {
   const m: { t: string; v: string; good: boolean }[] = [];
@@ -33,7 +32,7 @@ function Mods({ g, r }: { g: Game; r: Res }) {
   if (r === 'wood') {
     add('Сезон', g.seasonMul('wood')); add('Проклятие леса', g.curseWood); add('Договор с Лешим (чаща)', g.pactWood);
     if (g.woodBoostUntil > g.time) m.push({ t: `Дар Лешему (${fmtTime(g.woodBoostUntil - g.time)})`, v: pct(g.woodBoostMul), good: true });
-    if (g.season === 3) m.push({ t: 'Зимой нужны дрова', v: `−${(0.016 * g.pop * 60).toFixed(1)}/мин`, good: false });
+    if (g.season === 3) m.push({ t: 'Зимой нужны дрова', v: `−${fmtInt(0.016 * g.pop * 60)}/мин`, good: false });
   }
   if (r !== 'silver' && r !== 'spirit' && r !== 'tools') { if (g.techs.has('ancestors')) add('Благословение предков', 1.1); if (g.blessUntil > g.time) add('Покровительство духов', 1.25); if (g.coldT > 0) add('Холод (нет дров)', 0.7); }
   if (r === 'spirit') { if (g.techs.has('respect')) add('Почтение духов', 1.4); }
@@ -95,8 +94,8 @@ export function ResourceModal({ g, r, onClose }: { g: Game; r: Res; onClose: () 
       <div className="text-xs text-slate-300 mb-3">{def.hint}</div>
       <div className="grid grid-cols-3 gap-2 mb-3">
         <div className="chip p-2"><div className="text-[10px] text-slate-400">Запас</div><div className="text-xl font-bold tabular-nums">{Math.floor(v)}<span className="text-xs text-slate-500">/{Math.floor(cap)}</span></div><Bar v={v / Math.max(1, cap)} color={def.color} h={6} /></div>
-        <div className="chip p-2"><div className="text-[10px] text-slate-400">Баланс в минуту</div><div className={`text-xl font-bold tabular-nums ${rate > 0.05 ? 'text-emerald-400' : rate < -0.05 ? 'text-red-400' : 'text-slate-300'}`}>{sgn(rate)}</div><div className="text-[10px] text-slate-400">за последние 20 с</div></div>
-        <div className="chip p-2 text-[11px] leading-snug"><div><span className="text-emerald-400">▲ приход</span> <b>{incTot.toFixed(1)}</b>/мин</div><div><span className="text-red-400">▼ расход</span> <b>{outTot.toFixed(1)}</b>/мин</div><div className="text-slate-500">среднее за ~{Math.max(1, g.srcHist.length)} с</div></div>
+        <div className="chip p-2"><div className="text-[10px] text-slate-400">Баланс в минуту</div><div className={`text-xl font-bold tabular-nums ${Math.round(rate) > 0 ? 'text-emerald-400' : Math.round(rate) < 0 ? 'text-red-400' : 'text-slate-300'}`}>{fmtRate(rate)}</div><div className="text-[10px] text-slate-400">за последние 20 с</div></div>
+        <div className="chip p-2 text-[11px] leading-snug"><div><span className="text-emerald-400">▲ приход</span> <b>{fmtInt(incTot)}</b>/мин</div><div><span className="text-red-400">▼ расход</span> <b>{fmtInt(outTot)}</b>/мин</div><div className="text-slate-500">среднее за ~{Math.max(1, g.srcHist.length)} с</div></div>
       </div>
       {forecast && <div className={`text-xs mb-3 px-3 py-1.5 rounded-lg border ${rate < -0.05 ? 'border-red-400/40 bg-red-900/20 text-red-200' : 'border-amber-300/30 bg-amber-900/10 text-amber-100'}`}>{forecast}</div>}
 
@@ -106,19 +105,19 @@ export function ResourceModal({ g, r, onClose }: { g: Game; r: Res; onClose: () 
           <div className="space-y-1">
             {prod.map(p => (
               <div key={p.t} className="chip px-2 py-1.5 text-xs">
-                <div className="flex justify-between gap-2"><b>{TAG[p.t]}</b><b className={(inc[p.t] ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-500'}>+{(inc[p.t] ?? 0).toFixed(1)}/мин</b></div>
+                <div className="flex justify-between gap-2"><b>{TAG[p.t]}</b><b className={(inc[p.t] ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-500'}>+{fmtInt(inc[p.t] ?? 0)}/мин</b></div>
                 {p.n > 0 ? <div className="text-[10px] text-slate-400">зданий: {p.n} · работников {p.workers}/{p.slots}{p.zones.length ? ` · ${p.zones.join(', ')}` : ''}</div> : <div className="text-[10px] text-slate-500">не построено — {BDEFS[p.t].desc.split('.')[0]}</div>}
                 {p.stall && <div className="text-[10px] text-red-300">⚠ {p.stall}</div>}
               </div>
             ))}
-            {extraInc.map(([k, x]) => <div key={k} className="chip px-2 py-1.5 text-xs flex justify-between"><span>{TAG[k] ?? k}</span><b className="text-emerald-300">+{x.toFixed(1)}/мин</b></div>)}
+            {extraInc.map(([k, x]) => <div key={k} className="chip px-2 py-1.5 text-xs flex justify-between"><span>{TAG[k] ?? k}</span><b className="text-emerald-300">+{fmtInt(x)}/мин</b></div>)}
             {!prod.length && !extraInc.length && <div className="text-xs text-slate-500">Пока ничего не приходит.</div>}
           </div>
         </div>
         <div>
           <div className="text-[11px] font-bold text-red-300 mb-1">▼ Что потребляет</div>
           <div className="space-y-1">
-            {outList.map(([k, x]) => <div key={k} className="chip px-2 py-1.5 text-xs flex justify-between"><span>{TAG[k] ?? k}</span><b className="text-red-300">−{x.toFixed(1)}/мин</b></div>)}
+            {outList.map(([k, x]) => <div key={k} className="chip px-2 py-1.5 text-xs flex justify-between"><span>{TAG[k] ?? k}</span><b className="text-red-300">−{fmtInt(x)}/мин</b></div>)}
             {r === 'food' && !outList.some(([k]) => k === 'eat_v') && <div className="text-xs text-slate-500">Расход считается каждую секунду…</div>}
             {!outList.length && r !== 'food' && <div className="text-xs text-slate-500">Расходов за последнюю минуту не было.</div>}
             {r === 'food' && <div className="text-[10px] text-slate-400 px-1">Каждый человек ест 0.055/с · зимой ×1.5 · воины чуть больше. Едоков: {g.pop}.</div>}

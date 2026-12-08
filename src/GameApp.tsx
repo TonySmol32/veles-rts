@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Eye } from 'lucide-react';
 import { Game } from './game/game';
 import { useGame } from './ui/common';
 import { BuildPanel, Minimap, SelectionPanel, DOCK_H } from './ui/Panels';
@@ -8,7 +9,7 @@ import { LandsModal } from './ui/LandsModal';
 import { DiplomacyModal } from './ui/Diplomacy';
 import { leshyKnown, banditsKnown } from './game/diplomacy';
 import type { Res } from './game/defs';
-import { AttackAlert, EndScreen, EventCard, HelpModal, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
+import { AttackAlert, EndScreen, EventCard, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
 import { allBuildingFiles, IDOL_FILE } from './game/buildings';
@@ -23,7 +24,6 @@ const FAIL_KEY = 'veles-load-failed';
 function Hud({ g, resume }: { g: Game; resume: boolean }) {
   useGame(g);
   const mobile = useIsMobile();
-  const [help, setHelp] = useState(false);
   // сюда попадаем уже после «Новой игры» (главное меню — отдельно, см. App.tsx): сразу показываем брифинг
   const [menu, setMenu] = useState(false);
   const [briefing, setBriefing] = useState(!resume); // партия из сохранения идёт сразу, без брифинга
@@ -42,7 +42,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   const ev = g.events[0];
 
   // hideScene переключаем синхронно (до перерисовки React): иначе между меню и картой мелькает пустой кадр
-  const openMenu = () => { wasPaused.current = g.paused; g.paused = true; g.input.cancelPlacing(); g.hideScene = true; setMenu(true); g.emit(); };
+  const openMenu = () => { g.uiHidden = false; wasPaused.current = g.paused; g.paused = true; g.input.cancelPlacing(); g.hideScene = true; setMenu(true); g.emit(); };
   const startGame = () => { g.started = true; g.paused = false; g.hideScene = false; setBriefing(false); setMenu(false); g.emit(); };
   const onContinue = () => {
     g.hideScene = false;
@@ -60,7 +60,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
     restart();
   };
 
-  /* Esc по слоям: отмена стройки / атаки-марша (это делает input.ts) → закрыть справку или окно → брифинг назад в меню →
+  /* Esc по слоям: отмена стройки / атаки-марша (это делает input.ts) → закрыть окно → брифинг назад в меню →
      иначе открыть меню. Когда меню уже открыто, Esc обрабатывает само меню (закрыть окно настроек / продолжить игру). */
   const escRef = useRef<(e: KeyboardEvent) => void>(() => {});
   escRef.current = (e: KeyboardEvent) => {
@@ -69,7 +69,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (g.over) return;
     const eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-    if (help) { eat(); setHelp(false); return; }
+    if (g.uiHidden) { eat(); g.toggleUi(); return; } // интерфейс скрыт: Esc сначала возвращает его
     if (panel) { eat(); setPanel(null); return; }
     if (briefing) { eat(); setBriefing(false); g.hideScene = true; setMenu(true); g.emit(); return; }
     if (g.input.placing || g.input.attackMode) return;
@@ -83,12 +83,14 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
 
   return (
     <div className={`absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
-      {mobile ? (
-        <MobileHud g={g} parties={parties} onMenu={openMenu} onHelp={() => setHelp(true)}
+      {g.uiHidden ? (
+        <button className="ui-restore pointer-events-auto" title="Показать интерфейс (U)" onClick={() => g.toggleUi()}><Eye size={17} /></button>
+      ) : mobile ? (
+        <MobileHud g={g} parties={parties} onMenu={openMenu}
           onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} />
       ) : (
         <>
-          <TopBar g={g} parties={parties} onMenu={openMenu} onHelp={() => setHelp(true)} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
+          <TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
             openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
           <div className="absolute left-2 top-[62px]"><Notices g={g} /></div>
           <div className="absolute right-2 top-[62px]"><Objectives g={g} /></div>
@@ -110,13 +112,12 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
           </div>
         </>
       )}
-      {g.started && panel?.k === 'res' && <ResourceModal g={g} r={panel.r} onClose={() => setPanel(null)} />}
-      {g.started && panel?.k === 'pop' && <PopulationModal g={g} onClose={() => setPanel(null)} />}
-      {g.started && panel?.k === 'lands' && <LandsModal g={g} onClose={() => setPanel(null)} />}
-      {g.started && panel?.k === 'dip' && <DiplomacyModal g={g} onClose={() => setPanel(null)} />}
-      {briefing && <StartScreen onStart={startGame} onBack={() => { setBriefing(false); setMenu(true); }} />}
+      {g.started && !g.uiHidden && panel?.k === 'res' && <ResourceModal g={g} r={panel.r} onClose={() => setPanel(null)} />}
+      {g.started && !g.uiHidden && panel?.k === 'pop' && <PopulationModal g={g} onClose={() => setPanel(null)} />}
+      {g.started && !g.uiHidden && panel?.k === 'lands' && <LandsModal g={g} onClose={() => setPanel(null)} />}
+      {g.started && !g.uiHidden && panel?.k === 'dip' && <DiplomacyModal g={g} onClose={() => setPanel(null)} />}
+      {briefing && <StartScreen onStart={startGame} />}
       {g.over && <EndScreen g={g} />}
-      {help && <HelpModal onClose={() => setHelp(false)} />}
       {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
         onSave={g.started && !g.over ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
     </div>

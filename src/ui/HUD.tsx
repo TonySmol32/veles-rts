@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
-import { RES_LIST, SEASONS, SEASON_LEN, type Res } from '../game/defs';
+import { RES_LIST, SEASONS, type Res } from '../game/defs';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
-import { CostRow, ResIcon, Tip } from './common';
-import { Pause, Play, HelpCircle, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake } from 'lucide-react';
-import { MusicToggle, SfxToggle } from './MusicToggle';
+import { CostRow, ResIcon, fmtRate } from './common';
+import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake, EyeOff } from 'lucide-react';
 import { OrnBand, SvgDefs } from './MainMenu';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
@@ -12,12 +11,12 @@ const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
 
 interface TopBarProps {
   g: Game; parties: number;
-  onMenu: () => void; onHelp: () => void; onRes: (r: Res) => void; onPop: () => void; onLands: () => void; onDip: () => void;
+  onMenu: () => void; onRes: (r: Res) => void; onPop: () => void; onLands: () => void; onDip: () => void;
   openRes: Res | null; popOpen: boolean; landsOpen: boolean; dipOpen: boolean;
 }
 
 /** Одна компактная карточка на всю ширину: время и сезон · ресурсы · население и воины · земли и дипломатия */
-export function TopBar({ g, parties, onMenu, onHelp, onRes, onPop, onLands, onDip, openRes, popOpen, landsOpen, dipOpen }: TopBarProps) {
+export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes, popOpen, landsOpen, dipOpen }: TopBarProps) {
   const SI = SEASON_ICON[g.season], col = SEASON_COLOR[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
@@ -27,29 +26,27 @@ export function TopBar({ g, parties, onMenu, onHelp, onRes, onPop, onLands, onDi
     <div className="absolute top-2 inset-x-2 pointer-events-none">
       <div className="panel panel-gold panel-slim pointer-events-auto flex items-center gap-2.5 h-11 px-3.5">
         {/* время и сезон */}
-        <Tip side="bottom-start" tip={<div>Сезон длится {SEASON_LEN / 60} мин. Зима: расход еды ×1.5, фермы почти встают, нужны дрова.</div>}>
-          <div className="relative flex items-center gap-2 pb-[3px] min-w-[188px]">
-            <SI size={17} color={col} className="shrink-0" />
-            <div className="font-title text-[15px] leading-none whitespace-nowrap" style={{ color: col }}>{SEASONS[g.season]} <span className="text-[11px] text-slate-400 font-sans">· год {g.year}</span></div>
-            <div className="flex items-center gap-1 text-xs text-slate-300 tabular-nums leading-none">{night ? <Moon size={12} /> : <SunMedium size={12} />}{String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</div>
-            {winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">❄ зима</span>}
-            <div className="absolute left-0 right-0 bottom-[-4px] h-[2px] rounded-full bg-white/10 overflow-hidden"><i className="block h-full rounded-full" style={{ width: `${seasonProg * 100}%`, background: col }} /></div>
-          </div>
-        </Tip>
+        <div className="relative flex items-center gap-2 pb-[3px] min-w-[188px]">
+          <SI size={17} color={col} className="shrink-0" />
+          <div className="font-title text-[15px] leading-none whitespace-nowrap" style={{ color: col }}>{SEASONS[g.season]} <span className="text-[11px] text-slate-400 font-sans">· год {g.year}</span></div>
+          <div className="flex items-center gap-1 text-xs text-slate-300 tabular-nums leading-none">{night ? <Moon size={12} /> : <SunMedium size={12} />}{String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</div>
+          {winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">❄ зима</span>}
+          <div className="absolute left-0 right-0 bottom-[-4px] h-[2px] rounded-full bg-white/10 overflow-hidden"><i className="block h-full rounded-full" style={{ width: `${seasonProg * 100}%`, background: col }} /></div>
+        </div>
 
         <div className="hud-sep" />
 
         {/* ресурсы — без отдельных карточек: значок, число, прирост и тонкая шкала заполнения склада */}
         <div className="flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto no-scrollbar justify-center">
           {RES_LIST.map(r => {
-            const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id];
+            const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id], rr = Math.round(rt);
             const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
             return (
               <button key={r.id} onClick={() => onRes(r.id)} className={`tb-res ${openRes === r.id ? 'open' : ''} ${low ? 'pulse-red' : ''}`}
-                title={`${r.name}: ${v} / ${cap} · ${rt >= 0 ? '+' : ''}${rt.toFixed(1)} в минуту — нажмите, чтобы увидеть подробности`}>
+                title={`${r.name}: ${v} / ${cap} · ${fmtRate(rt)} в минуту — нажмите, чтобы увидеть подробности`}>
                 <ResIcon r={r.id} size={16} />
                 <span className={`text-[13px] font-bold tabular-nums ${full ? 'text-amber-300' : low ? 'text-red-300' : 'text-white'}`}>{v}</span>
-                <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rt > 0.05 ? 'text-emerald-400' : rt < -0.05 ? 'text-red-400' : 'text-slate-600'}`}>{rt >= 0 ? '+' : ''}{rt.toFixed(1)}</span>
+                <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-600'}`}>{fmtRate(rt)}</span>
                 {r.id !== 'silver' && <span className="cap"><i style={{ width: `${Math.min(1, v / Math.max(1, cap)) * 100}%`, background: full ? '#f2c14e' : r.color, opacity: full ? 1 : 0.75 }} /></span>}
               </button>
             );
@@ -73,9 +70,7 @@ export function TopBar({ g, parties, onMenu, onHelp, onRes, onPop, onLands, onDi
         <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Леший, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
 
         <div className="hud-sep" />
-        <MusicToggle bare />
-        <SfxToggle bare />
-        <button className="tb-btn dim" title="Справка" onClick={onHelp}><HelpCircle size={16} /></button>
+        <button className="tb-btn dim" title="Скрыть интерфейс (U)" onClick={() => g.toggleUi()}><EyeOff size={16} /></button>
         <button className="tb-btn dim" title="Меню (Esc)" onClick={onMenu}><Menu size={16} /></button>
       </div>
     </div>
@@ -109,7 +104,6 @@ export function Objectives({ g }: { g: Game }) {
             <div>
               <div className="stage">{cur.title}</div>
               {cur.items.map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
-              <div className="hint">{cur.hint}</div>
             </div>
           )}
           <div className="sep">
@@ -131,8 +125,9 @@ export function Notices({ g, max = 8 }: { g: Game; max?: number }) {
   return (
     <div className="flex flex-col gap-1.5 w-[290px] max-w-full">
       {list.map(n => (
-        <div key={n.id} className="panel panel-slim pop-in flex items-start gap-2 px-3 py-1.5 text-xs leading-snug" style={{ animation: 'pop .25s ease-out, fadeout 8s linear forwards' }}>
-          <i className="mt-[5px] block w-1.5 h-1.5 rotate-45 shrink-0" style={{ background: col[n.kind], boxShadow: `0 0 6px ${col[n.kind]}` }} /><span>{n.text}</span>
+        <div key={n.id} className={`panel panel-slim pop-in flex items-start gap-2 px-3 py-1.5 text-xs leading-snug ${n.at ? 'pointer-events-auto cursor-pointer hover:brightness-125' : ''}`} style={{ animation: 'pop .25s ease-out, fadeout 8s linear forwards' }}
+          title={n.at ? 'Нажмите, чтобы перейти к месту' : undefined} onClick={n.at ? () => g.centerOn(n.at!.x, n.at!.z) : undefined}>
+          <i className="mt-[5px] block w-1.5 h-1.5 rotate-45 shrink-0" style={{ background: col[n.kind], boxShadow: `0 0 6px ${col[n.kind]}` }} /><span>{n.text}{n.at && <span className="text-amber-200"> ›</span>}</span>
         </div>
       ))}
     </div>
@@ -198,25 +193,20 @@ export function PlacementBanner({ g }: { g: Game }) {
   );
 }
 
-/** Брифинг перед стартом: красивая надпись «Новая земля», описание задания и кнопки */
-export function StartScreen({ onStart, onBack }: { onStart: () => void; onBack: () => void }) {
+/** Заставка перед стартом: только красивая надпись «Новая земля» — она проявляется, гаснет, и игра начинается сама (клик — пропустить) */
+export const INTRO_MS = 4400;
+export function StartScreen({ onStart }: { onStart: () => void }) {
+  const go = useRef(onStart);
+  go.current = onStart;
+  useEffect(() => { const id = window.setTimeout(() => go.current(), INTRO_MS); return () => window.clearTimeout(id); }, []);
   return (
-    <div className="vm-modal-bg pointer-events-auto" style={{ zIndex: 60 }}>
+    <div className="vm-intro pointer-events-auto" style={{ zIndex: 60 }} onClick={() => go.current()}>
       <SvgDefs />
-      <div className="vm-modal vm-brief">
-        <div className="vm-brief-body">
-          <OrnBand cls="top" />
-          <div className="vm-brief-title-wrap"><div className="vm-title-glow" /><div className="vm-title-shadow"><span className="vm-title">Новая земля</span></div></div>
-          <OrnBand cls="bot" mini />
-          <p>
-            Князь отправил небольшую дружину переселенцев в неведомые земли. Основайте деревню, освойте окрестные леса, найдите древнее капище в чаще.
-            Но земля не пуста: в лесах рыщут волки, в чаще хозяйничает Леший, а неподалёку встала лагерем шайка разбойников. Готовьтесь и к зиме — она не прощает безрассудных.
-          </p>
-          <div className="btns">
-            <button className="vm-cbtn dark" onClick={onBack}>← В меню</button>
-            <button className="vm-cbtn" onClick={onStart}>В путь!</button>
-          </div>
-        </div>
+      <div className="vm-intro-in">
+        <OrnBand cls="top" />
+        <div className="vm-title-glow" />
+        <div className="vm-title-shadow"><span className="vm-title">Новая земля</span></div>
+        <OrnBand cls="bot" mini />
       </div>
     </div>
   );
@@ -257,23 +247,3 @@ export function EndScreen({ g }: { g: Game }) {
   );
 }
 
-export function HelpModal({ onClose }: { onClose: () => void }) {
-  const rows: [string, string][] = [
-    ['Профессии', 'Выделите жителя и кликните ПРАВОЙ кнопкой по профессиональному зданию (Лесопилка → лесоруб, Охотничий двор → охотник, Пристань → рыбак…). Либо выберите профессию в панели жителя. Градница возвращает в свободные.'],
-    ['Строительство', 'Выберите здание в меню справа внизу и поставьте на землю вашего района. Каждый район даёт свои ресурсы, поэтому дома нужно ставить там, где есть лес, руда, вода, дичь или цветы. Строят свободные крестьяне.'],
-    ['Территории', 'Кликните ЛКМ по соседнему району и нажмите «Захватить». Нужны серебро, свободный поселенец, разведанная земля и чтобы врагов не осталось. Число земель ограничено численностью населения.'],
-    ['Война', 'Казармы, Оружейная и Конюшня обучают воинов из свободных жителей. Воины сами ищут врагов. ПКМ — идти/атаковать, X — стоять, H — держать позицию, F + ЛКМ — атака-марш.'],
-    ['Развитие', 'Хозяйство — в Доме ремесленника, Военное дело — в Оружейной, Духовный путь — в Святилище. Выберите здание и изучайте.'],
-    ['Зима', 'Зимой еда уходит на 50% быстрее, фермы почти не дают урожая, нужны дрова. Копите еду, стройте склады и пасеки заранее!'],
-    ['Камера', 'WASD или края экрана, ПКМ-тяга по карте, колесо — зум, Q/E — поворот, СРЕДНЯЯ кнопка мыши (зажать и двигать) — вращение и наклон.'],
-  ];
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-auto" onClick={onClose}>
-      <div className="panel panel-gold pop-in w-[760px] max-w-[94vw] max-h-[88vh] overflow-y-auto p-6" onClick={e => e.stopPropagation()}>
-        <div className="font-title text-2xl text-amber-200 mb-3">Справка</div>
-        <div className="space-y-2.5">{rows.map(([t, d]) => <div key={t}><b className="text-amber-100">{t}.</b> <span className="text-sm text-slate-300">{d}</span></div>)}</div>
-        <div className="text-right mt-4"><button className="btn gold" onClick={onClose}>Закрыть</button></div>
-      </div>
-    </div>
-  );
-}

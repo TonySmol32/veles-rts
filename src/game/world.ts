@@ -819,7 +819,8 @@ export class World {
     // берег
     [[44, 100], [28, 98], [52, 90], [38, 104], [20, 88]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
     // горы
-    [[70, 20], [90, 20], [84, 38], [74, 34], [100, 30]].forEach(([x, z]) => place('iron', x, z));
+    // последняя жила лежала ровно на границе с лагерем разбойников (100, 30) — сдвинута в сторону Железных гор
+    [[70, 20], [90, 20], [84, 38], [74, 34], [93.5, 31]].forEach(([x, z]) => place('iron', x, z));
     [[66, 28], [88, 30]].forEach(([x, z]) => place('stone', x, z));
     place('stone', 44, 20); place('stone', 70, 80);
   }
@@ -1141,7 +1142,9 @@ export class World {
     // раскладываем пучки по чанкам (порядок внутри чанка случайный — «первые k» всегда равномерная выборка для разрежения вдали)
     const CK = 24, cols = Math.ceil(W / CK), rows = Math.ceil(H / CK);
     const lists: { x: number; z: number; h: number; m: number[]; jit: number[] }[][] = Array.from({ length: cols * rows }, () => []);
-    const d = new THREE.Object3D(); let n = 0; const cap = 11000;
+    const d = new THREE.Object3D(); let n = 0; const cap = 6400; // было 11 000: клочков стало заметно меньше
+    // оттенки пучков: у каждого — свой тон (сочный, светло-салатовый, тёмный, сизоватый, жёлто-оливковый…)
+    const TONES: [number, number, number][] = [[1, 1, 1], [1.14, 1.06, 0.74], [0.78, 0.92, 0.9], [0.92, 1.04, 1.16], [1.2, 1.0, 0.66], [0.7, 0.82, 0.7], [1.05, 1.12, 0.9], [0.9, 0.98, 0.8]];
     for (let tries = 0; tries < 100000 && n < cap; tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
       if (h < 0.42) continue;
@@ -1151,18 +1154,19 @@ export class World {
       const gv = this.groundVar(x, z);
       if (gv.bald > 0.45 || gv.shore > 0.42) continue; // на проплешинах и на песке трава не растёт
       if (gv.tramp > 0.3 && r() < gv.tramp * 0.75) continue; // на вытоптанном — реже
-      const s = 0.45 + r() * 0.6;
+      const s = 0.34 + r() * 0.42; // сами клочки мельче прежних (было 0.45…1.05)
       d.position.set(x, h - 0.02, z); d.rotation.set((r() - 0.5) * 0.14, r() * 6.28, (r() - 0.5) * 0.14); d.scale.set(s * (0.75 + r() * 0.5), s * (0.7 + r() * 0.75), s * (0.75 + r() * 0.5)); d.updateMatrix();
       const dry = r() < 0.12 ? 0.4 + r() * 0.6 : 0, dark = r() < 0.14 ? 0.7 : 1;
-      lists[Math.min(rows - 1, Math.floor(z / CK)) * cols + Math.min(cols - 1, Math.floor(x / CK))].push({ x, z, h, m: d.matrix.toArray(), jit: [dark * (0.82 + r() * 0.36), (r() - 0.5) * 2, dry, gv.dry, gv.yel] });
+      const tn = TONES[Math.floor(r() * TONES.length)], tj = 0.9 + r() * 0.2;
+      lists[Math.min(rows - 1, Math.floor(z / CK)) * cols + Math.min(cols - 1, Math.floor(x / CK))].push({ x, z, h, m: d.matrix.toArray(), jit: [dark * (0.74 + r() * 0.52), (r() - 0.5) * 2, dry, gv.dry, gv.yel, tn[0] * tj, tn[1] * tj, tn[2] * tj] });
       n++;
     }
     lists.forEach((l, c) => {
       if (!l.length) return;
       const m = new THREE.InstancedMesh(geo, mat, l.length);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3);
-      const idx = new Int32Array(l.length), jit = new Float32Array(l.length * 5);
-      l.forEach((t, i) => { m.instanceMatrix.array.set(t.m, i * 16); idx[i] = Math.round(t.z) * (W + 1) + Math.round(t.x); jit.set(t.jit, i * 5); });
+      const idx = new Int32Array(l.length), jit = new Float32Array(l.length * 8);
+      l.forEach((t, i) => { m.instanceMatrix.array.set(t.m, i * 16); idx[i] = Math.round(t.z) * (W + 1) + Math.round(t.x); jit.set(t.jit, i * 8); });
       m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; m.renderOrder = 5;
       const ccx = ((c % cols) + 0.5) * CK, ccz = (Math.floor(c / cols) + 0.5) * CK;
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(ccx, 2, ccz), CK * 0.75 + 3); // frustumCulled остаётся включённым — чанки вне кадра не рисуются
@@ -1196,9 +1200,9 @@ export class World {
     for (const c of this.grassChunks) {
       const ic = c.mesh.instanceColor!, J = c.jit;
       for (let i = 0; i < c.n; i++) {
-        const k = c.idx[i], j = J[i * 5], hue = J[i * 5 + 1], dry = Math.min(1, J[i * 5 + 2] + J[i * 5 + 3] * dk * 1.1), yel = J[i * 5 + 4] * yk;
+        const k = c.idx[i], j = J[i * 8], hue = J[i * 8 + 1], dry = Math.min(1, J[i * 8 + 2] + J[i * 8 + 3] * dk * 1.1), yel = J[i * 8 + 4] * yk;
         // пожухлые пучки — тусклые соломенно-бурые, пожелтевшие — жёлтые; под первым снегом — слегка припорошены
-        let r = col.getX(k) * 2.1 * j * (1 + hue * 0.1 + dry * 0.38) * (1 + yel * 0.24), g = col.getY(k) * 2.35 * j * (1 + hue * 0.03 - dry * 0.2) * (1 + yel * 0.1), b = col.getZ(k) * 1.7 * j * (1 - hue * 0.1 - dry * 0.4) * (1 - yel * 0.42);
+        let r = col.getX(k) * 2.1 * j * (1 + hue * 0.1 + dry * 0.38) * (1 + yel * 0.24) * J[i * 8 + 5], g = col.getY(k) * 2.35 * j * (1 + hue * 0.03 - dry * 0.2) * (1 + yel * 0.1) * J[i * 8 + 6], b = col.getZ(k) * 1.7 * j * (1 - hue * 0.1 - dry * 0.4) * (1 - yel * 0.42) * J[i * 8 + 7];
         r += (0.62 - r) * fr; g += (0.66 - g) * fr; b += (0.72 - b) * fr;
         ic.setXYZ(i, r, g, b);
       }

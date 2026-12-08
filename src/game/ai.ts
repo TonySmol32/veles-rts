@@ -59,7 +59,7 @@ function stepMove(g: Game, u: Unit, dt: number): boolean {
 export function hostile(a: Unit, b: Unit, g: Game): boolean {
   if (a.dead || b.dead) return false;
   if (a.team === 'player') return b.team === 'enemy' || (b.team === 'wild' && (!!b.flags.hostile || (b.kind === 'leshy' && g.flags.leshy === 'hostile')));
-  if (a.team === 'enemy') return b.team === 'player';
+  if (a.team === 'enemy') return b.team === 'player' && !b.flags.inTower; // часовой в башне врагу не виден
   return false;
 }
 function acquire(g: Game, u: Unit, r: number, vision = true): Unit | Building | null {
@@ -137,7 +137,7 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
   if (u.fleeT > 0) u.fleeT -= dt;
   u.lastHit += dt;
   if (u.team === 'player') { if (u.kind === 'villager') villagerAI(g, u, dt); else soldierAI(g, u, dt); }
-  else if (u.team === 'enemy') enemyAI(g, u, dt);
+  else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } enemyAI(g, u, dt); } // тотем разбойников только стоит
   else wildAI(g, u, dt);
   // расталкивание
   if (u.state === 'idle' || u.state === 'work') {
@@ -304,6 +304,7 @@ function workerAI(g: Game, u: Unit, dt: number) {
   const b = u.job!;
   if (!b || b.dead || !b.done) { g.unassign(u); return; }
   u.wt -= dt;
+  if (b.type === 'tower') { sentryAI(g, u, b, dt); return; }
   if (b.type === 'lodge' && hunterUpdate(g, u, dt)) return;
   switch (u.ws) {
     case 'wait': u.state = 'idle'; if (u.wt <= 0) u.ws = 'seek'; return;
@@ -336,6 +337,26 @@ function workerAI(g: Game, u: Unit, dt: number) {
   }
   u.ws = 'seek';
 }
+
+/** Часовой: идёт к двери башни и поднимается на пост — внутри его не видно (и враги его не трогают), а башня начинает стрелять. */
+function sentryAI(g: Game, u: Unit, b: Building, dt: number) {
+  if (u.flags.inTower === b) { u.state = 'idle'; u.path = []; return; }
+  const d = dist(u.x, u.z, b.door.x, b.door.z);
+  if (d <= 2.2 || (!u.path.length && d < 4.5 && u.flags.sentryTry)) {
+    u.flags.inTower = b; u.flags.sentryTry = 0; u.path = []; u.state = 'idle'; u.selected = false;
+    u.group.visible = false; g.input?.removeSel(u);
+    g.notify(`${u.name} заступил${u.female ? 'а' : ''} на пост в дозорной башне`, 'good', true);
+    g.emit();
+    return;
+  }
+  if (!u.path.length) {
+    u.repath -= dt;
+    if (u.repath <= 0) { moveTo(g, u, b.door.x, b.door.z); u.repath = 1.5; u.flags.sentryTry = 1; }
+  }
+  const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle';
+}
+/** Часовой на посту прямо сейчас? */
+export const onPost = (u: Unit, b: Building) => !u.dead && u.flags.inTower === b;
 
 function startGo(g: Game, u: Unit, x: number, z: number, time: number, extra: any = {}) {
   u.site = { x, z, time, ...extra }; u.ws = 'go'; u.repath = 1.5;
@@ -457,12 +478,15 @@ function engageH(g: Game, u: Unit, t: Unit, dt: number): 'ok' | 'gone' {
 }
 const b0 = (u: Unit) => u.job ?? ({ x: u.x, z: u.z } as any);
 
-/** Ближайший враг в том же районе, что и воин, если район — наша земля (g.invaders считается каждые 0.4 с). */
+/** Ближайший враг для воина, который стоит на нашей земле (g.invaders считается каждые 0.4 с).
+ *  Обычно воин защищает только район, в котором стоит. С изученным «Сигнальным огнём» (Дозорная башня) на тревогу бегут ВСЕ воины на наших землях —
+ *  к ближайшему врагу в любом из наших районов. */
 function nearestInvader(g: Game, u: Unit): Unit | null {
   if (g.zones[u.zone]?.owner !== 1) return null;
+  const beacon = g.beaconReady;
   let best: Unit | null = null, bd = 1e12;
   for (const t of g.invaders) {
-    if (t.dead || t.zone !== u.zone) continue;
+    if (t.dead || (!beacon && t.zone !== u.zone)) continue;
     const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2;
     if (d < bd) { bd = d; best = t; }
   }
@@ -586,7 +610,7 @@ function wildAI(g: Game, u: Unit, dt: number) {
 }
 function acquireNearPlayer(g: Game, u: Unit, r: number): Unit | null {
   let best: Unit | null = null, bd = r * r;
-  for (const t of g.units) { if (t.dead || t.team !== 'player') continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
+  for (const t of g.units) { if (t.dead || t.team !== 'player' || t.flags.inTower) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
   return best;
 }
 function leshyAI(g: Game, u: Unit, dt: number) {

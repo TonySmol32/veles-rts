@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from './game';
-import { Building, Unit } from './entities';
+import { Building, Unit, wallRot } from './entities';
 import { BDEFS, BUILD_ORDER, NEED_TEXT, RES_NAME, ZONES, type BDef, type Cost, type Res } from './defs';
 import { WallOverlay, slotKey, RUN_MAX, SNAP_R, type WallChain } from './walls';
 import { onModelLoaded } from './assets';
@@ -18,6 +18,8 @@ const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: 
 const ringGeo = new THREE.RingGeometry(0.62, 0.78, 28).rotateX(-Math.PI / 2);
 /** Максимум колец выделения в одном InstancedMesh (если выбрано больше — лишние просто не рисуются). */
 const RING_CAP = 400;
+/** скорость камеры на стрелках относительно WASD */
+const ARROW_K = 0.25;
 const RING_PLAYER = new THREE.Color(0x7dff9a), RING_HOSTILE = new THREE.Color(0xff5a4a), RING_NEUTRAL = new THREE.Color(0xffd24a);
 /* скретч-объекты: ни одного new Vector3 / Matrix4 внутри циклов по юнитам */
 const _m4 = new THREE.Matrix4(), _p3 = new THREE.Vector3(), _s3 = new THREE.Vector3(), _qI = new THREE.Quaternion();
@@ -121,8 +123,46 @@ export class Input {
     return null;
   }
 
+  /** Идол Велеса на захваченной земле под курсором: номер района или -1. Идол мал, поэтому цель — круг на экране вокруг него, а не точный луч. */
+  pickIdol(sx: number, sy: number): number {
+    let best = -1, bd = 1e9;
+    this.g.zones.forEach((z, i) => {
+      const b = z.banner; if (!b || z.owner !== 1) return;
+      const sc = Math.max(0.05, b.scale.x), h = (b.userData.full ?? 1) * (b.userData.fallback ? 5 : 2.3);
+      const c = this.project(b.position.x, b.position.y + h * sc * 0.5, b.position.z), t = this.project(b.position.x, b.position.y + h * sc, b.position.z);
+      if (c.z > 1) return;
+      const rad = Math.max(18, Math.abs(t.y - c.y) + 10), d = Math.hypot(c.x - sx, c.y - sy);
+      if (d < rad && d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+  idolEl: HTMLDivElement | null = null; idolZone = -1; idolT = 0;
+  /** Табличка «Идол Велеса» над идолом: появляется по клику, следует за идолом при движении камеры, гаснет через ~5 с или при снятии выделения. */
+  showIdolLabel(zi: number) {
+    if (!this.idolEl) {
+      const el = document.createElement('div'); el.className = 'idol-label'; el.innerHTML = '<div class="idol-plate"><i></i><span>Идол Велеса</span><i></i></div>';
+      this.g.floatLayer.appendChild(el); this.idolEl = el;
+    }
+    const plate = this.idolEl.firstElementChild as HTMLElement;
+    plate.style.animation = 'none'; void plate.offsetWidth; plate.style.animation = ''; // перезапуск появления при повторном клике
+    this.idolZone = zi; this.idolT = performance.now(); this.idolEl.style.display = 'block';
+    this.updateIdolLabel();
+  }
+  hideIdolLabel() { this.idolZone = -1; if (this.idolEl) this.idolEl.style.display = 'none'; }
+  private updateIdolLabel() {
+    if (this.idolZone < 0 || !this.idolEl) return;
+    const b = this.g.zones[this.idolZone]?.banner;
+    if (!b || performance.now() - this.idolT > 5200) { this.hideIdolLabel(); return; }
+    const sc = Math.max(0.05, b.scale.x), h = (b.userData.full ?? 1) * (b.userData.fallback ? 5 : 2.3);
+    const p = this.project(b.position.x, b.position.y + h * sc + 0.35, b.position.z), r = this.rect();
+    if (p.z > 1) { this.idolEl.style.visibility = 'hidden'; return; }
+    this.idolEl.style.visibility = 'visible';
+    this.idolEl.style.transform = `translate(${Math.round(p.x - r.left)}px, ${Math.round(p.y - r.top)}px)`;
+  }
+
   /* ---------- выделение ---------- */
   clearSel() {
+    this.hideIdolLabel();
     this.selUnits.forEach(u => (u.selected = false)); this.selUnits = [];
     if (this.selBuilding) this.selBuilding.selected = false; this.selBuilding = null; this.selZone = null; this.selOther = null;
     this.g.emit();
@@ -359,7 +399,7 @@ export class Input {
       const y0 = g.world.heightAt(geo.x0, geo.z0), y1 = g.world.heightAt(geo.x1, geo.z1);
       m.visible = true;
       m.position.set(geo.x, Math.max(0, (y0 + y1) / 2 - 0.04), geo.z);
-      m.rotation.set(0, geo.yaw, Math.min(0.5, Math.max(-0.5, Math.atan2(y1 - y0, geo.len))));
+      m.rotation.set(...wallRot(!def.gate, geo.yaw, Math.min(0.5, Math.max(-0.5, Math.atan2(y1 - y0, geo.len)))));
       m.scale.set(Math.min(1.4, Math.max(0.7, geo.len / (def.gate ? 4 : 2))), 1, 1);
     }
     this.wallPlan = err ? null : { chain: c.idx, fresh, replace, cost, first: slots[0], lastK: slots[slots.length - 1] };
@@ -543,6 +583,8 @@ export class Input {
     if (u) { if (u.team === 'player') this.selectUnits([u], shift); else this.selectOther(u); return; }
     const b = this.pickBuilding(sx, sy);
     if (b) { this.selectBuilding(b); return; }
+    const idol = this.pickIdol(sx, sy);
+    if (idol >= 0) { this.selectZone(idol); this.showIdolLabel(idol); return; }
     const p = this.groundAt(sx, sy);
     if (p) { const zi = g.world.zoneAt(p.x, p.z); if (g.world.landGrid[Math.floor(p.z / CS) * GW + Math.floor(p.x / CS)]) { this.selectZone(zi); return; } }
     this.clearSel();
@@ -654,6 +696,7 @@ export class Input {
     if (e.code === 'Escape') { if (this.placing) this.cancelPlacing(); else if (this.attackMode) { this.attackMode = false; g.emit(); } }
     if (e.code === 'Space') { e.preventDefault(); const b = this.selBuilding; if (b) g.centerOn(b.x, b.z); else if (this.selUnits[0]) g.centerOn(this.selUnits[0].x, this.selUnits[0].z); else g.centerOn(g.townhall.x, g.townhall.z); }
     if (e.code === 'KeyR' && this.placing) this.rotatePlacing(e.shiftKey ? -1 : 1);
+    if (e.code === 'KeyU' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) g.toggleUi(); // скрыть / показать интерфейс
     if (e.code === 'KeyX') this.stop();
     if (e.code === 'KeyH') this.hold();
     if (e.code === 'KeyF') this.toggleAttackMove();
@@ -670,10 +713,16 @@ export class Input {
   update(dt: number) {
     const c = this.g.cam, k = this.keys;
     let mx = 0, mz = 0;
-    if (k.has('KeyW') || k.has('ArrowUp')) mz += 1;
-    if (k.has('KeyS') || k.has('ArrowDown')) mz -= 1;
-    if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
-    if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+    if (k.has('KeyW')) mz += 1;
+    if (k.has('KeyS')) mz -= 1;
+    if (k.has('KeyA')) mx -= 1;
+    if (k.has('KeyD')) mx += 1;
+    // стрелки двигают камеру в 4 раза медленнее, чем WASD (для точной подгонки вида)
+    let ax = 0, az = 0;
+    if (k.has('ArrowUp')) az += 1;
+    if (k.has('ArrowDown')) az -= 1;
+    if (k.has('ArrowLeft')) ax -= 1;
+    if (k.has('ArrowRight')) ax += 1;
     if (settings.edgeScroll && !this.touchMode && this.mouse.inside && !this.rmb.down && !this.mmb.down && !this.lmb.box && document.hasFocus()) {
       const r = this.rect(), m = 10;
       if (this.mouse.x < r.left + m) mx -= 1; if (this.mouse.x > r.right - m) mx += 1;
@@ -681,15 +730,17 @@ export class Input {
     }
     if (k.has('KeyQ')) c.ty += dt * 1.7;
     if (k.has('KeyE')) c.ty -= dt * 1.7;
-    if (mx || mz) {
+    if (mx || mz || ax || az) {
       const sp = c.td * 0.9 * (k.has('ShiftLeft') ? 2 : 1) * dt;
       const fx = -Math.sin(c.ty), fz = -Math.cos(c.ty), rx = Math.cos(c.ty), rz = -Math.sin(c.ty);
-      c.tx = clamp(c.tx + (rx * mx + fx * mz) * sp, 2, W - 2); c.tz = clamp(c.tz + (rz * mx + fz * mz) * sp, 2, H - 2);
+      const px = mx + ax * ARROW_K, pz = mz + az * ARROW_K;
+      c.tx = clamp(c.tx + (rx * px + fx * pz) * sp, 2, W - 2); c.tz = clamp(c.tz + (rz * px + fz * pz) * sp, 2, H - 2);
     }
     if (this.placing) { if (this.touchMode) this.centerMouse(); this.updateGhost(); }
   }
   updateOverlays() {
     const g = this.g;
+    this.updateIdolLabel();
     const rings = this.rings, n = this.selUnits.length + (this.selOther ? 1 : 0);
     let k = 0;
     this.shapes.begin();
@@ -697,7 +748,7 @@ export class Input {
     for (let i = 0; i < n && k < RING_CAP; i++) {
       const u = i < this.selUnits.length ? this.selUnits[i] : this.selOther;
       if (!u || u.dead) continue;
-      const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : 0.5));
+      const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : u.kind === 'totem' ? 0.32 : 0.5));
       const col = u.team === 'player' ? RING_PLAYER : u.team === 'enemy' || u.flags.hostile ? RING_HOSTILE : RING_NEUTRAL, shape = SHAPE_OF[u.kind];
       if (shape) { this.shapes.add(shape, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qY, _s3.set(sc, sc, sc)), col); continue; } // военный юнит — фигура своей специальности
       rings.setMatrixAt(k, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qI, _s3.set(sc, sc, sc)));

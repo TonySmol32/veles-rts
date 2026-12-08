@@ -44,12 +44,37 @@ const UP_FRAG = `
 /** финал: сцена + bloom → грейд → виньетка → дизеринг → тонмаппинг → sRGB (в ShaderMaterial three сам подставляет toneMapping() и linearToOutputTexel()) */
 const FINAL_FRAG = `
   uniform sampler2D tScene, tBloom, tAO; uniform float uVig, uSat, uSoft, uNight, uTime, uBloom, uAoK; uniform vec2 uRes; varying vec2 vUv;
+  uniform mat4 uVP; uniform mat4 uInvVP; uniform vec3 uCam; uniform vec4 uWA[3]; uniform vec4 uWB[3]; // волны-искажения: A = центр + радиус, B = ширина, сила, подсветка, активна
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float shGlow = 0.0;
+  // Волна-искажение на земле: луч пикселя → точка земли → расстояние до центра → смещение по радиусу (в мировых единицах) → обратно на экран.
+  vec2 shock(vec2 uv){
+    vec2 off = vec2(0.0);
+    if (uWB[0].w + uWB[1].w + uWB[2].w < 0.5) return off;
+    vec4 f = uInvVP * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 rd = normalize(f.xyz / f.w - uCam);
+    if (rd.y > -0.003) return off;
+    for (int i = 0; i < 3; i++) {
+      if (uWB[i].w < 0.5) continue;
+      vec3 P = uCam + rd * ((uWA[i].y - uCam.y) / rd.y);
+      vec2 v = P.xz - uWA[i].xz;
+      float d = length(v);
+      float x = (d - uWA[i].w) / uWB[i].x;
+      if (abs(x) > 3.2) continue;
+      shGlow += exp(-x * x * 2.4) * uWB[i].z;
+      vec3 dir = vec3(v.x, 0.0, v.y) / max(d, 1e-3);
+      vec4 c = uVP * vec4(P + dir * (uWB[i].y * x * exp(-x * x)), 1.0);
+      off += c.xy / c.w * 0.5 + 0.5 - uv;
+    }
+    return off;
+  }
   void main(){
+    vec2 suv = vUv + shock(vUv);
     // один отсчёт сцены со сдвигом на ¼ пикселя: билинейный фильтр сам даёт лёгкое смягчение вместо прежних 4 соседних отсчётов
-    vec3 c = texture2D(tScene, vUv + (0.25 + uSoft) / uRes).rgb;
-    c *= mix(1.0, texture2D(tAO, vUv).r, uAoK); // SSAO: глубина в стыках и углах (до bloom — светящиеся окна не затемняются)
+    vec3 c = texture2D(tScene, suv + (0.25 + uSoft) / uRes).rgb;
+    c *= mix(1.0, texture2D(tAO, suv).r, uAoK); // SSAO: глубина в стыках и углах (до bloom — светящиеся окна не затемняются)
     c += texture2D(tBloom, vUv).rgb * uBloom;
+    c += vec3(1.0, 0.86, 0.56) * shGlow * 0.1; // гребень волны слегка светится тёплым
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     vec3 shT = mix(vec3(0.88, 0.98, 1.12), vec3(0.84, 0.94, 1.2), uNight);
     vec3 ltT = vec3(1.07, 1.02, 0.9);
@@ -145,6 +170,8 @@ export class Post {
         tScene: { value: null }, tBloom: { value: null }, tAO: { value: null }, uAoK: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
         uVig: { value: 0.34 }, uSat: { value: 1.2 }, uSoft: { value: 0.0 }, uNight: { value: 0 }, uBloom: { value: 0.24 },
         toneMappingExposure: { value: 1 },
+        uVP: { value: new THREE.Matrix4() }, uInvVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
+        uWA: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uWB: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       },
       vertexShader: VERT, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false,
     });
@@ -181,6 +208,15 @@ export class Post {
 
   /** освободить буферы (постобработка выключена) */
   release() { this.freeTargets(); this.w = 0; this.sceneRT = undefined as any; }
+
+  /** волны-искажения на земле (захват территории): до трёх штук; пустой список — ничего не рисуется и ничего не считается */
+  setShocks(list: { x: number; y: number; z: number; r: number; w: number; s: number; a: number }[]) {
+    const u = this.mFinal.uniforms;
+    for (let i = 0; i < 3; i++) {
+      const s = list[i];
+      if (s) { u.uWA.value[i].set(s.x, s.y, s.z, s.r); u.uWB.value[i].set(s.w, s.s, s.a, 1); } else u.uWB.value[i].set(1, 0, 0, 0);
+    }
+  }
 
   /** SSAO нужен буфер глубины — при смене режима буферы пересоздаются при следующем setSize */
   setAO(on: boolean) { if (on === this.aoOn) return; this.aoOn = on; this.w = 0; }
@@ -237,6 +273,8 @@ export class Post {
     f.tScene.value = this.sceneRT.texture; f.tBloom.value = U[0].texture; f.uBloom.value = this.bloomStrength;
     f.tAO.value = useAO ? this.aoA.texture : this.white; f.uAoK.value = useAO ? 1 : 0;
     f.toneMappingExposure.value = r.toneMappingExposure;
+    const cam = this.camera as THREE.PerspectiveCamera;
+    f.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); f.uInvVP.value.copy(f.uVP.value).invert(); f.uCam.value.setFromMatrixPosition(cam.matrixWorld);
     this.pass(this.mFinal, null);
     r.autoClear = prevAuto; r.setRenderTarget(prevRT);
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BDEFS, UDEFS, unitTitle, type BDef, type ProfId, type Res, type UDef } from './defs';
 import { makeName, makeBanditName, randomFemale } from './names';
-import { makeAnimal, makeLeshy, pose, setCarry, type Parts, boxG } from './models';
+import { makeAnimal, makeLeshy, makeTotem, pose, setCarry, type Parts, boxG } from './models';
 import { makeSoldierModel, makeVillagerModel } from './humans';
 import { makeBuildingModel, makeScaffold, emptyScaffold } from './buildings';
 import { CS, GW } from './world';
@@ -82,6 +82,7 @@ export class Unit {
     const k = this.kind;
     if (k === 'villager') this.parts = makeVillagerModel(this.prof, this.seed, this.female);
     else if (k === 'leshy') this.parts = makeLeshy();
+    else if (k === 'totem') this.parts = makeTotem();
     else if (['wolf', 'bear', 'deer', 'boar'].includes(k)) this.parts = makeAnimal(k);
     else this.parts = makeSoldierModel(k, this.female, this.seed);
     // размеры существ подобраны под двери GLB-зданий (см. scale.ts)
@@ -89,8 +90,8 @@ export class Unit {
     this.bodyH = unitHeight(k, this.def.scale ?? 1);
     this.parts.root.scale.multiplyScalar(sc); this.lod = 0; this.lodAcc = 0;
     this.group.add(this.parts.root);
-    this.bar.position.y = this.bodyH + (k === 'leshy' ? 0.5 : 0.32);
-    this.bar.scale.setScalar(k === 'leshy' ? 1.2 : 0.7);
+    this.bar.position.y = this.bodyH + (k === 'leshy' ? 0.5 : k === 'totem' ? 0.7 : 0.32);
+    this.bar.scale.setScalar(k === 'leshy' ? 1.2 : k === 'totem' ? 1.5 : 0.7);
     if (this.carry) setCarry(this.parts, this.carry.res);
   }
   setKind(kind: string) {
@@ -107,6 +108,7 @@ export class Unit {
   get verbDied() { return this.female ? 'погибла' : 'погиб'; }
   get isSoldier() { return this.team === 'player' && this.kind !== 'villager'; }
   animate(dt: number, mode: string) {
+    if (this.kind === 'totem') return; // неподвижный столб
     if (this.parts.rig) { if (this.group.visible) this.parts.rig.step(dt, mode, this.def.speed * this.speedMul); return; }
     this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 13 : 10.5) * MOVE_K : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);
     pose(this.parts, mode, this.ph, undefined);
@@ -118,6 +120,10 @@ export interface WallSeg {
   chain: number; k: number; span: number; x0: number; z0: number; x1: number; z1: number; x: number; z: number; len: number;
   yaw: number; tilt: number; nx: number; nz: number; cells: number[]; zone: number;
 }
+
+/** Поворот модели звена ограды. Частокол развёрнут «лицом» НАРУЖУ (от нашего района), раньше смотрел внутрь: разворот на 180° вокруг вертикальной оси,
+ *  поэтому наклон по рельефу меняет знак (склон остаётся тем же). Ворота — как были. */
+export function wallRot(palisade: boolean, yaw: number, tilt: number): [number, number, number] { return palisade ? [0, yaw + Math.PI, -tilt] : [0, yaw, tilt]; }
 
 export class Building {
   id = uid++;
@@ -135,6 +141,10 @@ export class Building {
   cd = 0; growT = 0; spot: { x: number; z: number } | null = null; door = { x: 0, z: 0 };
   smokeT = 0; smokeAt: number[][] = []; selected = false; stallMsg = '';
   buff = 0; ritualT = 0;
+  /** дозорная башня: таймер осмотра, «тревога включена», сколько секунд вокруг спокойно */
+  watchT = 0; alarmOn = false; calmFor = 0; alarmAt = -1e9;
+  /** высота модели над основанием; жаровня «Сигнального огня» — над крышей башни (создаётся при первом показе, см. game.ts → beaconVisual) */
+  top = 0; beacon: THREE.Group | null = null; beaconT = 0;
   /** откуда летит стрела (для башен): смещение от центра здания */
   shootFrom = [0, 6, 0];
   /** сборка лесов: 0 — нет, 1 — собраны (растёт во время стройки, убывает после завершения) */
@@ -164,9 +174,9 @@ export class Building {
       this.sx = Math.min(1.4, Math.max(0.7, seg.len / (this.def.gate ? 4 : 2)));
     } else for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) this.cells.push((cz + j) * GW + cx + i);
     this.model = makeBuildingModel(type);
-    if (seg) this.model.rotation.set(0, seg.yaw, seg.tilt); else this.model.rotation.y = ang;
+    if (seg) this.model.rotation.set(...wallRot(type === 'palisade', seg.yaw, seg.tilt)); else this.model.rotation.y = ang;
     this.group.add(this.model);
-    const top = new THREE.Box3().setFromObject(this.model).max.y;
+    const top = new THREE.Box3().setFromObject(this.model).max.y; this.top = top;
     this.scaffold = this.def.wall || this.def.gate ? emptyScaffold() : makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, Math.min(7.5, Math.max(2.2, top * 0.85)));
     this.scaffold.visible = !preDone;
     const tw = this.model.userData.tower as number[] | undefined;
@@ -187,6 +197,7 @@ export class Building {
     this.group.remove(old);
     nm.rotation.copy(old.rotation); nm.scale.copy(old.scale); nm.visible = old.visible;
     this.model = nm; this.group.add(nm);
+    const nt = new THREE.Box3().setFromObject(nm).max.y - this.group.position.y; if (nt > 0.5) { this.top = nt; if (this.beacon) this.beacon.position.y = nt - 0.15; }
     const ang = (this.rot * Math.PI) / 2, fs = Math.sin(ang), fc = Math.cos(ang);
     const tw = nm.userData.tower as number[] | undefined;
     if (tw) this.shootFrom = [tw[0] * fc + tw[2] * fs, tw[1], -tw[0] * fs + tw[2] * fc];

@@ -211,16 +211,19 @@
 
 @media (max-height: 480px) { .vm-modal-body { padding: 8px 12px 10px; } .vm-row { padding: 6px 0; } .vm-modal-head { padding: 6px 12px; } }
 
-/* ===== экран брифинга перед стартом (в стиле главного меню) ===== */
-.vm-brief { --col: 360px; font-family: 'Philosopher', Georgia, serif; width: min(520px, 100%); color: #efe6d2; }
-.vm-brief-body { padding: 22px 30px 24px; text-align: center; overflow-y: auto; }
-.vm-brief .vm-brief-title-wrap { position: relative; margin: 2px 0 0; }
-.vm-brief .vm-title { font-size: min(62px, 13vw); letter-spacing: .02em; white-space: nowrap; }
-.vm-brief .vm-orn.top { margin-bottom: 4px; }
-.vm-brief .vm-orn.bot { margin-top: -2px; }
-.vm-brief p { font-size: 15px; line-height: 1.55; color: #d6ccb4; margin: 14px 0 0; text-wrap: pretty; }
-.vm-brief .btns { display: flex; gap: 12px; justify-content: center; margin-top: 22px; }
-.vm-brief .vm-cbtn { min-height: 42px; padding: 8px 26px; font-size: 16px; }
+/* ===== заставка «Новая земля» перед стартом: только надпись, без окна ===== */
+.vm-intro { --col: min(90vw, 880px); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden;
+  font-family: 'Philosopher', Georgia, serif; user-select: none;
+  background: radial-gradient(ellipse at 50% 50%, rgba(4, 8, 12, .5) 0%, rgba(2, 4, 7, .88) 70%, rgba(0, 0, 0, .96) 100%);
+  animation: vm-intro-bg 4.4s ease-in-out both; }
+@keyframes vm-intro-bg { 0% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; } }
+.vm-intro-in { position: relative; width: var(--col); animation: vm-intro-in 2.4s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes vm-intro-in { 0% { opacity: 0; transform: scale(.93); filter: blur(12px); } 55% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: scale(1); filter: none; } }
+.vm-intro .vm-title { font-size: calc(var(--col) * .125); letter-spacing: .03em; white-space: nowrap; }
+.vm-intro .vm-title-glow { left: 4%; right: 4%; top: 22%; bottom: 6%; filter: blur(34px); background: radial-gradient(ellipse, rgba(255, 190, 110, .42), transparent 70%); }
+.vm-intro .vm-orn.top { margin-bottom: calc(var(--col) * .01); animation: vm-intro-orn 1.8s .2s cubic-bezier(.2, .8, .2, 1) both; transform-origin: center; }
+.vm-intro .vm-orn.bot { margin-top: calc(var(--col) * .005); animation: vm-intro-orn 1.8s .5s cubic-bezier(.2, .8, .2, 1) both; transform-origin: center; }
+@keyframes vm-intro-orn { from { opacity: 0; transform: scaleX(.35); } to { opacity: 1; transform: none; } }
 
 /* ===== окно квестов ===== */
 .vm-obj { position: relative; width: 232px; font-family: 'Philosopher', Georgia, serif; color: #e6dcc6; border-radius: 10px; border: 1px solid rgba(232, 194, 106, .3);
