@@ -453,7 +453,13 @@ const GLB_FILE: Record<string, string> = {
   stable: 'konush', market: 'rinok', quarry: 'kamenol', mine: 'rudn', apiary: 'paseka', tower: 'dozor',
   // магия: Капище, Святилище, Изба волхва (public/models/kapish.glb, svyat.glb, volhv.glb)
   idol: 'kapish', shrine: 'svyat', volkhvhut: 'volhv',
+  // ограда на границах районов (public/models/chastokol.glb, vorota.glb)
+  palisade: 'chastokol', gate: 'vorota',
 };
+/** Растяжение модели по высоте относительно «родных» пропорций файла (1 — без растяжения).
+ *  Ограда стала заметно ниже прежней процедурной (частокол был ≈ 2.9 ед., ворота ≈ 4.1): теперь частокол ≈ 1.5, ворота ≈ 2.3 ед.
+ *  (крестьянин ≈ 1.05). Хотите ещё ниже / выше — меняйте эти числа. */
+const GLB_HEIGHT_MUL: Record<string, number> = { palisade: 1.2, gate: 1.0 };
 /** дымоходы: [x, y, z] в долях габарита (ширина, высота, глубина) от центра, у основания — y=0 */
 const GLB_SMOKE: Record<string, number[][]> = {
   townhall: [[-0.12, 0.92, -0.2]], hut: [[-0.1, 0.98, -0.12]], manor: [[-0.12, 0.95, -0.1]], craft: [[0.0, 0.95, -0.12]], farm: [[-0.3, 0.9, -0.12]],
@@ -489,12 +495,12 @@ function glbBuilding(id: string): THREE.Group | null {
     const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
     const def = BDEFS[id];
     const fw = def.size[0] * CS, fd = def.size[1] * CS;
-    const k = Math.min(fw / size.x, fd / size.z) * 1.04;
+    const k = Math.min(fw / size.x, fd / size.z) * 1.04, hm = GLB_HEIGHT_MUL[id] ?? 1;
     const inner = new THREE.Group();
     inner.add(src); src.position.set(-ctr.x, -box.min.y - 0.02 / k, -ctr.z);
-    inner.scale.setScalar(k);
+    inner.scale.set(k, k * hm, k);
     base = new THREE.Group(); base.add(inner);
-    base.userData.size = new THREE.Vector3(size.x * k, size.y * k, size.z * k);
+    base.userData.size = new THREE.Vector3(size.x * k, size.y * k * hm, size.z * k);
     glbCache.set(id, base);
   }
   const g = base.clone(true);
@@ -539,6 +545,28 @@ function glbBuilding(id: string): THREE.Group | null {
     if (poolMat) poolMat.opacity = Math.min(0.1, n * fl * 0.07);
     if (li) li.intensity = li.userData.base * (0.85 + Math.sin(t * 17) * 0.1 + Math.sin(t * 7.3) * 0.08);
   };
+  return g;
+}
+
+/** Идол Велеса — метка захваченной земли (вместо прежнего флага). Файл public/models/idol-veles.glb, грузится на экране загрузки.
+ *  Возвращает null, пока модель не загрузилась (тогда игра ставит запасной флаг и заменяет его, когда файл придёт — см. Game.refreshModels). */
+export const IDOL_FILE = 'idol-veles';
+export function makeVelesIdol(height = 4.6): THREE.Group | null {
+  const gl = gltfOf(IDOL_FILE); if (!gl) return null;
+  const src = gl.scene.clone(true);
+  const box = new THREE.Box3().setFromObject(src);
+  const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+  const k = height / Math.max(0.001, size.y);
+  const inner = new THREE.Group();
+  inner.add(src); src.position.set(-ctr.x, -box.min.y - 0.03 / k, -ctr.z); // чуть врыт в землю: на неровном месте не «висит»
+  inner.scale.setScalar(k);
+  const g = new THREE.Group(); g.add(inner);
+  g.traverse(o => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    const mat = (me.material as THREE.MeshStandardMaterial).clone(); mat.emissiveMap = null; mat.emissiveIntensity = 0;
+    patchGlbMaterial(mat, false); me.material = mat; me.castShadow = true; me.receiveShadow = true;
+  });
+  g.userData.idol = true;
   return g;
 }
 

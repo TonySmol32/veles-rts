@@ -7,7 +7,7 @@ import {
   rockGeo, rockClusterGeo, makeStoneNode, makeBush, rockMat,
 } from './nature';
 import { oakParts } from './treegen';
-import { SNOW_U, TREE_U } from './fx';
+import { SNOW_U, TREE_U, GROUND_U, applySnow } from './fx';
 import { leafState, litterTexture, autumnProgress, autumnTint } from './leaves';
 import { SEASON_TINT, WATER_COLOR, ICE_COLOR, TREE_TINT, ROCK_DECOR, FLOWER_COLORS, GRASS_PROP, terrainTone } from './palette';
 import { makeKits, softPlant, type Species, type TreeKit } from './trees';
@@ -42,7 +42,8 @@ function grassStable(mat: THREE.Material) {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
     prev.call(this, shader, renderer);
-    shader.vertexShader = 'attribute vec3 aGw;\n' + shader.vertexShader
+    shader.uniforms.uSnowG = SNOW_U;
+    shader.vertexShader = 'attribute vec3 aGw; uniform float uSnowG;\n' + shader.vertexShader
       .replace('#include <project_vertex>', `{
           vec3 gp_ = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
           float gh_ = fract(sin(dot(gp_.xz, vec2(12.9898, 78.233))) * 43758.5453);
@@ -50,6 +51,9 @@ function grassStable(mat: THREE.Material) {
           float sc_ = max(length(instanceMatrix[0].xyz), 0.2);
           transformed += aGw * max(0.0, distance(gp_, cameraPosition) * 0.0016 / sc_ - 0.045);
           transformed *= 1.0 - smoothstep(46.0, 80.0, distance(gp_, cameraPosition) + gh_ * 18.0);
+          // под снег трава уходит, а когда снег тает — вырастает из земли (у каждого пучка своя очередь)
+          float gk_ = smoothstep(gh_ * 0.55, gh_ * 0.55 + 0.35, 1.0 - uSnowG); gk_ = 1.0 - (1.0 - gk_) * (1.0 - gk_);
+          transformed *= gk_;
         }
         #include <project_vertex>`)
       .replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
@@ -66,6 +70,27 @@ function grassStable(mat: THREE.Material) {
   return mat;
 }
 
+/** То же для папоротников и прочей зелени: «уходят» под снег и прорастают, когда он тает. */
+function snowSink(mat: THREE.Material) {
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
+    prev.call(this, shader, renderer);
+    shader.uniforms.uSnowG = SNOW_U;
+    shader.vertexShader = 'uniform float uSnowG;\n' + shader.vertexShader.replace('#include <project_vertex>', `{
+        vec3 sp_ = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        float sh_ = fract(sin(dot(sp_.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        float sg_ = smoothstep(sh_ * 0.55, sh_ * 0.55 + 0.35, 1.0 - uSnowG); sg_ = 1.0 - (1.0 - sg_) * (1.0 - sg_);
+        transformed *= sg_;
+      }
+      #include <project_vertex>`);
+  };
+  mat.customProgramCacheKey = () => key + '|snowSink';
+  mat.needsUpdate = true;
+  return mat;
+}
+
+const GROUND_PATCH: [number, number][] = [[0.3, 0.45], [0.75, 0.8], [1, 1], [0.7, 0.75]]; // [пожухлая, пожелтевшая] — весна, лето, осень, зима
+
 export class World {
   hv = new Float32Array((W + 1) * (H + 1));
   zoneGrid = new Uint8Array(GW * GH);
@@ -79,7 +104,7 @@ export class World {
   baseColors!: Float32Array;
   /** земля — чанки 20×20 ед. с отсечением по камере; все чанки делят одни и те же атрибуты (terrainGeo) */
   terrain!: THREE.Group; terrainGeo!: THREE.BufferGeometry; terrainChunks: THREE.Mesh[] = [];
-  terrainU = { uMacro: { value: null as THREE.Texture | null }, uBorder: { value: null as THREE.Texture | null }, uWorld: { value: new THREE.Vector2(W, H) }, uDirtTex: { value: null as THREE.Texture | null }, uRockTex: { value: null as THREE.Texture | null }, uTramp: { value: null as THREE.Texture | null } };
+  terrainU = { uMacro: { value: null as THREE.Texture | null }, uBorder: { value: null as THREE.Texture | null }, uWorld: { value: new THREE.Vector2(W, H) }, uDirtTex: { value: null as THREE.Texture | null }, uRockTex: { value: null as THREE.Texture | null }, uTramp: { value: null as THREE.Texture | null }, uMacro2: { value: null as THREE.Texture | null }, uShoreTex: { value: null as THREE.Texture | null } };
   /** «утоптанность» земли: 2 пикселя на единицу карты, рисуется при постройке зданий (stampDirt) */
   private trampData = new Uint8Array(W * 2 * H * 2);
   water!: THREE.Mesh;
@@ -102,6 +127,8 @@ export class World {
   hSeed = 3;
   flowersMesh!: THREE.InstancedMesh;
   protGrove = { x: 114, z: 56, r: 9 };
+  /** кусты с ягодами на Ягодной поляне — сюда ходят собирать ягоды свободные крестьяне */
+  berrySpots: { x: number; z: number }[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -275,14 +302,17 @@ export class World {
     /* Макро-пятна земли (тёплые поляны / тёмные заросли и общая «пятнистость») раньше считались в шейдере на КАЖДЫЙ пиксель:
        два fbm2 (по 3 value-noise), ещё один value-noise и 2 выборки текстуры травы. Теперь они запечены один раз в маленькую текстуру
        (R — доля «жёлтой» травы, G — яркость пятен; 3 пикселя на единицу карты), а в шейдере — выборка вместо ~7 шумов. */
-    const MS = 3, mw = W * MS, mh = H * MS, md = new Uint8Array(mw * mh * 4);
+    const MS = 3, mw = W * MS, mh = H * MS, md = new Uint8Array(mw * mh * 4), md2 = new Uint8Array(mw * mh * 4), gv = this._gv;
     for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
       const wx = (x + 0.5) / MS, wz = (y + 0.5) / MS, o = (y * mw + x) * 4;
-      md[o] = Math.round(smooth(0.32, 0.68, fbm(wx * 0.032, wz * 0.032, 41)) * 255);
-      md[o + 1] = Math.round(clamp(fbm(wx * 0.11 + 5, wz * 0.11 + 5, 43), 0, 1) * 255);
-      md[o + 3] = 255;
+      this.groundVar(wx, wz, gv);
+      md[o] = Math.round(gv.yel * 255); md[o + 1] = Math.round(gv.bright * 255); md[o + 2] = Math.round(gv.dry * 255); md[o + 3] = Math.round(gv.bald * 255);
+      md2[o] = Math.round(gv.tramp * 255); md2[o + 1] = Math.round(gv.shore * 255); md2[o + 2] = Math.round(gv.gravel * 255); md2[o + 3] = 255;
     }
-    const macro = new THREE.DataTexture(md, mw, mh, THREE.RGBAFormat); macro.magFilter = macro.minFilter = THREE.LinearFilter; macro.wrapS = macro.wrapT = THREE.ClampToEdgeWrapping; macro.needsUpdate = true;
+    const mkMacro = (data: Uint8Array) => { const t = new THREE.DataTexture(data, mw, mh, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
+    const macro = mkMacro(md);
+    this.terrainU.uMacro2.value = mkMacro(md2);
+    this.terrainU.uShoreTex.value = this.makeShoreTex();
     this.terrainU.uMacro.value = macro;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 0.95, metalness: 0 });
     mat.userData.noLook = true;
@@ -290,30 +320,65 @@ export class World {
       const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey(), TU = this.terrainU;
       mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
         prev.call(this, shader, renderer);
-        shader.uniforms.uSnowT = SNOW_U; shader.uniforms.uMacro = TU.uMacro; shader.uniforms.uBorder = TU.uBorder; shader.uniforms.uWorld = TU.uWorld; shader.uniforms.uDirtTex = TU.uDirtTex; shader.uniforms.uRockTex = TU.uRockTex; shader.uniforms.uTramp = TU.uTramp;
+        shader.uniforms.uSnowT = SNOW_U; shader.uniforms.uMacro = TU.uMacro; shader.uniforms.uBorder = TU.uBorder; shader.uniforms.uWorld = TU.uWorld; shader.uniforms.uDirtTex = TU.uDirtTex; shader.uniforms.uRockTex = TU.uRockTex; shader.uniforms.uTramp = TU.uTramp; shader.uniforms.uMacro2 = TU.uMacro2; shader.uniforms.uShoreTex = TU.uShoreTex; shader.uniforms.uPatch = GROUND_U.uPatch;
         shader.vertexShader = 'attribute vec3 aSplat; varying vec3 vSplat;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSplat = aSplat;');
-        shader.fragmentShader = 'uniform float uSnowT; uniform sampler2D uMacro; uniform sampler2D uBorder; uniform vec2 uWorld; uniform sampler2D uDirtTex; uniform sampler2D uRockTex; uniform sampler2D uTramp; varying vec3 vSplat;\n' + shader.fragmentShader
+        shader.fragmentShader = 'uniform float uSnowT; uniform sampler2D uMacro; uniform sampler2D uBorder; uniform vec2 uWorld; uniform sampler2D uDirtTex; uniform sampler2D uRockTex; uniform sampler2D uTramp; uniform sampler2D uMacro2; uniform sampler2D uShoreTex; uniform vec2 uPatch; varying vec3 vSplat;\n' + shader.fragmentShader
           // 1 выборка текстуры травы (стандартный map_fragment) вместо двух
           .replace('#include <map_fragment>', '#include <map_fragment>\n            diffuseColor.rgb *= 1.03;')
           .replace('#include <color_fragment>', `#include <color_fragment>
             {
-              vec4 mc_ = texture2D(uMacro, vWPos.xz / uWorld);
-              vec3 tint_ = mix(vec3(0.7, 0.92, 0.82), vec3(1.02, 1.0, 0.7), mc_.r);
-              tint_ = mix(tint_, vec3(1.0), uSnowT * 0.9);
-              diffuseColor.rgb *= tint_ * (0.82 + 0.36 * mc_.g);
-              // смешивание слоёв: трава → утоптанная земля → камень / мох (по весам вершин, рваные края — по шуму текстур)
-              float tr_ = texture2D(uTramp, vWPos.xz / uWorld).r;
+              vec2 wuv_ = vWPos.xz / uWorld;
+              vec4 mc_ = texture2D(uMacro, wuv_);   // R — жёлтая трава, G — яркость пятен, B — пожухлая, A — проплешины
+              vec4 m2_ = texture2D(uMacro2, wuv_);  // R — вытоптанное, G — близость к воде, B — галька (1) / песок (0)
               vec3 dT_ = texture2D(uDirtTex, vWPos.xz * 0.21).rgb, rT_ = texture2D(uRockTex, vWPos.xz * 0.13).rgb;
+              float dN_ = texture2D(uDirtTex, vWPos.zx * 0.37 + 0.31).r;
+              vec3 sP_ = texture2D(uShoreTex, vWPos.xz * 0.37).rgb; // R — плоские камушки, G — номер камушка, B — песчинки
+              // трава: поляны жёлто-зелёной и тёмно-зелёной травы
+              vec3 tint_ = mix(vec3(0.7, 0.92, 0.82), vec3(1.02, 1.0, 0.7), mc_.r * uPatch.y);
+              diffuseColor.rgb *= tint_ * (0.82 + 0.36 * mc_.g);
+              // пожелтевшие участки — заметно жёлтые
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.5, 1.22, 0.5) + vec3(0.03, 0.018, 0.0), smoothstep(0.62, 0.92, mc_.r + (dN_ - 0.5) * 0.3) * uPatch.y * 0.55);
+              // пожухлая трава: соломенно-бурые пятна с рваными краями
+              float dr_ = smoothstep(0.33, 0.64, mc_.b + (dN_ - 0.5) * 0.5) * uPatch.x;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.37, 0.285, 0.125) * (0.62 + 0.75 * dT_.r), dr_ * 0.85);
+              // вытоптанные места и звериные тропы: трава редеет, проступает земля
+              float tm_ = smoothstep(0.22, 0.7, m2_.r + (dT_.r - 0.5) * 0.55);
+              diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(0.31, 0.235, 0.115) * (0.55 + 0.9 * dT_.r), 0.62) * vec3(1.04, 1.0, 0.92), tm_ * 0.62);
+              // смешивание слоёв: трава → утоптанная земля → камень / мох (по весам вершин, рваные края — по шуму текстур)
+              float tr_ = texture2D(uTramp, wuv_).r;
               float dirt_ = clamp(vSplat.x + tr_, 0.0, 1.0);
               float dw_ = smoothstep(0.4, 0.62, dirt_ + (dT_.r - 0.5) * 0.75);
               float rw_ = smoothstep(0.4, 0.58, vSplat.y + (rT_.r - 0.5) * 0.85);
               float moss_ = clamp(vSplat.z * 1.15 + (mc_.g - 0.5) * 1.0, 0.0, 1.0);
-              float snK_ = 1.0 - uSnowT * 0.92;
               vec3 dirtC_ = vec3(0.3, 0.2, 0.105) * (0.5 + 1.0 * dT_.r);
               vec3 rockC_ = mix(vec3(0.27, 0.26, 0.24), vec3(0.11, 0.2, 0.06), moss_) * (0.45 + 1.1 * rT_.r);
-              diffuseColor.rgb = mix(diffuseColor.rgb, dirtC_, dw_ * snK_ * 0.8);
-              diffuseColor.rgb = mix(diffuseColor.rgb, rockC_, rw_ * snK_ * 0.95);
-              diffuseColor.rgb *= 1.0 - 0.2 * moss_ * (1.0 - rw_) * snK_;
+              diffuseColor.rgb = mix(diffuseColor.rgb, dirtC_, dw_ * 0.8);
+              diffuseColor.rgb = mix(diffuseColor.rgb, rockC_, rw_ * 0.95);
+              diffuseColor.rgb *= 1.0 - 0.2 * moss_ * (1.0 - rw_);
+              // проплешины: голая земля с редкими плоскими камушками
+              float bd_ = smoothstep(0.3, 0.52, mc_.a + (dT_.r - 0.5) * 0.7);
+              float pmB_ = smoothstep(0.35, 0.55, sP_.r) * step(0.64, sP_.g);
+              vec3 stB_ = mix(vec3(0.17, 0.16, 0.14), vec3(0.47, 0.43, 0.37), fract(sP_.g * 13.7)) * (0.7 + 0.5 * sP_.r);
+              vec3 baldC_ = mix(vec3(0.3, 0.2, 0.105) * (0.5 + 0.95 * dT_.r), stB_, pmB_ * 0.92);
+              diffuseColor.rgb = mix(diffuseColor.rgb, baldC_, bd_ * (1.0 - rw_ * 0.5));
+              // берег: трава → земля с мелкими плоскими камушками → песок или галька → мокрая кромка у воды
+              float rag_ = (dT_.r - 0.5) * 0.5 + (sP_.b - 0.5) * 0.2;
+              float band_ = smoothstep(0.3, 0.52, m2_.g + rag_);
+              float wet_ = smoothstep(0.8, 0.97, m2_.g + rag_ * 0.5);
+              float soil_ = smoothstep(0.04, 0.3, m2_.g + rag_ * 0.6) * (1.0 - band_);
+              float pmS_ = smoothstep(0.35, 0.55, sP_.r);
+              vec3 stC_ = mix(vec3(0.17, 0.16, 0.14), vec3(0.5, 0.45, 0.38), fract(sP_.g * 13.7)) * (0.72 + 0.5 * sP_.r);
+              vec3 sandC_ = vec3(0.47, 0.37, 0.2) * (0.8 + 0.34 * sP_.b) * (0.9 + 0.2 * dT_.r);
+              vec3 gravC_ = mix(mix(vec3(0.15, 0.125, 0.095), sandC_, 0.35), stC_, pmS_ * 0.95);
+              vec3 shoreC_ = mix(sandC_, gravC_, m2_.b);
+              shoreC_ *= mix(vec3(1.0), vec3(0.5, 0.46, 0.42), wet_);
+              vec3 soilC_ = mix(vec3(0.3, 0.2, 0.105) * (0.5 + 0.95 * dT_.r), stC_, pmS_ * step(0.5, sP_.g) * 0.85);
+              diffuseColor.rgb = mix(diffuseColor.rgb, soilC_, soil_ * 0.9);
+              diffuseColor.rgb = mix(diffuseColor.rgb, shoreC_, band_);
+              // снег: ложится и тает пятнами (у каждой точки свой порог), на голых скалах держится хуже
+              float pn_ = clamp((mc_.g - 0.28) * 2.0 + (dT_.r - 0.5) * 0.8, 0.0, 1.0);
+              float cov_ = smoothstep(pn_ * 0.7, pn_ * 0.7 + 0.3, uSnowT) * (1.0 - 0.4 * rw_);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.7) * (0.9 + 0.22 * dT_.r), cov_);
             }`)
           // границы зон читаются из той же канвас-текстуры одной выборкой (раньше — второй полноразмерный прозрачный меш на 35 тыс. треугольников)
           .replace('#include <opaque_fragment>', `{
@@ -322,7 +387,7 @@ export class World {
             }
             #include <opaque_fragment>`);
       };
-      mat.customProgramCacheKey = () => key + '|terrain3';
+      mat.customProgramCacheKey = () => key + '|terrain4';
       mat.needsUpdate = true;
     }
     /* Чанки земли 20×20 ед.: невидимые камере чанки не рисуются (раньше вся сетка 160×110 — 35 200 треугольников — шла каждый кадр).
@@ -343,10 +408,47 @@ export class World {
     this.scene.add(this.terrain);
   }
 
+  /** Локальные «пятна» земли (все маски 0…1). Одна и та же функция кормит запечённые текстуры земли и раскладку пучков травы,
+   *  поэтому пожухлые, пожелтевшие, вытоптанные места и проплешины в 3D-траве совпадают с цветом земли под ней. */
+  _gv = { yel: 0, bright: 0, dry: 0, bald: 0, tramp: 0, shore: 0, gravel: 0 };
+  groundVar(x: number, z: number, out = this._gv) {
+    const h = this.heightAt(x, z);
+    out.yel = Math.max(smooth(0.32, 0.68, fbm(x * 0.032, z * 0.032, 41)) * 0.9, smooth(0.56, 0.78, fbm(x * 0.075 + 7, z * 0.075 + 3, 71, 3)));
+    out.bright = clamp(fbm(x * 0.11 + 5, z * 0.11 + 5, 43), 0, 1);
+    out.dry = smooth(0.57, 0.8, fbm(x * 0.055 + 30, z * 0.055 + 11, 61, 3) * 0.65 + fbm(x * 0.21, z * 0.21, 62, 3) * 0.35);
+    out.bald = smooth(0.66, 0.74, fbm(x * 0.085 + 13, z * 0.085 + 21, 81, 3) + (fbm(x * 0.45, z * 0.45, 83, 2) - 0.5) * 0.1) * smooth(0.5, 1.0, h);
+    const ridge = 1 - Math.abs(fbm(x * 0.03 + 70, z * 0.03 + 33, 95, 3) * 2 - 1);
+    out.tramp = Math.max(smooth(0.6, 0.76, fbm(x * 0.045 + 50, z * 0.045 + 9, 91, 3)) * 0.85, smooth(0.9, 0.975, ridge) * 0.6);
+    out.shore = smooth(1.2 + (fbm(x * 0.12 + 4, z * 0.12 + 8, 101, 3) - 0.5) * 1.2, 0.1, h);
+    out.gravel = smooth(0.4, 0.62, fbm(x * 0.07 + 3, z * 0.07 + 17, 103, 3));
+    return out;
+  }
+  /** Тайлящаяся текстура «берег / грунт»: R — плоские камушки (мягкая маска со «вздутием» к центру), G — номер камушка (тон и наличие), B — песчинки. */
+  private makeShoreTex() {
+    const S = 256, P = 9, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d')!;
+    const img = c.createImageData(S, S), rn = rng(131);
+    const cx: number[] = [], cy: number[] = [], rr: number[] = [], an: number[] = [], id: number[] = [];
+    for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) { cx.push((i + 0.5 + (rn() - 0.5) * 0.5) / P); cy.push((j + 0.5 + (rn() - 0.5) * 0.5) / P); rr.push((0.27 + rn() * 0.13) / P); an.push(rn() * 3.14); id.push(rn()); }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = x / S, v = y / S; let best = 9, bi = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ci = Math.floor(u * P) + di, cj = Math.floor(v * P) + dj, wi = ((ci % P) + P) % P, wj = ((cj % P) + P) % P, k = wj * P + wi;
+        const dx = u - (cx[k] + (ci - wi) / P), dy = v - (cy[k] + (cj - wj) / P), ca = Math.cos(an[k]), sa = Math.sin(an[k]);
+        const d = Math.hypot((dx * ca + dy * sa) * 0.8, (-dx * sa + dy * ca) * 1.25) / rr[k]; // плоский овал со своим поворотом
+        if (d < best) { best = d; bi = k; }
+      }
+      const m = 1 - Math.min(1, Math.max(0, (best - 0.78) / 0.22)), o = (y * S + x) * 4;
+      img.data[o] = Math.round(255 * m * (0.78 + 0.22 * (1 - Math.min(1, best)))); img.data[o + 1] = Math.round(255 * id[bi]); img.data[o + 2] = Math.round(255 * (0.5 + (rn() - 0.5) * 0.9)); img.data[o + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    return t;
+  }
+
   lastSeasonKey = '';
   applySeason(s: number) {
     const a = Math.floor(s) % 4, b = (a + 1) % 4, f = smooth(0.8, 1, s - Math.floor(s));
-    const key = `${a}${f.toFixed(2)}|${Math.round(autumnProgress(s) * 60)}`;
+    const key = `${a}${f.toFixed(2)}|${Math.round(autumnProgress(s) * 60)}|${Math.round(SNOW_U.value * 40)}`;
     if (key === this.lastSeasonKey) return;
     this.lastSeasonKey = key;
     const A = SEASON_TINT[a], B = SEASON_TINT[b];
@@ -361,10 +463,12 @@ export class World {
       col.setXYZ(k, r, g, bl);
     }
     col.needsUpdate = true;
+    // сезонная заметность пожухлых (x) и пожелтевших (y) участков травы: весной свежо, к осени — всё больше
+    const PA = GROUND_PATCH[a], PB = GROUND_PATCH[b]; GROUND_U.uPatch.value.set(lerp(PA[0], PB[0], f), lerp(PA[1], PB[1], f));
     this.updateGrass(a, f);
     this.updateScatter(a, f);
     // вода и лёд
-    const ice = a === 3 ? 1 : b === 3 ? f : a === 2 && false ? 0 : 0;
+    const ice = a === 3 ? 1 - smooth(0.7, 1.0, s - Math.floor(s)) : b === 3 ? f : 0; // лёд тает вместе со снегом
     this.waterMat.color.setRGB(lerp(WATER_COLOR[0], ICE_COLOR[0], ice), lerp(WATER_COLOR[1], ICE_COLOR[1], ice), lerp(WATER_COLOR[2], ICE_COLOR[2], ice));
     this.waterMat.opacity = lerp(0.82, 0.97, ice);
     this.waterMat.roughness = lerp(0.12, 0.35, ice);
@@ -773,6 +877,7 @@ export class World {
       const x = 38 + Math.cos(a) * rr * 1.2, z = 24 + Math.sin(a) * rr;
       if (this.heightAt(x, z) < 0.3 || this.zoneAt(x, z) !== 1) continue;
       const b = makeBush(i % 2 === 0); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.9 + r() * 0.6); b.rotation.y = r() * 6; this.props.add(b); this.deco.push(b);
+      if (i % 2 === 0) this.berrySpots.push({ x, z });
     }
     for (let i = 0; i < 40; i++) {
       const x = r() * W, z = r() * H; if (this.heightAt(x, z) < 0.3 || r() > 0.4) continue;
@@ -1043,18 +1148,21 @@ export class World {
       const zn = this.zoneAt(x, z);
       if ((zn === 3 || zn === 4) && r() > 0.45) continue;
       if (dist(x, z, 40, 62) < 8 && r() > 0.12) continue;
+      const gv = this.groundVar(x, z);
+      if (gv.bald > 0.45 || gv.shore > 0.42) continue; // на проплешинах и на песке трава не растёт
+      if (gv.tramp > 0.3 && r() < gv.tramp * 0.75) continue; // на вытоптанном — реже
       const s = 0.45 + r() * 0.6;
       d.position.set(x, h - 0.02, z); d.rotation.set((r() - 0.5) * 0.14, r() * 6.28, (r() - 0.5) * 0.14); d.scale.set(s * (0.75 + r() * 0.5), s * (0.7 + r() * 0.75), s * (0.75 + r() * 0.5)); d.updateMatrix();
       const dry = r() < 0.12 ? 0.4 + r() * 0.6 : 0, dark = r() < 0.14 ? 0.7 : 1;
-      lists[Math.min(rows - 1, Math.floor(z / CK)) * cols + Math.min(cols - 1, Math.floor(x / CK))].push({ x, z, h, m: d.matrix.toArray(), jit: [dark * (0.82 + r() * 0.36), (r() - 0.5) * 2, dry] });
+      lists[Math.min(rows - 1, Math.floor(z / CK)) * cols + Math.min(cols - 1, Math.floor(x / CK))].push({ x, z, h, m: d.matrix.toArray(), jit: [dark * (0.82 + r() * 0.36), (r() - 0.5) * 2, dry, gv.dry, gv.yel] });
       n++;
     }
     lists.forEach((l, c) => {
       if (!l.length) return;
       const m = new THREE.InstancedMesh(geo, mat, l.length);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3);
-      const idx = new Int32Array(l.length), jit = new Float32Array(l.length * 3);
-      l.forEach((t, i) => { m.instanceMatrix.array.set(t.m, i * 16); idx[i] = Math.round(t.z) * (W + 1) + Math.round(t.x); jit.set(t.jit, i * 3); });
+      const idx = new Int32Array(l.length), jit = new Float32Array(l.length * 5);
+      l.forEach((t, i) => { m.instanceMatrix.array.set(t.m, i * 16); idx[i] = Math.round(t.z) * (W + 1) + Math.round(t.x); jit.set(t.jit, i * 5); });
       m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; m.renderOrder = 5;
       const ccx = ((c % cols) + 0.5) * CK, ccz = (Math.floor(c / cols) + 0.5) * CK;
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(ccx, 2, ccz), CK * 0.75 + 3); // frustumCulled остаётся включённым — чанки вне кадра не рисуются
@@ -1076,20 +1184,23 @@ export class World {
       const d = Math.hypot(cx - c.cx, cy - 1, cz - c.cz) - 12;
       // галька видна всегда (отсекается только рамкой камеры): раньше целые куски гальки исчезали при отдалении и в «низком» качестве
       // и это сильно бросалось в глаза. Папоротники и кусты — по-прежнему по дальности и качеству.
-      c.mesh.visible = c.kind === 'pebble' || (d < c.maxD * (0.6 + 0.4 * this.grassQ) && this.grassOn && this.grassQ > 0.3);
+      c.mesh.visible = c.kind === 'pebble' || c.kind === 'flat' || c.kind === 'clod' || (d < c.maxD * (0.6 + 0.4 * this.grassQ) && this.grassOn && this.grassQ > 0.3);
     }
   }
   /** цвет пучка = цвет земли в этой точке (сезонный) × светлее × свой оттенок; зимой под снегом травы не видно */
   updateGrass(a: number, f: number) {
+    void a; void f;
     if (!this.grassChunks.length) return;
-    const snow = a === 3 ? 1 - f : a === 2 ? f : 0;
-    this.grassOn = snow < 0.55; this.forestDirty = true;
-    const col = this.terrainGeo.attributes.color as THREE.BufferAttribute;
+    this.grassOn = SNOW_U.value < 0.985; this.forestDirty = true; // под сплошным снегом пучки не рисуются; раньше — они «уходят в землю» в шейдере
+    const col = this.terrainGeo.attributes.color as THREE.BufferAttribute, pa = GROUND_U.uPatch.value, dk = pa.x, yk = pa.y, fr = SNOW_U.value * 0.4;
     for (const c of this.grassChunks) {
-      const ic = c.mesh.instanceColor!;
+      const ic = c.mesh.instanceColor!, J = c.jit;
       for (let i = 0; i < c.n; i++) {
-        const k = c.idx[i], j = c.jit[i * 3], hue = c.jit[i * 3 + 1], dry = c.jit[i * 3 + 2];
-        ic.setXYZ(i, col.getX(k) * 2.1 * j * (1 + hue * 0.1 + dry * 0.35), col.getY(k) * 2.35 * j * (1 + hue * 0.03 - dry * 0.08), col.getZ(k) * 1.7 * j * (1 - hue * 0.1 - dry * 0.4));
+        const k = c.idx[i], j = J[i * 5], hue = J[i * 5 + 1], dry = Math.min(1, J[i * 5 + 2] + J[i * 5 + 3] * dk * 1.1), yel = J[i * 5 + 4] * yk;
+        // пожухлые пучки — тусклые соломенно-бурые, пожелтевшие — жёлтые; под первым снегом — слегка припорошены
+        let r = col.getX(k) * 2.1 * j * (1 + hue * 0.1 + dry * 0.38) * (1 + yel * 0.24), g = col.getY(k) * 2.35 * j * (1 + hue * 0.03 - dry * 0.2) * (1 + yel * 0.1), b = col.getZ(k) * 1.7 * j * (1 - hue * 0.1 - dry * 0.4) * (1 - yel * 0.42);
+        r += (0.62 - r) * fr; g += (0.66 - g) * fr; b += (0.72 - b) * fr;
+        ic.setXYZ(i, r, g, b);
       }
       ic.needsUpdate = true;
     }
@@ -1180,7 +1291,7 @@ export class World {
   }
 
   /* ---------- объёмная детализация поляны: папоротники, кусты, галька (всё через InstancedMesh, чанками 24×24 ед. с отсечением) ---------- */
-  scatter: { mesh: THREE.InstancedMesh; cx: number; cz: number; maxD: number; kind: 'fern' | 'shrub' | 'pebble'; base: Float32Array; vr: Uint8Array; n: number }[] = [];
+  scatter: { mesh: THREE.InstancedMesh; cx: number; cz: number; maxD: number; kind: 'fern' | 'shrub' | 'pebble' | 'flat' | 'clod'; base: Float32Array; vr: Uint8Array; n: number }[] = [];
   genScatter() {
     const r = rng(907);
     // — папоротник / широкий лист: 6 изогнутых листьев по 3 сегмента, тёмный корень → светлый кончик
@@ -1214,10 +1325,10 @@ export class World {
       blob({ detail: 0, amp: 0.25, seed: 2, scale: [0.2, 0.13, 0.17], pos: [0, 0.07, 0], color: stoneCol, cuts: 3, cutD: 0.7 }),
       blob({ detail: 0, amp: 0.25, seed: 6, scale: [0.12, 0.09, 0.11], pos: [0.24, 0.05, 0.1], color: stoneCol, cuts: 3, cutD: 0.7 }),
     ]);
-    const fernMat = softPlant(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), false, 0.1); fernMat.userData.noLook = true;
+    const fernMat = snowSink(softPlant(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), false, 0.1)); fernMat.userData.noLook = true;
     const shrubMat = softPlant(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }), true, 0.012);
     type It = { x: number; y: number; z: number; s: number; rot: number; c: [number, number, number]; v: number };
-    const make = (kind: 'fern' | 'shrub' | 'pebble', geo: THREE.BufferGeometry, mat: THREE.Material, items: It[], maxD: number, shadow: boolean) => {
+    const make = (kind: 'fern' | 'shrub' | 'pebble' | 'flat' | 'clod', geo: THREE.BufferGeometry, mat: THREE.Material, items: It[], maxD: number, shadow: boolean) => {
       const CK = 40, cols = Math.ceil(W / CK), rows = Math.ceil(H / CK), lists: It[][] = Array.from({ length: cols * rows }, () => []);
       for (const it of items) lists[Math.min(rows - 1, Math.floor(it.z / CK)) * cols + Math.min(cols - 1, Math.floor(it.x / CK))].push(it);
       const d = new THREE.Object3D();
@@ -1254,12 +1365,40 @@ export class World {
     make('fern', fernGeo, fernMat, ferns, 44, false);
     make('shrub', shrubGeo, shrubMat, shrubs, 56, false);
     make('pebble', pebbleGeo, rockMat, pebbles, 48, false);
+    /* — плоские камушки и комки грунта: у берега (по песку и гальке), на проплешинах и редко на вытоптанном — мелкие детали, которые ловят свет */
+    const piece = (geo: THREE.BufferGeometry, sx: number, sy: number, sz: number, px: number, py: number, pz: number, ry: number, col: [number, number, number]) => {
+      geo.deleteAttribute('uv'); geo.scale(sx, sy, sz); geo.rotateY(ry); geo.translate(px, py, pz); geo.computeVertexNormals();
+      const n = geo.attributes.position.count, ca = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const t = 0.8 + Math.min(0.35, geo.attributes.position.getY(i) / Math.max(0.01, sy) * 0.2); ca[i * 3] = col[0] * t; ca[i * 3 + 1] = col[1] * t; ca[i * 3 + 2] = col[2] * t; }
+      geo.setAttribute('color', new THREE.BufferAttribute(ca, 3)); return geo;
+    };
+    const flatGeo = mergeGeometries([
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.2, 0.034, 0.15, 0, 0.02, 0, 0.3, [0.95, 0.93, 0.88]),
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.13, 0.03, 0.1, 0.27, 0.015, 0.1, 1.1, [0.78, 0.76, 0.72]),
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.1, 0.025, 0.075, -0.2, 0.012, 0.17, 2.0, [1.0, 0.97, 0.9]),
+    ], false)!;
+    const clodGeo = mergeGeometries([
+      piece(new THREE.IcosahedronGeometry(1, 1), 0.2, 0.09, 0.17, 0, 0.03, 0, 0.5, [0.22, 0.145, 0.08]),
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.11, 0.06, 0.1, 0.22, 0.02, 0.08, 1.7, [0.26, 0.17, 0.095]),
+    ], false)!;
+    const clodMat = applySnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }), { lo: 0.3, hi: 0.6, all: 0.2 });
+    const flats: It[] = [], clods: It[] = [], gv = this._gv;
+    for (let tries = 0; tries < 110000 && (flats.length < 1400 || clods.length < 420); tries++) {
+      const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
+      if (h < 0.08) continue;
+      this.groundVar(x, z, gv);
+      const pf = gv.shore * (0.2 + 0.55 * gv.gravel) + gv.bald * 0.6 + gv.tramp * 0.025, pc = gv.shore * 0.16 + gv.bald * 0.4 + gv.tramp * 0.02;
+      if (flats.length < 1400 && r() < pf * 0.9) { const k = 0.55 + r() * 0.3; flats.push({ x, y: h - 0.005, z, s: 0.65 + r() * 0.9, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); }
+      else if (clods.length < 420 && r() < pc * 0.6) { const k = 0.8 + r() * 0.4; clods.push({ x, y: h - 0.01, z, s: 0.6 + r() * 0.9, rot: r() * 6.28, c: [k, k, k], v: 0 }); }
+    }
+    make('flat', flatGeo, rockMat, flats, 70, false);
+    make('clod', clodGeo, clodMat, clods, 70, false);
   }
   /** сезонный цвет кустов и папоротников (те же множители, что у крон деревьев, но мягче) */
   updateScatter(a: number, f: number) {
     const b = (a + 1) % 4, c = new THREE.Color();
     for (const sc of this.scatter) {
-      if (sc.kind === 'pebble') continue;
+      if (sc.kind === 'pebble' || sc.kind === 'flat' || sc.kind === 'clod') continue;
       const set = TREE_TINT[sc.kind === 'fern' ? 'conifer' : 'broad'], ic = sc.mesh.instanceColor!;
       for (let i = 0; i < sc.n; i++) {
         const A = set[a][sc.vr[i]], B = set[b][sc.vr[i]], k = sc.kind === 'fern' ? 0.55 : 0.7;

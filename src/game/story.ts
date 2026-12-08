@@ -7,7 +7,7 @@ import { CS } from './world';
 import { sfx } from './sfx';
 
 export interface EvOption { label: string; sub?: string; need?: Cost; act: () => void }
-export interface GameEvent { id: string; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number }
+export interface GameEvent { id: string; arg?: number; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number }
 
 interface Item { id: string; text: string; check: (g: Game) => boolean }
 interface Stage { title: string; hint: string; items: Item[] }
@@ -76,7 +76,7 @@ export const VICTORY = [
   { id: 'shrine', text: 'Древнее капище исследовано', check: (g: Game) => !!g.flags.shrineExplored },
 ];
 
-interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number }
+export interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number }
 
 export function initStory(g: Game) {
   (g as any).story = { t: 0, chk: 0, nextEvent: 150, lastEv: '', raidAt: -1, season: -1, smallAt: -1 } as StoryState;
@@ -107,10 +107,10 @@ function landPoint(g: Game, cx: number, cz: number, r: number): { x: number; z: 
 }
 
 /* ---------- Леший ---------- */
-export function offerLeshy(g: Game) {
+function leshyEvent(g: Game): GameEvent | null {
   const le = g.units.find(u => u.kind === 'leshy' && !u.dead);
-  if (!le || ['friendly', 'hostile', 'dead'].includes(g.flags.leshy)) return;
-  pushEvent(g, {
+  if (!le) return null;
+  return {
     id: 'leshy', title: 'Леший, хозяин чащи', icon: '🌲', kind: 'mystic',
     text: 'Из-под корней поднимается исполин в мху и коре. «Чужаки пришли на мои земли, — шелестит он. — Оставьте священную рощу нетронутой, и лес станет добр к вам: дичь пойдёт в ваши силки, а дерево — в ваши руки. Ступите в рощу с топором — и я не пощажу».',
     options: [
@@ -118,7 +118,11 @@ export function offerLeshy(g: Game) {
       { label: 'Отказаться', sub: 'Леший будет нападать на лесорубов в чаще. Чащу нельзя занять, пока он не смирится.', act: () => { g.flags.leshy = 'wary'; g.flags.leshyDecided = true; g.notify('Леший недоволен. Лесорубам в чаще грозит беда. Его можно найти и договориться позже.', 'warn'); } },
       { label: 'Напасть на Лешего', sub: 'Опасный бой (450 здоровья). Победа даст духовную силу, но лес проклянёт лесорубов (−15% дерева).', act: () => { g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; le.flags.hostile = true; g.notify('Вы бросили вызов Лешему! Лес гневается!', 'bad'); } },
     ],
-  });
+  };
+}
+export function offerLeshy(g: Game) {
+  if (['friendly', 'hostile', 'dead'].includes(g.flags.leshy)) return;
+  const ev = leshyEvent(g); if (ev) pushEvent(g, ev);
 }
 
 /* ---------- набег ---------- */
@@ -158,9 +162,8 @@ function wolfPack(g: Game) {
 }
 
 /* ---------- случайные события ---------- */
-function randomEvent(g: Game) {
-  const s = (g as any).story as StoryState;
-  const pool: { id: string; w: number; ok: boolean; make: () => GameEvent }[] = [
+function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => GameEvent }[] {
+  return ([
     {
       id: 'wolfpack', w: 3, ok: g.buildings.length > 3 && g.time > 200, make: () => ({
         id: 'wolfpack', title: 'Волчья стая', icon: '🐺', kind: 'bad', expire: g.time + 60, defaultOpt: 1,
@@ -202,12 +205,62 @@ function randomEvent(g: Game) {
         ],
       }),
     },
-  ].filter(e => e.ok && e.id !== s.lastEv) as any;
+  ]) as any;
+}
+function randomEvent(g: Game) {
+  const s = (g as any).story as StoryState;
+  const pool = eventPool(g).filter(e => e.ok && e.id !== s.lastEv);
   if (!pool.length) return;
   const tot = pool.reduce((a, e) => a + e.w, 0); let r = Math.random() * tot; let pick = pool[0];
   for (const e of pool) { r -= e.w; if (r <= 0) { pick = e; break; } }
   s.lastEv = pick.id;
   pushEvent(g, pick.make());
+}
+
+function raidEvent(g: Game): GameEvent {
+  return {
+      id: 'raid', title: 'Набег разбойников!', icon: '🪓', kind: 'bad', expire: g.time + 45, defaultOpt: 0,
+      text: 'Атаман собрал шайку и идёт на ваше поселение с востока. Они хотят забрать припасы и сжечь избы. Соберите дружину!',
+      options: [
+        { label: 'К бою!', sub: 'Налёт: 7 разбойников (с атаманом).', act: () => spawnRaid(g, 7) },
+        { label: 'Откупиться (60 серебра)', sub: 'Разбойников придёт только 4.', need: { silver: 60 }, act: () => spawnRaid(g, 4) },
+      ],
+    };
+}
+function smallRaidEvent(g: Game, n: number): GameEvent {
+  return {
+          id: 'smallraid', arg: n, title: 'Разбойники на тропе', icon: '🗡️', kind: 'bad', expire: g.time + 40, defaultOpt: 0,
+          text: `Дозорные видят шайку из ${n} разбойников — они крадутся к вашим избам за припасами. Вы можете встретить их, или отправить гонца с серебром. (Постоянный откуп — во вкладке «Дипломатия».)`,
+          options: [
+            { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => spawnSmallRaid(g, n) },
+            { label: 'Откупиться (35 серебра)', sub: 'Шайка повернёт обратно.', need: { silver: 35 }, act: () => g.notify('Разбойники взяли серебро и ушли.', 'info') },
+          ],
+        };
+}
+function shrineOpenEvent(g: Game): GameEvent {
+  return { id: 'shrineopen', title: 'Путь открыт', icon: '✨', kind: 'mystic', text: 'С разгромом разбойников волшебная завеса вокруг заброшенного капища рассеялась. Идите к алтарю в глубине леса — на востоке.', options: [{ label: 'Понятно', act: () => g.centerOn(146, 62) }] };
+}
+function shrineEvent(g: Game): GameEvent {
+  return {
+        id: 'shrine', title: 'Древнее капище', icon: '🏺', kind: 'mystic',
+        text: 'Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей.',
+        options: [
+          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); } },
+          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify('Руна предков принята. Духи благосклонны.', 'good'); } },
+        ],
+      };
+}
+
+/** Восстановление отложенного события из сохранения (варианты выбора — замыкания, поэтому событие собирается заново по id). */
+export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | null {
+  switch (id) {
+    case 'leshy': return leshyEvent(g);
+    case 'raid': return raidEvent(g);
+    case 'smallraid': return smallRaidEvent(g, arg ?? 2);
+    case 'shrineopen': return shrineOpenEvent(g);
+    case 'shrine': return shrineEvent(g);
+    default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
+  }
 }
 
 /* ---------- основной цикл сюжета ---------- */
@@ -256,14 +309,7 @@ export function updateStory(g: Game, dt: number) {
   }
   if (s.raidAt > 0 && g.time >= s.raidAt && g.time >= g.truceUntil && !g.flags.raidSent) {
     s.raidAt = -2;
-    pushEvent(g, {
-      id: 'raid', title: 'Набег разбойников!', icon: '🪓', kind: 'bad', expire: g.time + 45, defaultOpt: 0,
-      text: 'Атаман собрал шайку и идёт на ваше поселение с востока. Они хотят забрать припасы и сжечь избы. Соберите дружину!',
-      options: [
-        { label: 'К бою!', sub: 'Налёт: 7 разбойников (с атаманом).', act: () => spawnRaid(g, 7) },
-        { label: 'Откупиться (60 серебра)', sub: 'Разбойников придёт только 4.', need: { silver: 60 }, act: () => spawnRaid(g, 4) },
-      ],
-    });
+    pushEvent(g, raidEvent(g));
   }
   if (g.flags.raidSent && !g.flags.raidDone) {
     const rs = g.flags.raiders as Unit[];
@@ -286,14 +332,7 @@ export function updateStory(g: Game, dt: number) {
       else {
         s.smallAt = g.time + 260 + Math.random() * 120;
         const n = 2 + (g.time > 900 ? 1 : 0) + (g.time > 1500 ? 1 : 0);
-        pushEvent(g, {
-          id: 'smallraid', title: 'Разбойники на тропе', icon: '🗡️', kind: 'bad', expire: g.time + 40, defaultOpt: 0,
-          text: `Дозорные видят шайку из ${n} разбойников — они крадутся к вашим избам за припасами. Вы можете встретить их, или отправить гонца с серебром. (Постоянный откуп — во вкладке «Дипломатия».)`,
-          options: [
-            { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => spawnSmallRaid(g, n) },
-            { label: 'Откупиться (35 серебра)', sub: 'Шайка повернёт обратно.', need: { silver: 35 }, act: () => g.notify('Разбойники взяли серебро и ушли.', 'info') },
-          ],
-        });
+        pushEvent(g, smallRaidEvent(g, n));
       }
     }
   }
@@ -307,7 +346,7 @@ export function updateStory(g: Game, dt: number) {
     g.flags.shrineUnlocked = true;
     (g.world.specials.barrier as any).visible = false; g.setShrineBlock(false);
     g.notify('Завеса вокруг древнего капища пала! Отправьте отряд к алтарю.', 'good');
-    pushEvent(g, { id: 'shrineopen', title: 'Путь открыт', icon: '✨', kind: 'mystic', text: 'С разгромом разбойников волшебная завеса вокруг заброшенного капища рассеялась. Идите к алтарю в глубине леса — на востоке.', options: [{ label: 'Понятно', act: () => g.centerOn(146, 62) }] });
+    pushEvent(g, shrineOpenEvent(g));
   }
   // исследование капища
   if (g.flags.shrineUnlocked && !g.flags.shrineExplored && !g.events.some(e => e.id === 'shrine')) {
@@ -315,14 +354,7 @@ export function updateStory(g: Game, dt: number) {
     g.flags.shrineT = (g.flags.shrineT ?? 0) + Math.min(near, 3) * 0.5 / 8;
     if (near === 0 && g.flags.shrineT > 0) g.flags.shrineT = Math.max(0, g.flags.shrineT - 0.1);
     if (g.flags.shrineT >= 1) {
-      pushEvent(g, {
-        id: 'shrine', title: 'Древнее капище', icon: '🏺', kind: 'mystic',
-        text: 'Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей.',
-        options: [
-          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); } },
-          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify('Руна предков принята. Духи благосклонны.', 'good'); } },
-        ],
-      });
+      pushEvent(g, shrineEvent(g));
     }
   }
   // случайные события

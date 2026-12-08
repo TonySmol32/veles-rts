@@ -11,6 +11,9 @@ export type Team = 'player' | 'enemy' | 'wild';
 export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number }
 
 let uid = 1;
+/** Счётчик id юнитов и зданий: сохранения выставляют его перед созданием сущности, чтобы она получила прежний id (см. save.ts) */
+export const getUid = () => uid;
+export const setUid = (n: number) => { uid = n; };
 const hpBg = new THREE.MeshBasicMaterial({ color: 0x120a0a, depthTest: false, transparent: true, opacity: 0.8 });
 const hpGreen = new THREE.MeshBasicMaterial({ color: 0x5ee05e, depthTest: false });
 const hpRed = new THREE.MeshBasicMaterial({ color: 0xe05e4e, depthTest: false });
@@ -170,7 +173,7 @@ export class Building {
     if (tw) this.shootFrom = [tw[0] * fc + tw[2] * fs, tw[1], -tw[0] * fs + tw[2] * fc];
     this.group.add(this.scaffold);
     this.group.add(this.bar);
-    this.bar.position.set(0, 4.6, 0);
+    this.bar.position.set(0, seg ? Math.max(1.6, top + 0.7) : 4.6, 0); // у низкой ограды полоска здоровья — прямо над ней
     this.smokeAt = ((this.model.userData.smoke ?? []) as number[][]).map(p => [p[0] * fc + p[2] * fs, p[1], -p[0] * fs + p[2] * fc]);
     this.group.userData.building = this;
     this.setProgress(preDone ? 1 : 0);

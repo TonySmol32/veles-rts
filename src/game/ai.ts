@@ -82,6 +82,7 @@ function acquire(g: Game, u: Unit, r: number, vision = true): Unit | Building | 
 
 function engage(g: Game, u: Unit, t: Unit | Building, dt: number): 'moving' | 'attacking' | 'done' {
   if ((t as any).dead) return 'done';
+  u.flags._eng = 1; // юнит идёт в бой (получил приказ атаки или сам выбрал цель) — звуковой слой издаст боевой клич сразу, не дожидаясь схватки (см. sfx/index.ts)
   const isB = t instanceof Building;
   const reach = u.def.range + (isB ? Math.max((t as Building).w, (t as Building).h) * CS * 0.5 + 0.2 : 0.6);
   const d = dist(u.x, u.z, t.x, t.z);
@@ -171,10 +172,11 @@ function threatNear(g: Game, u: Unit, r: number): Unit | null {
 function villagerAI(g: Game, u: Unit, dt: number) {
   u.wanderT -= dt;
   const o = u.order;
+  if (o.type !== 'none' && u.flags.forageT > 0) { u.flags.forageT = 0; u.flags.forageGo = false; } // отвлекли приказом — сбор прерван
   // бегство от опасности (кроме охотников)
   if (u.prof !== 'hunter' && o.type === 'none' && u.fleeT <= 0 && u.ws !== 'wait') {
     const th = threatNear(g, u, 6.5);
-    if (th) { u.fleeT = 3; const t = g.townhall; orderMove(g, u, t.door.x + (rnd() - 0.5) * 3, t.door.z + 1, true); u.order = { type: 'none' }; u.flags.fleeing = true; }
+    if (th) { u.fleeT = 3; const t = g.townhall; orderMove(g, u, t.door.x + (rnd() - 0.5) * 3, t.door.z + 1, true); u.order = { type: 'none' }; u.flags.fleeing = true; u.flags.forageT = 0; u.flags.forageGo = false; }
   }
   if (u.flags.fleeing) {
     const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle';
@@ -187,7 +189,7 @@ function villagerAI(g: Game, u: Unit, dt: number) {
     if (cz) { const p = g.zonePoint(cz.def.id); u.order = { type: 'capture', zone: cz.def.id, x: p.x, z: p.z }; u.ws = 'go'; u.path = []; return; }
   }
   switch (o.type) {
-    case 'move': { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; if (!m) u.order = { type: 'none' }; return; }
+    case 'move': { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; if (!m) { u.order = { type: 'none' }; if (!u.job) u.flags.park = { x: u.x, z: u.z }; } return; }
     case 'build': {
       const b = o.target as Building;
       if (!b || b.dead || b.done) { u.order = { type: 'none' }; u.flags.building = false; return; }
@@ -211,10 +213,20 @@ function villagerAI(g: Game, u: Unit, dt: number) {
       u.flags.capturing = true; u.state = 'work'; return;
     }
   }
-  if (u.job) { workerAI(g, u, dt); return; }
-  // свободный: стройка или праздное хождение
+  if (u.job) { u.flags.park = undefined; u.flags.forageT = 0; u.flags.forageGo = false; workerAI(g, u, dt); return; }
+  // свободный: сбор ягод, стройка или праздное хождение
+  if (u.flags.forageT > 0) { // наклонился и собирает что-то с земли
+    u.state = 'forage'; u.flags.forageT -= dt;
+    if (u.flags.forageT <= 0) { u.flags.forageT = 0; u.state = 'idle'; forageGather(g, u); }
+    return;
+  }
   u.state = u.path.length ? 'walk' : 'idle';
-  if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; return; }
+  if (u.path.length) {
+    const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle';
+    if (!m && u.flags.forageGo) { u.flags.forageGo = false; beginForage(u); }
+    return;
+  }
+  if (u.flags.forageGo) { u.flags.forageGo = false; beginForage(u); return; }
   // отвлечённый строитель возвращается на свою стройку
   const lb = u.flags.lastBuild as Building | null | undefined;
   if (lb) {
@@ -231,11 +243,38 @@ function villagerAI(g: Game, u: Unit, dt: number) {
     }
     if (best) { u.order = { type: 'build', target: best }; best.builders.push(u); return; }
     u.wanderT = 3 + rnd() * 5;
-    const t = g.townhall;
-    const a = rnd() * 6.28, r = 3 + rnd() * 6;
-    const x = t.x + Math.cos(a) * r + (rnd() - 0.5) * 4, z = t.z + 6 + Math.sin(a) * r * 0.6;
-    if (!g.blockedFor(x, z, false)) { u.path = [{ x, z }]; u.pi = 0; }
+    const t = g.townhall, pk = u.flags.park as { x: number; z: number } | undefined;
+    const forage = g.season !== 3 && rnd() < 0.6; // зимой ягод нет — просто бродят
+    // на Ягодной поляне идут к кусту с ягодами, в остальных местах — к случайной точке рядом (и там наклоняются)
+    if (forage && ZONES[u.zone]?.key === 'berry' && g.world.berrySpots.length) {
+      let bs: { x: number; z: number } | null = null, bd2 = 16 * 16;
+      for (const sp of g.world.berrySpots) { const d = (sp.x - u.x) ** 2 + (sp.z - u.z) ** 2; if (d < bd2 && rnd() < 0.5) { bd2 = d; bs = sp; } }
+      if (bs) {
+        const a = rnd() * 6.28, x = bs.x + Math.cos(a) * 1.2, z = bs.z + Math.sin(a) * 1.2;
+        if (!g.blockedFor(x, z, false)) { u.path = [{ x, z }]; u.pi = 0; u.flags.forageGo = true; return; }
+      }
+    }
+    const a = rnd() * 6.28, r = pk ? 1.5 + rnd() * 5 : 3 + rnd() * 6;
+    const x = pk ? pk.x + Math.cos(a) * r : t.x + Math.cos(a) * r + (rnd() - 0.5) * 4, z = pk ? pk.z + Math.sin(a) * r : t.z + 6 + Math.sin(a) * r * 0.6;
+    if (!g.blockedFor(x, z, false) && g.world.heightAt(x, z) > 0.3) { u.path = [{ x, z }]; u.pi = 0; if (forage) u.flags.forageGo = true; }
+    else if (forage) beginForage(u);
   }
+}
+
+/** Свободный житель наклоняется и собирает с земли ягоды, коренья, грибы (≈ 3,4 с). */
+function beginForage(u: Unit) {
+  u.flags.forageT = 3.4; u.path = []; u.wanderT = 3.4 + 1 + rnd() * 2.5; u.state = 'forage';
+  u.rot += (rnd() - 0.5) * 1.2;
+}
+/** Добыча за один сбор. Совсем немного еды; на Ягодной поляне — заметно больше, а у самого куста с ягодами — ещё больше. Зимой ягод нет. */
+function forageGather(g: Game, u: Unit) {
+  const sk = [0.8, 1.25, 1.0, 0][g.season];
+  if (sk <= 0) return;
+  const meadow = ZONES[u.zone]?.key === 'berry';
+  let near = false;
+  if (meadow) for (const b of g.world.berrySpots) if ((b.x - u.x) ** 2 + (b.z - u.z) ** 2 < 2.8 * 2.8) { near = true; break; }
+  const amt = (meadow ? (near ? 1.5 : 1.1) : 0.5) * sk;
+  g.addRes('food', amt, u.x, u.z, 'forage');
 }
 
 function prodMul(g: Game, b: Building, kind: 'farm' | 'wood' | 'hunt' | 'fish' | 'other'): number {

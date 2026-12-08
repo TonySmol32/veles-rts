@@ -11,6 +11,7 @@ import { orderAttack, orderMove } from './ai';
 import { sfx } from './sfx';
 import { settings } from './settings';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
+import { SelShapes, SHAPE_OF } from './selshapes';
 
 const ghostOk = new THREE.MeshStandardMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.55, emissive: 0x2a8a3a, emissiveIntensity: 0.6, depthWrite: false });
 const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.55, emissive: 0x8a2a1a, emissiveIntensity: 0.6, depthWrite: false });
@@ -20,7 +21,7 @@ const RING_CAP = 400;
 const RING_PLAYER = new THREE.Color(0x7dff9a), RING_HOSTILE = new THREE.Color(0xff5a4a), RING_NEUTRAL = new THREE.Color(0xffd24a);
 /* скретч-объекты: ни одного new Vector3 / Matrix4 внутри циклов по юнитам */
 const _m4 = new THREE.Matrix4(), _p3 = new THREE.Vector3(), _s3 = new THREE.Vector3(), _qI = new THREE.Quaternion();
-const _ndc = new THREE.Vector2(), _gp = new THREE.Vector3();
+const _ndc = new THREE.Vector2(), _gp = new THREE.Vector3(), _qY = new THREE.Quaternion(), _yUp = new THREE.Vector3(0, 1, 0);
 
 export class Input {
   g: Game; el: HTMLCanvasElement;
@@ -36,7 +37,7 @@ export class Input {
   attackMode = false;
   ghost: THREE.Group | null = null; ghostPlane: THREE.Mesh | null = null; ghostCell = { cx: 0, cz: 0 };
   /** все кольца выделения — один InstancedMesh (одна отрисовка, один материал) */
-  rings: THREE.InstancedMesh; frame: THREE.Group; zoneRing: THREE.Mesh;
+  rings: THREE.InstancedMesh; shapes: SelShapes; frame: THREE.Group; zoneRing: THREE.Mesh;
   boxEl: HTMLDivElement;
   raycaster = new THREE.Raycaster();
   /* --- сенсорное управление --- */
@@ -72,6 +73,7 @@ export class Input {
     this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(RING_CAP * 3), 3); this.rings.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.rings.renderOrder = 6; this.rings.frustumCulled = false; this.rings.count = 0; g.scene.add(this.rings);
+    this.shapes = new SelShapes(g.scene);
     this.frame = new THREE.Group(); this.frame.visible = false; g.scene.add(this.frame);
     for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 0.06), new THREE.MeshBasicMaterial({ color: 0xffe2a8, depthTest: false, transparent: true, opacity: 0.38 })); m.renderOrder = 10; this.frame.add(m); }
     this.zoneRing = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.8, depthWrite: false }));
@@ -219,7 +221,7 @@ export class Input {
   /** призрак ограды: пул из RUN_MAX звеньев (ворота — одно), показывается столько, сколько будет построено */
   private makeWallGhost(def: BDef) {
     const root = new THREE.Group(); this.wallGhosts = [];
-    for (let i = 0; i < (def.gate ? 1 : RUN_MAX); i++) { const m = this.ghostFor(def.id)!; m.visible = false; root.add(m); this.wallGhosts.push(m); }
+    for (let i = 0; i < (def.gate ? 1 : RUN_MAX); i++) { const m = this.ghostFor(def.id) ?? this.stubGhost(def); m.visible = false; root.add(m); this.wallGhosts.push(m); }
     this.ghostIsStub = false; this.curMat = ghostOk;
     this.ghost = root; this.g.scene.add(root);
     if (!this.overlay) { this.overlay = new WallOverlay(this.g.walls, this.g.world); this.g.scene.add(this.overlay.group); }
@@ -690,14 +692,19 @@ export class Input {
     const g = this.g;
     const rings = this.rings, n = this.selUnits.length + (this.selOther ? 1 : 0);
     let k = 0;
+    this.shapes.begin();
+    _qY.setFromAxisAngle(_yUp, g.cam.yaw + Math.PI); // «верх» фигуры — вверх по экрану при любом повороте камеры
     for (let i = 0; i < n && k < RING_CAP; i++) {
       const u = i < this.selUnits.length ? this.selUnits[i] : this.selOther;
       if (!u || u.dead) continue;
       const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : 0.5));
+      const col = u.team === 'player' ? RING_PLAYER : u.team === 'enemy' || u.flags.hostile ? RING_HOSTILE : RING_NEUTRAL, shape = SHAPE_OF[u.kind];
+      if (shape) { this.shapes.add(shape, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qY, _s3.set(sc, sc, sc)), col); continue; } // военный юнит — фигура своей специальности
       rings.setMatrixAt(k, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qI, _s3.set(sc, sc, sc)));
-      rings.setColorAt(k, u.team === 'player' ? RING_PLAYER : u.team === 'enemy' || u.flags.hostile ? RING_HOSTILE : RING_NEUTRAL);
+      rings.setColorAt(k, col);
       k++;
     }
+    this.shapes.end();
     if (k !== rings.count || k > 0) {
       rings.count = k;
       for (const at of [rings.instanceMatrix, rings.instanceColor!]) { at.clearUpdateRanges(); if (k > 0) at.addUpdateRange(0, k * at.itemSize); at.needsUpdate = true; }

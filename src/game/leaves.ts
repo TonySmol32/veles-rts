@@ -43,7 +43,8 @@ export function leafAtlas() {
   return (_atlas = t);
 }
 
-const LITTER_COLORS = ['#e0b01e', '#d9791a', '#c4381a', '#9a3a16', '#8a5a1e', '#e8c446', '#b4521a'];
+// ковёр опавших листьев: в основном оранжевые и красные, немного жёлтых
+const LITTER_COLORS = ['#d9701a', '#e0701a', '#c4381a', '#b4521a', '#c8421a', '#d4601a', '#e0b01e', '#9a3a16', '#a8301a', '#e8c446'];
 let _litter: THREE.CanvasTexture | null = null;
 export function litterTexture() {
   if (_litter) return _litter;
@@ -79,7 +80,8 @@ export function leafSprite() {
   return (_sprite = t);
 }
 /** цвета падающих листьев */
-export const FALL_COLORS = [0xe3b21c, 0xd9731a, 0xc4381a, 0xa04a18, 0xe8c446].map(h => new THREE.Color(h));
+// летящие листья: оранжевые и красные преобладают, жёлтых — немного
+export const FALL_COLORS = [0xe3b21c, 0xe8c446, 0xdc7418, 0xd9731a, 0xe0661a, 0xc4381a, 0xd0401a, 0xb02e1a, 0xcc5018, 0xa04a18].map(h => new THREE.Color(h));
 
 export interface LeafState {
   /** доля листвы на ветвях: 0 — голые ветви, 1 — полная крона */
@@ -109,9 +111,11 @@ export function autumnProgress(seasonF: number): number {
   const a = Math.floor(seasonF) % 4, fr = seasonF - Math.floor(seasonF);
   return a === 1 ? Math.max(0, fr - 0.88) : a === 2 ? 0.12 + fr * 0.88 : a === 3 ? 1 : 0;
 }
-/** Осенние цвета (множители к зелёной раскраске кроны, линейный RGB): светло-жёлтый, золотой, оранжевый, красно-оранжевый, багряный, охра. */
-const AUTUMN: [number, number, number][] = [[10.0, 4.6, 0.6], [10.6, 3.1, 0.6], [11.0, 2.0, 0.5], [10.6, 1.15, 0.45], [8.8, 0.62, 0.7], [8.0, 3.0, 0.5]];
-const AUTUMN_CUM = [0.24, 0.5, 0.72, 0.87, 0.94, 1.0];
+/** Осенние цвета (множители к зелёной раскраске кроны, линейный RGB): светло-жёлтый, золотой, оранжевый, красно-оранжевый, багряный, ярко-алый.
+ *  Яркая осень: оранжевых и красных крон — подавляющее большинство, жёлтых (первые два цвета) — лишь немногие. */
+const AUTUMN: [number, number, number][] = [[10.0, 4.6, 0.6], [10.6, 3.1, 0.6], [11.0, 2.0, 0.5], [10.6, 1.15, 0.45], [8.8, 0.62, 0.7], [11.5, 1.5, 0.4]];
+/** Границы «жребия» u (он собирается из хэша и пятна рощи, т.е. сосредоточен около 0.5): ≈ 12 % жёлтых, ≈ 28 % оранжевых, ≈ 28 % красно-оранжевых, остальное — багряные и алые */
+const AUTUMN_CUM = [0.19, 0.27, 0.45, 0.59, 0.73, 1.0];
 /** Осенняя окраска дерева: u — «жребий» дерева 0..1 (одинаковый у соседей одной рощи примерно, но не у всех), p — autumnProgress. */
 export function autumnTint(u: number, p: number, off: number, out: [number, number, number]) {
   let k = 0; while (k < AUTUMN_CUM.length - 1 && u > AUTUMN_CUM[k]) k++;

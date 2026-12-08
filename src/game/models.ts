@@ -307,6 +307,7 @@ export function pose(p: Parts, mode: string, ph: number, tool?: string) {
       else { p.armR.rotation.x = t < 0.45 ? -2.5 * (t / 0.45) : -2.5 + 3.4 * Math.min(1, (t - 0.45) / 0.15); b.rotation.x = t < 0.45 ? -0.12 : 0.28; p.armL.rotation.x = -0.6; }
       break;
     }
+    case 'forage': { const s = Math.sin(ph * 1.8); b.rotation.x = 1.0; b.position.y = -0.12; p.head.rotation.x = -0.4; p.armL.rotation.x = -1.3 + s * 0.4; p.armR.rotation.x = -0.9; break; }
     case 'dance': p.armL.rotation.z = 2.4; p.armR.rotation.z = -2.4; b.position.y = Math.abs(Math.sin(ph * 2)) * 0.1; break;
     default: {
       b.scale.y = 1 + Math.sin(ph * 0.6) * 0.012;

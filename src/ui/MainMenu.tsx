@@ -10,6 +10,10 @@ import './menu.css';
 import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality } from '../game/settings';
 import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
 import { sfx } from '../game/sfx';
+import { Trash2 } from 'lucide-react';
+// только хранилище (без движка): главное меню остаётся лёгким, пока код игры не загружен
+import { listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, slotIds, type SaveMeta } from '../game/saveStore';
+import type { SaveResult } from '../game/save';
 
 /* ---------- SVG-элементы ---------- */
 export function SvgDefs() {
@@ -230,7 +234,7 @@ function SfxSlider({ label, hint, k, cat }: { label: string; hint: string; k: Sf
   );
 }
 
-function SettingsModal({ onClose }: { onClose: () => void }) {
+function SettingsModal({ onClose, onWipe }: { onClose: () => void; onWipe: () => void }) {
   const [, force] = useState(0);
   useEffect(() => onSettings(() => force(x => x + 1)), []);
   const touch = isTouchDevice(), fs = useFullscreen();
@@ -263,6 +267,10 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
         <button className="vm-cbtn dark" onClick={resetSettings}>По умолчанию</button>
         <button className="vm-cbtn" onClick={onClose}>Готово</button>
       </div>
+      <div className="vm-wipe">
+        <small>Удалит все сохранения и автосохранение — безвозвратно</small>
+        <button className="vm-cbtn danger" onClick={onWipe}>Удалить прогресс</button>
+      </div>
     </Modal>
   );
 }
@@ -289,14 +297,80 @@ function CreditsModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function LoadModal({ onClose }: { onClose: () => void }) {
+function SlotInfo({ m, label, auto }: { m: SaveMeta; label: string; auto?: boolean }) {
+  const d = describeMeta(m);
   return (
-    <Modal title="Загрузить игру" onClose={onClose}>
-      {[1, 2, 3].map(i => (
-        <div key={i} className="vm-slot"><div style={{ fontSize: 26, opacity: .6 }}>◈</div><div><b style={{ color: '#a89f8a' }}>Ячейка {i}</b><div style={{ fontSize: 13 }}>Пусто</div></div></div>
-      ))}
-      <div style={{ color: '#a89f8a', fontSize: 13, margin: '4px 0 12px' }}>Сохранения появятся в одном из ближайших обновлений.</div>
+    <>
+      <div className="thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}>{!m.thumb && '◈'}</div>
+      <div className="info"><b>{label}{auto && <span className="tag">авто</span>}</b><div className="t">{d.title}</div><small>{d.stats}</small><small>{d.date}</small></div>
+    </>
+  );
+}
+
+/** Сохранение: пять ячеек; занятую можно перезаписать (с подтверждением) */
+function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: string) => SaveResult }) {
+  const [list, setList] = useState<SaveMeta[]>(() => listSaves());
+  const [ask, setAsk] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
+  const doSave = (id: string) => {
+    setAsk(null);
+    const r = onSave(id);
+    setMsg(r.ok ? { t: `✓ Игра сохранена в ячейку ${id}` } : { t: r.error, err: true });
+    setList(listSaves());
+  };
+  return (
+    <Modal title="Сохранить игру" onClose={onClose} width={640}>
+      <div className={`vm-msg ${msg?.err ? 'err' : ''}`}>{msg?.t}</div>
+      {slotIds().map(id => {
+        const m = list.find(x => x.id === id);
+        return (
+          <div key={id} className={`vm-sv ${m ? '' : 'empty'}`}>
+            {m ? <SlotInfo m={m} label={`Ячейка ${id}`} /> : <><div className="thumb">◈</div><div className="info"><b>Ячейка {id}</b><div className="t">Пусто</div></div></>}
+            <div className="acts">
+              {ask === id
+                ? <><span className="ask">Перезаписать?</span><button className="vm-cbtn sm" onClick={() => doSave(id)}>Да</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>Нет</button></>
+                : <button className="vm-cbtn sm" onClick={() => (m ? setAsk(id) : doSave(id))}>{m ? 'Перезаписать' : 'Сохранить'}</button>}
+            </div>
+          </div>
+        );
+      })}
+      <div style={{ color: '#a89f8a', fontSize: 13, margin: '4px 0 12px' }}>При выходе из игры она также сохраняется автоматически — продолжить можно кнопкой «Продолжить» в главном меню.</div>
       <div style={{ textAlign: 'right' }}><button className="vm-cbtn" onClick={onClose}>Назад</button></div>
+    </Modal>
+  );
+}
+
+/** Загрузка: автосохранение и ячейки; у каждого сохранения — «Загрузить» и «Удалить» (оба с подтверждением, где это нужно) */
+function LoadModal({ onClose, onLoad, confirmLoad }: { onClose: () => void; onLoad: (id: string) => void; confirmLoad: boolean }) {
+  const [list, setList] = useState<SaveMeta[]>(() => listSaves());
+  const [ask, setAsk] = useState<{ id: string; k: 'del' | 'load' } | null>(null);
+  const del = (id: string) => { deleteSave(id); setAsk(null); setList(listSaves()); };
+  return (
+    <Modal title="Загрузить игру" onClose={onClose} width={640}>
+      {list.length === 0 && (
+        <div className="vm-sv empty"><div className="thumb">◈</div><div className="info"><b>Сохранений пока нет</b><small>Сохраните игру через меню (Esc → «Сохранить игру»). При выходе игра сохраняется автоматически.</small></div></div>
+      )}
+      {list.map(m => {
+        const auto = m.id === AUTO_ID, mine = ask?.id === m.id;
+        return (
+          <div key={m.id} className={`vm-sv ${auto ? 'auto' : ''}`}>
+            <SlotInfo m={m} label={auto ? 'Автосохранение' : `Ячейка ${m.id}`} auto={auto} />
+            <div className="acts">
+              {mine && ask!.k === 'del' ? (
+                <><span className="ask">Удалить сохранение?</span><button className="vm-cbtn sm danger" onClick={() => del(m.id)}>Да</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>Нет</button></>
+              ) : mine && ask!.k === 'load' ? (
+                <><span className="ask">Текущая партия будет потеряна</span><button className="vm-cbtn sm" onClick={() => onLoad(m.id)}>Загрузить</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>Отмена</button></>
+              ) : (
+                <>
+                  <button className="vm-cbtn sm" onClick={() => (confirmLoad ? setAsk({ id: m.id, k: 'load' }) : onLoad(m.id))}>Загрузить</button>
+                  <button className="vm-cbtn sm danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title="Удалить сохранение" aria-label="Удалить сохранение" onClick={() => setAsk({ id: m.id, k: 'del' })}><Trash2 size={16} />Удалить</button>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      <div style={{ textAlign: 'right', marginTop: 4 }}><button className="vm-cbtn" onClick={onClose}>Назад</button></div>
     </Modal>
   );
 }
@@ -314,9 +388,24 @@ function ConfirmModal({ title, text, yes, onYes, onClose }: { title: string; tex
 }
 
 /* ---------- главное меню ---------- */
-export function MainMenu({ started, onContinue, onNew }: { started: boolean; onContinue: () => void; onNew: () => void }) {
-  const [active, setActive] = useState(0);
-  const [modal, setModal] = useState<null | 'settings' | 'credits' | 'load' | 'newconf' | 'exit' | 'bye'>(null);
+export interface MainMenuProps {
+  started: boolean; onContinue: () => void; onNew: () => void;
+  /** загрузить сохранение по id (в игре — с перезагрузкой страницы) */
+  onLoad: (id: string) => void;
+  /** сохранить партию в ячейку (есть только в игре) */
+  onSave?: (id: string) => SaveResult;
+  /** игрок выходит — сохранить автосохранение */
+  onQuit?: () => void;
+  /** весь прогресс удалён, а партия идёт — начать заново */
+  onWipe?: () => void;
+}
+export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onQuit, onWipe }: MainMenuProps) {
+  // «Продолжить» в главном меню доступно, когда есть что продолжать (автосохранение или ячейка); в игре — это возврат в партию
+  const canContinue = started || hasSaves();
+  const [active, setActive] = useState(canContinue ? 0 : 1);
+  const [toast, setToast] = useState('');
+  const note = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
+  const [modal, setModal] = useState<null | 'settings' | 'credits' | 'load' | 'save' | 'newconf' | 'exit' | 'bye' | 'wipe'>(null);
   const [, force] = useState(0);
   useEffect(() => onSettings(() => force(x => x + 1)), []);
   const root = useRef<HTMLDivElement>(null), par = useRef<HTMLDivElement>(null);
@@ -339,8 +428,9 @@ export function MainMenu({ started, onContinue, onNew }: { started: boolean; onC
     return () => { window.removeEventListener('mousemove', onMove); cancelAnimationFrame(raf); };
   }, []);
 
-  const items: { label: string; run: () => void }[] = [
-    { label: 'Продолжить', run: onContinue },
+  const items: { label: string; run: () => void; disabled?: boolean }[] = [
+    { label: 'Продолжить', run: onContinue, disabled: !canContinue },
+    ...(started && onSave ? [{ label: 'Сохранить игру', run: () => setModal('save') }] : []),
     { label: 'Новая игра', run: () => (started ? setModal('newconf') : onNew()) },
     { label: 'Загрузить игру', run: () => setModal('load') },
     { label: 'Настройки', run: () => setModal('settings') },
@@ -352,15 +442,17 @@ export function MainMenu({ started, onContinue, onNew }: { started: boolean; onC
     const h = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && e.repeat) return; // зажатый Esc не должен «проваливаться» через несколько окон подряд
       if (modal) { if (e.key === 'Escape') setModal(null); return; }
-      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => (a + 1) % items.length); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => (a + items.length - 1) % items.length); }
-      else if (e.key === 'Enter') { e.preventDefault(); items[active].run(); }
+      const step = (dir: 1 | -1) => setActive(a => { for (let k = 1; k <= items.length; k++) { const j = (a + dir * k + items.length * 2) % items.length; if (!items[j].disabled) return j; } return a; });
+      if (e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (items[active] && !items[active].disabled) items[active].run(); }
       else if (e.key === 'Escape' && started && !e.repeat) onContinue();
     };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   });
 
-  const exit = () => { setModal('bye'); try { window.close(); } catch { /* ignore */ } };
+  const exit = () => { onQuit?.(); setModal('bye'); try { window.close(); } catch { /* ignore */ } };
+  const doWipe = () => { clearAllSaves(); setModal(null); if (started) onWipe?.(); else note('Прогресс удалён'); };
 
   return (
     <div ref={root} className={`vm-root ${settings.menuAnim ? '' : 'vm-noanim'}`} onContextMenu={e => e.preventDefault()}>
@@ -398,8 +490,8 @@ export function MainMenu({ started, onContinue, onNew }: { started: boolean; onC
         </div>
         <div className="vm-list">
           {items.map((it, i) => (
-            <button key={it.label} className={`vm-btn ${active === i ? 'on' : ''}`} style={{ ['--i' as any]: i }}
-              onMouseEnter={() => setActive(i)} onFocus={() => setActive(i)} onClick={() => { setActive(i); it.run(); }}>
+            <button key={it.label} className={`vm-btn ${active === i ? 'on' : ''}`} style={{ ['--i' as any]: i }} disabled={it.disabled}
+              onMouseEnter={() => !it.disabled && setActive(i)} onFocus={() => !it.disabled && setActive(i)} onClick={() => { if (it.disabled) return; setActive(i); it.run(); }}>
               <span className="vm-btn-body" />
               <span className="vm-btn-ico"><BtnIcon /></span>
               <span className="vm-btn-txt">{it.label === 'Продолжить' && !started ? 'Продолжить' : it.label}</span>
@@ -412,11 +504,14 @@ export function MainMenu({ started, onContinue, onNew }: { started: boolean; onC
         </div>
       </div>
 
-      {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
+      {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} onWipe={() => setModal('wipe')} />}
       {modal === 'credits' && <CreditsModal onClose={() => setModal(null)} />}
-      {modal === 'load' && <LoadModal onClose={() => setModal(null)} />}
+      {modal === 'load' && <LoadModal onClose={() => setModal(null)} onLoad={onLoad} confirmLoad={started} />}
+      {modal === 'save' && onSave && <SaveModal onClose={() => setModal(null)} onSave={onSave} />}
+      {modal === 'wipe' && <ConfirmModal title="Удалить прогресс" text={started ? 'Все сохранения и автосохранение будут удалены безвозвратно, а текущая партия начнётся заново. Удалить прогресс?' : 'Все сохранения и автосохранение будут удалены безвозвратно. Удалить прогресс?'} yes="Удалить всё" onYes={doWipe} onClose={() => setModal('settings')} />}
+      {toast && <div className="vm-toast">{toast}</div>}
       {modal === 'newconf' && <ConfirmModal title="Новая игра" text="Текущее поселение будет потеряно, а мир создан заново. Начать сначала?" yes="Начать заново" onYes={() => { setModal(null); onNew(); }} onClose={() => setModal(null)} />}
-      {modal === 'exit' && <ConfirmModal title="Выход" text="Покинуть игру?" yes="Выйти" onYes={exit} onClose={() => setModal(null)} />}
+      {modal === 'exit' && <ConfirmModal title="Выход" text={started ? 'Покинуть игру? Партия сохранится автоматически — продолжить можно кнопкой «Продолжить» в главном меню.' : 'Покинуть игру?'} yes="Выйти" onYes={exit} onClose={() => setModal(null)} />}
       {modal === 'bye' && (
         <div className="vm-modal-bg" style={{ background: 'rgba(0,0,0,.9)' }}>
           <div style={{ textAlign: 'center' }}>

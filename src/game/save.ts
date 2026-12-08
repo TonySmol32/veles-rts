@@ -1,0 +1,281 @@
+import type { Game } from './game';
+import { Unit, Building, setUid, getUid, type WallSeg } from './entities';
+import { DAY_LEN, START_RES, type Res } from './defs';
+import { restoreEvent } from './story';
+import { releaseName, reserveName } from './names';
+import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, type SaveMeta } from './saveStore';
+export * from './saveStore';
+
+/* =====================================================================
+   СИСТЕМА СОХРАНЕНИЙ.
+
+   Что хранится: время и ресурсы, технологии, сюжет и цели, события, все живые юниты (с приказами, работой, ношей),
+   все здания и звенья ограды (стройка, очередь, исследования), районы (владелец, захват, идол), срубленные деревья,
+   запасы рудных камней, разведанная часть карты и камера. Мир сам (рельеф, деревья, камни) строится по тому же зерну,
+   поэтому в сохранение попадают только отличия.
+
+   Где хранится: localStorage, по два ключа на сохранение — `veles-save:<id>:meta` (короткая сводка для списка)
+   и `veles-save:<id>:data` (само состояние). id: `auto` — автосохранение, `1`…`SLOT_COUNT` — ячейки.
+
+   Загрузка: игра перезагружает страницу и кладёт id в sessionStorage (LOAD_KEY); GameApp создаёт мир как обычно
+   и применяет сохранение поверх (applySave). Так нет «хвостов» от прежней партии.
+   ===================================================================== */
+interface UnitSave {
+  id: number; kind: string; team: string; x: number; z: number; rot: number; hp: number; maxHp: number; female: boolean; name: string; seed: number; prof: string;
+  job: number | null; path: [number, number][]; pi: number; order: any; target: any; cd: number; stance: string; ws: string; wt: number; carry: any; site: any;
+  home: { x: number; z: number }; wanderT: number; state: string; provoked: any; fleeT: number; lastHit: number; carcass: boolean; loot: number; speedMul: number; zoneT: number; flags: any;
+}
+interface BuildingSave {
+  id: number; type: string; cx: number; cz: number; rot: number; done: boolean; progress: number; hp: number; maxHp: number; level: number;
+  queue: { kind: string; t: number; total: number }[]; research: { id: string; t: number; total: number } | null;
+  cd: number; growT: number; spot: { x: number; z: number } | null; stallMsg: string; buff: number; ritualT: number; scaffoldT: number; seg: WallSeg | null;
+}
+export interface SaveData {
+  v: number; uid: number;
+  time: number; speed: number; res: Record<string, number>; techs: string[];
+  nums: Record<string, number>;
+  stats: any; flags: any; story: any; objectives: boolean[][]; events: { id: string; arg?: number; expire?: number }[];
+  cam: Record<string, number>;
+  zones: { owner: 0 | 1; capUnit: number | null; capT: number; banner: [number, number] | null; buildCount: number; seen: boolean }[];
+  buildings: BuildingSave[]; units: UnitSave[];
+  trees: [number, number][]; nodes: [number, number][]; fog: number[];
+}
+
+/** числовые поля Game, которые просто копируются */
+const NUM_KEYS = [
+  'growT', 'starveT', 'coldT', 'econT', 'respawnT', 'regenT', 'princeRel', 'princeCd', 'truceUntil', 'woodBoostUntil', 'woodBoostMul', 'fertileUntil', 'fertileMul',
+  'wardUntil', 'blessUntil', 'curseWood', 'pactWood', 'recipeBonus', 'badHarvestUntil',
+] as const;
+
+/* ---------- ссылки на объекты внутри JSON: юнит {$u}, здание {$b}, дерево {$t}, рудный камень {$n} ---------- */
+function enc(v: any, depth = 0): any {
+  if (v === null) return null;
+  const t = typeof v;
+  if (v === undefined || t === 'function' || t === 'symbol') return undefined;
+  if (t === 'number') return Number.isFinite(v) ? v : 0;
+  if (t !== 'object') return v;
+  if (v instanceof Unit) return { $u: v.id };
+  if (v instanceof Building) return { $b: v.id };
+  if (v.isObject3D || v.isMaterial || v.isTexture) return undefined;
+  if (typeof v.gi === 'number' && typeof v.max === 'number' && 'sp' in v) return { $t: v.gi }; // дерево
+  if (v.group && typeof v.max === 'number' && typeof v.id === 'number' && 'kind' in v) return { $n: v.id }; // рудный камень
+  if (depth > 8) return undefined;
+  if (Array.isArray(v)) { const out: any[] = []; for (const x of v) { const e = enc(x, depth + 1); if (e !== undefined) out.push(e); } return out; }
+  const o: any = {};
+  for (const k in v) { const e = enc(v[k], depth + 1); if (e !== undefined) o[k] = e; }
+  return o;
+}
+interface Maps { U: Map<number, Unit>; B: Map<number, Building>; g: Game }
+function dec(v: any, m: Maps): any {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) { const out: any[] = []; for (const x of v) { const d = dec(x, m); if (d !== undefined) out.push(d); } return out; }
+  if ('$u' in v) return m.U.get(v.$u);
+  if ('$b' in v) return m.B.get(v.$b);
+  if ('$t' in v) return m.g.world.trees[v.$t];
+  if ('$n' in v) return m.g.world.nodes.find(n => n.id === v.$n);
+  const o: any = {};
+  for (const k in v) { const d = dec(v[k], m); if (d !== undefined) o[k] = d; }
+  return o;
+}
+
+/* ---------- снимок игры ---------- */
+function metaOf(g: Game, id: string): SaveMeta {
+  return {
+    id, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
+    pop: g.units.filter(u => !u.dead && u.team === 'player').length,
+    buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
+    zones: g.zonesOwned(),
+  };
+}
+
+export function snapshot(g: Game): SaveData {
+  const units: UnitSave[] = [];
+  for (const u of g.units) {
+    if (u.dead) continue;
+    units.push({
+      id: u.id, kind: u.kind, team: u.team, x: u.x, z: u.z, rot: u.rot, hp: u.hp, maxHp: u.maxHp, female: u.female, name: u.name, seed: u.seed, prof: u.prof,
+      job: u.job && !u.job.dead ? u.job.id : null, path: u.path.map(p => [p.x, p.z] as [number, number]), pi: u.pi,
+      order: enc(u.order), target: enc(u.target) ?? null, cd: u.cd, stance: u.stance, ws: u.ws, wt: u.wt, carry: enc(u.carry) ?? null, site: enc(u.site) ?? null,
+      home: { x: u.home.x, z: u.home.z }, wanderT: u.wanderT, state: u.state, provoked: enc(u.provoked) ?? null, fleeT: u.fleeT, lastHit: u.lastHit,
+      carcass: u.carcass, loot: u.loot, speedMul: u.speedMul, zoneT: u.zoneT, flags: enc(u.flags),
+    });
+  }
+  const buildings: BuildingSave[] = g.buildings.filter(b => !b.dead).map(b => ({
+    id: b.id, type: b.type, cx: b.cx, cz: b.cz, rot: b.rot, done: b.done, progress: b.progress, hp: b.hp, maxHp: b.maxHp, level: b.level,
+    queue: b.queue.map(q => ({ ...q })), research: b.research ? { ...b.research } : null, cd: b.cd, growT: b.growT, spot: b.spot ? { ...b.spot } : null,
+    stallMsg: b.stallMsg, buff: b.buff, ritualT: b.ritualT, scaffoldT: b.scaffoldT, seg: b.seg ? { ...b.seg, cells: b.seg.cells.slice() } : null,
+  }));
+  // деревья: только те, что срублены / надрублены; рудные камни — только тронутые
+  const trees: [number, number][] = [];
+  g.world.trees.forEach((t, i) => { if (t.amt !== t.max) trees.push([i, t.amt]); });
+  const nodes: [number, number][] = [];
+  for (const n of g.world.nodes) if (n.amt !== n.max) nodes.push([n.id, n.amt]);
+  // разведанная карта: длины серий 0/1 по очереди (начиная с нулей)
+  const ex = g.world.fog.explored, fog: number[] = []; let cur = 0, run = 0;
+  for (let i = 0; i < ex.length; i++) { const b = ex[i] ? 1 : 0; if (b === cur) run++; else { fog.push(run); cur = b; run = 1; } }
+  fog.push(run);
+  const nums: Record<string, number> = {};
+  for (const k of NUM_KEYS) nums[k] = (g as any)[k];
+  const c = g.cam;
+  return {
+    v: SAVE_VERSION, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
+    stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
+    objectives: g.objectives.map(o => o.items.map(i => i.done)),
+    events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
+    cam: { x: c.x, z: c.z, tx: c.tx, tz: c.tz, yaw: c.yaw, ty: c.ty, pitch: c.pitch, tp: c.tp, dist: c.dist, td: c.td },
+    zones: g.zones.map(z => ({ owner: z.owner, capUnit: z.capUnit && !z.capUnit.dead ? z.capUnit.id : null, capT: z.capT, banner: z.banner ? [z.banner.position.x, z.banner.position.z] as [number, number] : null, buildCount: z.buildCount, seen: z.seen })),
+    buildings, units, trees, nodes, fog,
+  };
+}
+
+/* ---------- восстановление ---------- */
+/** Применяет сохранение к только что созданной игре: стартовые юниты и здания убираются, на их месте — сохранённые. */
+export function applySave(g: Game, d: SaveData): void {
+  if (!d || d.v !== SAVE_VERSION) throw new Error('Неизвестная версия сохранения');
+  const sc = g.scene;
+  // 1. убрать стартовый мир
+  for (const u of g.units) { sc.remove(u.group); releaseName(u.name); }
+  g.units = [];
+  for (const b of g.buildings) sc.remove(b.group);
+  g.buildings = []; g.occ.fill(0); g.wallSlots.clear();
+  for (const p of g.projectiles) sc.remove(p.m);
+  g.projectiles = []; g.events = []; g.notices = []; g.invaders = [];
+
+  // 2. общее состояние
+  g.time = d.time; g.speed = d.speed || 1;
+  g.res = { ...START_RES, ...d.res } as Record<Res, number>;
+  g.techs = new Set(d.techs);
+  for (const k of NUM_KEYS) if (typeof d.nums?.[k] === 'number') (g as any)[k] = d.nums[k];
+  g.stats = { ...g.stats, ...d.stats };
+  const U = new Map<number, Unit>(), B = new Map<number, Building>();
+  const maps: Maps = { U, B, g };
+  g.zones.forEach((z, i) => {
+    const s = d.zones[i]; if (!s) return;
+    z.owner = s.owner; z.ownBlend = s.owner === 1 ? 1 : 0; z.capT = s.capT; z.buildCount = s.buildCount; z.seen = s.seen; z.capUnit = null;
+    if (z.banner) { sc.remove(z.banner); z.banner = null; }
+    if (s.banner) z.banner = g.makeBanner(s.banner[0], s.banner[1], false);
+  });
+  for (const w of g.waves) sc.remove(w.m);
+  g.waves = [];
+
+  // 3. здания и звенья ограды — в том же порядке, в каком они строились (ворота поверх частокола занимают клетки как раньше)
+  let maxId = 0;
+  for (const s of d.buildings) {
+    maxId = Math.max(maxId, s.id); setUid(s.id);
+    const b = s.seg ? g.placeWall(s.type as 'palisade' | 'gate', s.seg, s.done) : g.spawnBuilding(s.type, s.cx, s.cz, s.done, s.rot);
+    b.maxHp = s.maxHp; b.hp = s.hp; b.level = s.level; b.queue = s.queue; b.research = s.research;
+    b.cd = s.cd; b.growT = s.growT; b.spot = s.spot; b.stallMsg = s.stallMsg; b.buff = s.buff; b.ritualT = s.ritualT;
+    if (!s.done) {
+      b.setProgress(s.progress); b.scaffoldT = s.scaffoldT;
+      (b.scaffold.userData.setAssembly as ((t: number) => void) | undefined)?.(b.scaffoldT);
+      b.scaffold.visible = b.scaffoldT > 0.001;
+    }
+    B.set(s.id, b);
+  }
+  const th = [...B.values()].find(b => b.type === 'townhall');
+  if (!th) throw new Error('В сохранении нет градницы');
+  g.townhall = th;
+
+  // 4. юниты
+  const made: [Unit, UnitSave][] = [];
+  for (const s of d.units) {
+    maxId = Math.max(maxId, s.id); setUid(s.id);
+    const u = g.spawnUnit(s.kind, s.team as any, s.x, s.z, s.female);
+    releaseName(u.name); reserveName(s.name);
+    u.name = s.name; u.female = s.female; u.seed = s.seed; u.prof = s.prof as any; u.carry = s.carry ?? null;
+    u.buildModel(); // вид зависит от профессии, пола и зерна — собираем модель заново
+    u.rot = s.rot; u.maxHp = s.maxHp; u.hp = s.hp; u.pi = s.pi; u.cd = s.cd; u.stance = s.stance as any; u.ws = s.ws; u.wt = s.wt;
+    u.home = { x: s.home.x, z: s.home.z }; u.wanderT = s.wanderT; u.state = s.state; u.fleeT = s.fleeT; u.lastHit = s.lastHit;
+    u.carcass = s.carcass; u.loot = s.loot; u.speedMul = s.speedMul; u.zoneT = s.zoneT;
+    U.set(s.id, u); made.push([u, s]);
+  }
+  setUid(Math.max(d.uid || 1, maxId + 1, getUid()));
+
+  // 5. связи между объектами (приказы, цели, работа, захват районов)
+  for (const [u, s] of made) {
+    u.path = (s.path ?? []).map(([x, z]) => ({ x, z }));
+    u.order = dec(s.order, maps) ?? { type: 'none' };
+    const o = u.order;
+    if (['build', 'attack', 'interact'].includes(o.type) && !o.target) u.order = { type: 'none' };
+    else if (o.type === 'raid' && !o.target) o.target = th;
+    u.target = dec(s.target, maps) ?? null;
+    u.provoked = dec(s.provoked, maps) ?? null;
+    u.site = dec(s.site, maps) ?? null;
+    u.flags = dec(s.flags, maps) ?? {};
+    if (s.job != null) { const b = B.get(s.job); if (b && !b.dead) { u.job = b; b.workers.push(u); } }
+    if (u.order.type === 'build' && u.order.target instanceof Building && !u.order.target.builders.includes(u)) u.order.target.builders.push(u);
+  }
+  g.zones.forEach((z, i) => { const id = d.zones[i]?.capUnit; if (id != null) z.capUnit = U.get(id) ?? null; });
+  g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
+
+  // 6. мир: деревья, камни, завеса капища, туман войны
+  const tm = new Map(d.trees);
+  const sf = g.seasonF % 4;
+  for (const t of g.world.trees) { const want = tm.get(t.gi) ?? t.max; if (t.amt !== want) { t.amt = want; g.world.updateTree(t, sf); } }
+  const nm = new Map(d.nodes);
+  for (const n of g.world.nodes) {
+    const want = nm.get(n.id) ?? n.max; n.amt = want;
+    n.group.scale.setScalar(1.2 * (0.45 + 0.55 * Math.max(0.25, want / n.max))); n.group.visible = want > 0;
+  }
+  const open = !!g.flags.shrineUnlocked;
+  (g.world.specials.barrier as any).visible = !open; g.setShrineBlock(!open);
+  const ex = g.world.fog.explored; ex.fill(0);
+  { let p = 0, v = 0; for (const run of d.fog) { if (v) ex.fill(1, p, p + run); p += run; v ^= 1; } }
+
+  // 7. сюжет, цели, события
+  Object.assign((g as any).story, d.story);
+  g.objectives.forEach((o, i) => o.items.forEach((it, k) => { it.done = !!d.objectives?.[i]?.[k]; }));
+  for (const s of d.events ?? []) {
+    const ev = restoreEvent(g, s.id, s.arg);
+    if (ev) { if (s.expire !== undefined) ev.expire = s.expire; g.events.push(ev); }
+  }
+
+  // 8. камера и пересчёт всего производного
+  Object.assign(g.cam, d.cam);
+  g.started = true; g.over = null; g.paused = false;
+  g.recalcCaps(); g.refreshCounts();
+  g.updateFog(true);
+  for (const z of g.zones) z.hostile = 0;
+  for (const u of g.units) if (!u.dead && (u.team === 'enemy' || u.kind === 'bear' || (u.kind === 'leshy' && ['hostile', 'wary'].includes(g.flags.leshy)))) g.zones[u.zone].hostile++;
+  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
+  g.seasonKey = -1; g.shForce = true; g.world.forestDirty = true;
+  g.updateInvaders();
+  g.notify('Игра загружена', 'good', true);
+  g.emit();
+}
+
+/* ---------- запись ---------- */
+/** Маленький снимок экрана для списка сохранений (рисуется прямо сейчас — до показа кадра браузером) */
+function thumbnail(g: Game): string | undefined {
+  try {
+    g.renderFrame(0.016);
+    const src = g.renderer.domElement, w = 256, h = Math.max(1, Math.round((w * src.height) / Math.max(1, src.width)));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    cv.getContext('2d')!.drawImage(src, 0, 0, w, h);
+    const url = cv.toDataURL('image/jpeg', 0.6);
+    return url.length > 100 ? url : undefined;
+  } catch { return undefined; }
+}
+
+export type SaveResult = { ok: true; meta: SaveMeta } | { ok: false; error: string };
+export function writeSave(g: Game, id: string, withThumb = true): SaveResult {
+  try {
+    const meta = metaOf(g, id);
+    if (withThumb) meta.thumb = thumbnail(g);
+    const rep = (_k: string, v: any) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v);
+    const data = JSON.stringify(snapshot(g), rep);
+    localStorage.setItem(key(id, 'data'), data);
+    try { localStorage.setItem(key(id, 'meta'), JSON.stringify(meta)); }
+    catch { meta.thumb = undefined; localStorage.setItem(key(id, 'meta'), JSON.stringify(meta)); }
+    return { ok: true, meta };
+  } catch (e: any) {
+    console.warn('save failed', e);
+    const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
+    return { ok: false, error: quota ? 'Не хватает места в хранилище браузера — удалите старые сохранения' : 'Не удалось сохранить игру' };
+  }
+}
+/** Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге */
+export function autosave(g: Game): void {
+  if (autosaveGuard.off || !g.started || g.over || g.disposed) return;
+  writeSave(g, AUTO_ID, false);
+}

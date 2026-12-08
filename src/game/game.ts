@@ -9,7 +9,7 @@ import { WallGrid, slotKey } from './walls';
 import { onModelLoaded } from './assets';
 import { clamp, dist, lerp, MinHeap, rng, smooth } from './util';
 import { M, add, cm, boxG, cylG } from './models';
-import { makeBuildingModel, buildingFile, buildingModelReady } from './buildings';
+import { makeBuildingModel, buildingFile, buildingModelReady, makeVelesIdol, IDOL_FILE } from './buildings';
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, type GameEvent } from './story';
@@ -23,7 +23,8 @@ import { setSpriteLight } from './rig';
 import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 import { puffTexture, type PuffKind } from './smoke';
-import { leafSprite, FALL_COLORS } from './leaves';
+import { Sky } from './air';
+import { snowCover } from './snow';
 import { sfx } from './sfx';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
@@ -85,7 +86,8 @@ export class Game {
   // старт: камера ниже прежней — ближе на два «щелчка» колеса (52 → ≈42, один щелчок ×1.116) и с чуть более пологим наклоном (0.95 → 0.84 рад)
   cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33 };
   puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
-  weather!: THREE.Points; wpos!: Float32Array; wvel!: Float32Array;
+  /** снег, лепестки, листопад, светлячки и летающие листья (см. air.ts) */
+  sky!: Sky;
   lightLevel = 1;
   minimapBase!: HTMLCanvasElement;
   lastCounts = 0;
@@ -130,7 +132,7 @@ export class Game {
     this.world.hiddenFn = t => this.treeHiddenCheck(t);
     this.zones = ZONES.map(def => ({ def, owner: 0, explored: 0, hostile: 0, ownBlend: 0, capUnit: null, capT: 0, banner: null, buildCount: 0, seen: false }));
     this.zones[0].owner = 1; this.zones[0].ownBlend = 1;
-    this.initWeather(); this.initLeaves();
+    this.sky = new Sky(this.scene);
     this.spawnWorld();
     this.refreshCounts(); this.recalcCaps();
     (window as any).__defs = { BDEFS, UDEFS };
@@ -185,6 +187,11 @@ export class Game {
   refreshModels(file: string) {
     let n = 0;
     for (const b of this.buildings) if (!b.dead && buildingFile(b.type) === file && b.model.userData.standin && b.swapModel()) n++;
+    // файл идола догрузился — запасные флаги на захваченных землях заменяются идолами
+    if (file === IDOL_FILE) for (const z of this.zones) if (z.banner?.userData.fallback) {
+      const old = z.banner, nb = this.makeBanner(old.position.x, old.position.z, false);
+      nb.scale.copy(old.scale); this.scene.remove(old); z.banner = nb; n++;
+    }
     if (n) { this.shForce = true; this.emit(); }
   }
 
@@ -319,62 +326,6 @@ export class Game {
     return cv;
   }
 
-  /* ---------- погода ---------- */
-  initWeather() {
-    const N = 1500;
-    this.wpos = new Float32Array(N * 3); this.wvel = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { this.wpos[i * 3] = (Math.random() - 0.5) * 100; this.wpos[i * 3 + 1] = Math.random() * 34; this.wpos[i * 3 + 2] = (Math.random() - 0.5) * 100; this.wvel[i * 3] = Math.random(); this.wvel[i * 3 + 1] = 0.6 + Math.random() * 0.8; this.wvel[i * 3 + 2] = Math.random(); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.wpos, 3));
-    this.weather = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.22, color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
-    this.weather.frustumCulled = false;
-    this.scene.add(this.weather);
-  }
-  /* ---------- листопад: падающие листья (спрайты-листики разных цветов) ---------- */
-  leafPts!: THREE.Points; lpos!: Float32Array; lvel!: Float32Array;
-  initLeaves() {
-    const N = 560; this.lpos = new Float32Array(N * 3); this.lvel = new Float32Array(N * 3); const col = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) {
-      this.lpos[i * 3] = (Math.random() - 0.5) * 100; this.lpos[i * 3 + 1] = Math.random() * 28; this.lpos[i * 3 + 2] = (Math.random() - 0.5) * 100;
-      this.lvel[i * 3] = Math.random(); this.lvel[i * 3 + 1] = 0.7 + Math.random() * 0.8; this.lvel[i * 3 + 2] = Math.random();
-      const c = FALL_COLORS[i % FALL_COLORS.length], k = 0.8 + Math.random() * 0.35; col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.lpos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.leafPts = new THREE.Points(g, new THREE.PointsMaterial({ map: leafSprite(), size: 0.45, vertexColors: true, transparent: true, alphaTest: 0.25, depthWrite: false, sizeAttenuation: true }));
-    this.leafPts.frustumCulled = false; this.leafPts.visible = false; this.scene.add(this.leafPts);
-  }
-  updateLeaves(dt: number) {
-    const count = this.season === 2 ? Math.floor(560 * this.world.leafFall) : 0, pts = this.leafPts;
-    pts.visible = count > 3; if (!pts.visible) return;
-    pts.geometry.setDrawRange(0, count); pts.position.set(this.cam.x, 0, this.cam.z);
-    const p = this.lpos, v = this.lvel, t = this.time;
-    for (let i = 0; i < count; i++) {
-      p[i * 3 + 1] -= v[i * 3 + 1] * 1.15 * dt;
-      p[i * 3] += (Math.sin(t * 1.1 + i * 1.7) * 1.5 + 0.7) * dt; p[i * 3 + 2] += Math.cos(t * 0.9 + i * 2.3) * 0.9 * dt;
-      if (p[i * 3 + 1] < 0) { p[i * 3 + 1] = 24 + Math.random() * 6; p[i * 3] = (Math.random() - 0.5) * 100; p[i * 3 + 2] = (Math.random() - 0.5) * 100; }
-      if (p[i * 3] > 50) p[i * 3] -= 100; if (p[i * 3] < -50) p[i * 3] += 100; if (p[i * 3 + 2] > 50) p[i * 3 + 2] -= 100; if (p[i * 3 + 2] < -50) p[i * 3 + 2] += 100;
-    }
-    (pts.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-  }
-  updateWeather(dt: number, night: number) {
-    const s = this.season, m = this.weather.material as THREE.PointsMaterial;
-    let count = 0, size = 0.2, col = 0xffffff, fall = 2.4, op = 0.9;
-    if (s === 3) { count = 1500; col = 0xffffff; size = 0.22; fall = 2.6; }
-    else if (s === 2) { count = 0; col = 0xe8892a; size = 0.3; fall = 1.3; } // осенью падают листья (updateLeaves), а не оранжевые точки
-    else if (s === 0) { count = 200; col = 0xffc8dc; size = 0.2; fall = 0.9; }
-    else { count = night > 0.3 ? 240 : 0; col = 0xd8ff6a; size = 0.26; fall = 0; op = Math.min(1, night * 1.3); }
-    m.color.set(col); m.size = size; m.opacity = op;
-    this.weather.geometry.setDrawRange(0, count);
-    this.weather.position.set(this.cam.x, 0, this.cam.z);
-    const p = this.wpos, v = this.wvel, t = this.time;
-    for (let i = 0; i < count; i++) {
-      if (s === 1) { p[i * 3] += Math.sin(t * 0.7 + i) * dt * 1.2; p[i * 3 + 1] += Math.cos(t * 0.5 + i * 2) * dt * 0.6; p[i * 3 + 2] += Math.cos(t * 0.6 + i) * dt * 1.2; if (p[i * 3 + 1] < 0.5) p[i * 3 + 1] = 0.5; if (p[i * 3 + 1] > 5) p[i * 3 + 1] = 5; }
-      else { p[i * 3 + 1] -= v[i * 3 + 1] * fall * dt; p[i * 3] += Math.sin(t * 0.8 + i) * dt * (s === 3 ? 0.6 : 1.4); p[i * 3 + 2] += Math.cos(t * 0.7 + i * 1.3) * dt * 0.6; }
-      if (p[i * 3 + 1] < 0 && s !== 1) { p[i * 3 + 1] = 30 + Math.random() * 4; }
-      if (p[i * 3] > 50) p[i * 3] -= 100; if (p[i * 3] < -50) p[i * 3] += 100; if (p[i * 3 + 2] > 50) p[i * 3 + 2] -= 100; if (p[i * 3 + 2] < -50) p[i * 3 + 2] += 100;
-    }
-    (this.weather.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-  }
-
   /* ---------- время, сезоны, свет ---------- */
   get hour() { return (START_HOUR + (this.time / DAY_LEN) * 24) % 24; }
   get seasonF() { return this.time / SEASON_LEN; }
@@ -436,8 +387,8 @@ export class Game {
     const nightK = smooth(0.15, 0.85, night), ts = performance.now() / 1000;
     FX.night = night; FX.windowGlow = nightK;
     M.win.emissiveIntensity = (0.16 + nightK * 0.95) * (nightK > 0.05 ? 0.92 + Math.sin(ts * 8.1) * 0.05 + Math.sin(ts * 19.3) * 0.04 : 1);
-    // снег ложится в конце осени и тает к концу зимы
-    SNOW_U.value = sIdx === 3 ? 1 - sf : sIdx === 2 ? sf : 0;
+    // снегопад — в самом конце осени, затем снег постепенно ложится пятнами; во второй половине зимы «растворяется» (см. snow.ts)
+    SNOW_U.value = snowCover(this.seasonF);
     TREE_U.uTime.value = (ts % 1000); TREE_U.uSunDir.value.copy(_dir); TREE_U.uSunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1, this.sun.intensity / 2.4));
     fogU.fogTime.value = ts % 4000; fogU.fogLum.value = lerp(0.42, 1, d); // дымка тумана войны темнеет вместе со сценой
     this.post?.update(night, ts);
@@ -491,6 +442,12 @@ export class Game {
     const geo = this.walls.geo(c, k, span, z => this.zones[z].owner === 1);
     const h0 = this.world.heightAt(geo.x0, geo.z0), h1 = this.world.heightAt(geo.x1, geo.z1);
     const seg: WallSeg = { chain, k: this.walls.wrap(c, k), span, ...geo, tilt: clamp(Math.atan2(h1 - h0, geo.len), -0.5, 0.5) };
+    return this.placeWall(type, seg, preDone);
+  }
+  /** Ставит звено ограды по готовой геометрии (spawnWall считает её по границе; сохранение хранит её как есть — стена встаёт точно так же). */
+  placeWall(type: 'palisade' | 'gate', seg: WallSeg, preDone = false): Building {
+    const c = this.walls.chains[seg.chain], k = seg.k, chain = seg.chain, span = seg.span;
+    const h0 = this.world.heightAt(seg.x0, seg.z0), h1 = this.world.heightAt(seg.x1, seg.z1);
     const b = new Building(type, 0, 0, preDone, 0, seg);
     b.group.position.set(b.x, Math.max(0, (h0 + h1) / 2 - 0.04), b.z); // землю под оградой не выравниваем — стена идёт по рельефу
     b.zone = seg.zone;
@@ -1026,6 +983,16 @@ export class Game {
     this.notify(`Строительство «${nm}» отменено`, 'info');
     this.emit();
   }
+  /** Метка захваченной земли: идол Велеса (idol-veles.glb). Пока файл не загружен — прежний флаг (userData.fallback), он сам заменится идолом. */
+  makeBanner(x: number, zz: number, grow: boolean): THREE.Group {
+    let b = makeVelesIdol();
+    if (!b) {
+      b = new THREE.Group(); add(b, cylG(0.1, 0.12, 6, 6), M.dark, 0, 3, 0); add(b, boxG(1.8, 1.2, 0.06), M.cloth, 1.0, 5.2, 0); add(b, cylG(0.34, 0.34, 0.07, 10), M.gold, 1.0, 5.2, 0.04).rotation.x = Math.PI / 2;
+      b.userData.fallback = true;
+    }
+    b.position.set(x, this.world.heightAt(x, zz), zz); b.scale.setScalar(grow ? 0.01 : 1); this.scene.add(b);
+    return b;
+  }
   finishCapture(zi: number) {
     const z = this.zones[zi]; z.owner = 1; z.capUnit = null; z.ownBlend = 0.01;
     this.stats.captured++;
@@ -1033,8 +1000,7 @@ export class Game {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.9, depthWrite: false }));
     ring.position.set(p.x, this.world.heightAt(p.x, p.z) + 0.5, p.z); this.scene.add(ring);
     this.waves.push({ m: ring, t: 0, max: 24, z: zi });
-    const b = new THREE.Group(); add(b, cylG(0.1, 0.12, 6, 6), M.dark, 0, 3, 0); add(b, boxG(1.8, 1.2, 0.06), M.cloth, 1.0, 5.2, 0); add(b, cylG(0.34, 0.34, 0.07, 10), M.gold, 1.0, 5.2, 0.04).rotation.x = Math.PI / 2;
-    b.position.set(p.x, this.world.heightAt(p.x, p.z), p.z); b.scale.setScalar(0.01); this.scene.add(b); z.banner = b;
+    z.banner = this.makeBanner(p.x, p.z, true);
     this.puff(p.x, 2, p.z, 'gold', 20);
     this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good', true);
     sfx.onCapture();
@@ -1310,7 +1276,7 @@ export class Game {
     }
     for (const z of this.zones) {
       if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
-      if (z.banner) { const s = Math.min(1, z.banner.scale.x + real * 0.7); z.banner.scale.setScalar(Math.max(0.01, s)); z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
+      if (z.banner) { const s = Math.min(1, z.banner.scale.x + real * 0.7); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
     for (const u of this.units) {
       u.group.position.set(u.x, u.y, u.z);
@@ -1328,7 +1294,7 @@ export class Game {
       // юнит вне кадра (или скрытый туманом) не анимируется: скелет, позы и полоски здоровья считаются только для видимых
       _sph.center.set(u.x, u.y + u.bodyH * 0.5, u.z); _sph.radius = u.bodyH * 0.8 + 1.5;
       const inView = u.group.visible && fr.intersectsSphere(_sph);
-      const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : 'idle';
+      const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : u.state === 'forage' ? 'forage' : 'idle';
       if (inView) {
         // LOD юнита по расстоянию до камеры (с гистерезисом): <45 — полная модель, 45–80 — тело ~700 тр. без аксессуаров (анимация реже), >80 — спрайт
         let step = sdt;
@@ -1358,8 +1324,7 @@ export class Game {
     }
     this.dynNow = dyn;
     this.updatePuffs(sdt);
-    this.updateWeather(real, 1 - this.lightLevel);
-    this.updateLeaves(real);
+    this.sky.update({ dt: real, camX: this.cam.x, camZ: this.cam.z, seasonF: this.seasonF, season: this.season, night: 1 - this.lightLevel, leafFall: this.world.leafFall, pixelRatio: this.renderer.getPixelRatio() });
     this.input.updateOverlays();
   }
   /* ---------- сводки для интерфейса ---------- */

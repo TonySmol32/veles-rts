@@ -187,6 +187,28 @@
 .vm-cbtn:hover { filter: brightness(1.15); }
 .vm-slot { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 8px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .08); border-radius: 3px; color: #8d8574; }
 
+/* ===== сохранения и загрузка ===== */
+.vm-sv { display: flex; align-items: center; gap: 12px; padding: 10px; margin-bottom: 8px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .08); border-radius: 3px; color: #d8cfbd; }
+.vm-sv.empty { color: #8d8574; }
+.vm-sv.auto { border-color: rgba(200, 160, 90, .4); background: rgba(70, 48, 20, .28); }
+.vm-sv .thumb { flex: none; width: 104px; height: 58px; border-radius: 2px; border: 1px solid #15130f; background: #15130f center / cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 24px; color: rgba(255, 255, 255, .22); }
+.vm-sv .info { flex: 1; min-width: 0; line-height: 1.3; }
+.vm-sv .info b { display: block; font-size: 16px; color: #efe6d2; }
+.vm-sv .info .t { font-size: 14px; }
+.vm-sv .info small { display: block; color: #a89f8a; font-size: 12px; }
+.vm-sv .tag { display: inline-block; margin-left: 8px; padding: 1px 7px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #ffe2a8; background: rgba(160, 110, 30, .45); border-radius: 2px; vertical-align: 2px; }
+.vm-sv .acts { flex: none; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 250px; }
+.vm-sv .acts .ask { font-size: 13px; color: #ffcf9a; margin-right: 2px; }
+.vm-cbtn.sm { min-height: 38px; padding: 6px 14px; font-size: 15px; }
+.vm-cbtn.danger { background: linear-gradient(180deg, #5a1612, #35090a); border-color: #000; color: #ffd8d0; box-shadow: inset 0 1px 0 rgba(255, 150, 130, .25); }
+.vm-ico { width: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.vm-msg { min-height: 22px; margin: 2px 0 10px; font-size: 14px; text-align: center; color: #a8e08a; }
+.vm-msg.err { color: #ff9a8a; }
+.vm-wipe { margin-top: 16px; padding-top: 14px; border-top: 1px dashed rgba(255, 255, 255, .18); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.vm-wipe small { color: #a89f8a; font-size: 12px; line-height: 1.25; }
+.vm-toast { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); z-index: 60; padding: 10px 22px; font-size: 16px; font-weight: 700; color: #fff4e0; background: rgba(36, 35, 42, .92); border: 1px solid rgba(200, 160, 90, .5); border-radius: 3px; box-shadow: 0 8px 30px rgba(0, 0, 0, .6); animation: vm-pop .3s both; pointer-events: none; }
+@media (max-width: 560px) { .vm-sv { flex-wrap: wrap; } .vm-sv .acts { max-width: none; width: 100%; justify-content: flex-end; } .vm-sv .thumb { width: 84px; height: 48px; } }
+
 @media (max-height: 480px) { .vm-modal-body { padding: 8px 12px 10px; } .vm-row { padding: 6px 0; } .vm-modal-head { padding: 6px 12px; } }
 
 /* ===== экран брифинга перед стартом (в стиле главного меню) ===== */

@@ -11,24 +11,31 @@ import type { Res } from './game/defs';
 import { AttackAlert, EndScreen, EventCard, HelpModal, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
-import { allBuildingFiles } from './game/buildings';
+import { allBuildingFiles, IDOL_FILE } from './game/buildings';
+import { applySave, autosave, autosaveGuard, LOAD_KEY, readSave, writeSave, type SaveData } from './game/save';
 import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
 
 const NEW_KEY = 'veles-new-game';
+const FAIL_KEY = 'veles-load-failed';
 
-function Hud({ g }: { g: Game }) {
+function Hud({ g, resume }: { g: Game; resume: boolean }) {
   useGame(g);
   const mobile = useIsMobile();
   const [help, setHelp] = useState(false);
   // сюда попадаем уже после «Новой игры» (главное меню — отдельно, см. App.tsx): сразу показываем брифинг
   const [menu, setMenu] = useState(false);
-  const [briefing, setBriefing] = useState(true);
+  const [briefing, setBriefing] = useState(!resume); // партия из сохранения идёт сразу, без брифинга
   const wasPaused = useRef(true);
   type Panel = { k: 'res'; r: Res } | { k: 'pop' } | { k: 'lands' } | { k: 'dip' } | null;
   const [panel, setPanel] = useState<Panel>(null);
-  useEffect(() => { try { sessionStorage.removeItem(NEW_KEY); } catch { /* ignore */ } }, []);
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY);
+      if (sessionStorage.getItem(FAIL_KEY)) { sessionStorage.removeItem(FAIL_KEY); g.notify('Не удалось загрузить сохранение — начата новая игра', 'warn', true); }
+    } catch { /* ignore */ }
+  }, [g]);
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
@@ -42,10 +49,15 @@ function Hud({ g }: { g: Game }) {
     if (!g.started) { setMenu(false); setBriefing(true); return; }
     g.paused = wasPaused.current; setMenu(false); g.emit();
   };
+  // перезапуск страницы с новой партией / загруженным сохранением: автосохранение старой партии не пишем (игрок сам решил её оставить)
+  const restart = (loadId?: string) => {
+    autosaveGuard.off = true;
+    try { if (loadId) { sessionStorage.setItem(LOAD_KEY, loadId); sessionStorage.removeItem(NEW_KEY); } else { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.removeItem(LOAD_KEY); } } catch { /* ignore */ }
+    location.reload();
+  };
   const onNew = () => {
     if (!g.started) { g.hideScene = false; setMenu(false); setBriefing(true); return; }
-    try { sessionStorage.setItem(NEW_KEY, '1'); } catch { /* ignore */ }
-    location.reload();
+    restart();
   };
 
   /* Esc по слоям: отмена стройки / атаки-марша (это делает input.ts) → закрыть справку или окно → брифинг назад в меню →
@@ -105,7 +117,8 @@ function Hud({ g }: { g: Game }) {
       {briefing && <StartScreen onStart={startGame} onBack={() => { setBriefing(false); setMenu(true); }} />}
       {g.over && <EndScreen g={g} />}
       {help && <HelpModal onClose={() => setHelp(false)} />}
-      {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} /></div>}
+      {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
+        onSave={g.started && !g.over ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
     </div>
   );
 }
@@ -116,23 +129,47 @@ export default function GameApp() {
   const [err, setErr] = useState('');
   const [ready, setReady] = useState(false);
   const [prog, setProg] = useState(0);
+  const [loadId] = useState<string | null>(() => { try { return sessionStorage.getItem(LOAD_KEY); } catch { return null; } }); // какое сохранение применить (или null — новая игра)
+  const [resumed, setResumed] = useState(false);
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
   // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
-  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles()], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
     if (!ready) return;
     let g: Game | null = null;
-    try { g = new Game(ref.current!); (window as any).__game = g; g.onShown = () => requestAnimationFrame(() => setShown(true)); setGame(g); }
-    catch (e: any) { console.error(e); setErr(String(e?.stack ?? e)); }
+    let failed = false;
+    try {
+      g = new Game(ref.current!); (window as any).__game = g; g.onShown = () => requestAnimationFrame(() => setShown(true));
+      if (loadId) { // продолжаем сохранённую партию: мир уже построен — накладываем сохранение поверх
+        const data = readSave<SaveData>(loadId);
+        try { if (!data) throw new Error('сохранение не найдено или повреждено'); applySave(g, data); setResumed(true); }
+        catch (e) { console.error('Не удалось применить сохранение', e); failed = true; }
+      }
+      if (!failed) setGame(g);
+    } catch (e: any) { console.error(e); setErr(String(e?.stack ?? e)); }
+    if (failed) { // сохранение битое: начинаем новую партию (старый мир наполовину разобран — перезагрузка надёжнее)
+      try { sessionStorage.removeItem(LOAD_KEY); sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.setItem(FAIL_KEY, '1'); } catch { /* ignore */ }
+      autosaveGuard.off = true; location.reload();
+      return;
+    }
     const prevent = (e: Event) => e.preventDefault();
     document.addEventListener('gesturestart', prevent as any);
-    return () => { document.removeEventListener('gesturestart', prevent as any); g?.dispose(); };
-  }, [ready]);
+    // автосохранение: при закрытии / сворачивании вкладки и раз в две минуты (только идущая партия — см. autosave)
+    const auto = () => { if (g) autosave(g); };
+    const onVis = () => { if (document.visibilityState === 'hidden') auto(); };
+    window.addEventListener('pagehide', auto); document.addEventListener('visibilitychange', onVis);
+    const iv = window.setInterval(auto, 120000);
+    return () => {
+      document.removeEventListener('gesturestart', prevent as any);
+      window.removeEventListener('pagehide', auto); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
+      g?.dispose();
+    };
+  }, [ready, loadId]);
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />
-      {game && <Hud g={game} />}
-      {(!ready || !game || !shown) && !err && <Loading prog={prog} text={ready ? 'Создаём мир…' : 'Загрузка моделей…'} />}
+      {game && <Hud g={game} resume={resumed} />}
+      {(!ready || !game || !shown) && !err && <Loading prog={prog} text={ready ? 'Создаём мир…' : 'Начинаем приключение…'} />}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}
     </div>
   );

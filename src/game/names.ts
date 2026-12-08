@@ -44,3 +44,5 @@ export const randomFemale = () => Math.random() < 0.5;
 export function makeName(female: boolean): string { return pick(female ? 'f' : 'm'); }
 export function makeBanditName(): string { return pick('b'); }
 export function releaseName(n: string) { used.delete(n); }
+/** имя уже занято (юнит из сохранения) — новые жители его не получат */
+export function reserveName(n: string) { if (n) used.add(n); }

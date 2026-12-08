@@ -240,6 +240,7 @@ export function taskText(u: Unit): string {
       case 'wait': return b.stallMsg || 'Ждёт';
     }
   }
+  if (u.state === 'forage') return ZONES[u.zone]?.key === 'berry' ? 'Собирает ягоды на поляне' : 'Собирает ягоды';
   if (u.state === 'walk') return 'В пути';
   return u.isSoldier ? (u.stance === 'hold' ? 'Держит позицию' : 'На страже') : 'Свободен';
 }

@@ -52,10 +52,10 @@ function shout(u: Unit, o: { delay?: number; vol?: number } = {}) {
   if (!G || !ready() || u.dead || !settings.sfxVoices) return;
   const now = performance.now();
   u.flags._atk = now;
-  playAt(u.x, u.y + u.bodyH * 0.8, u.z, sample('attack', { vol: o.vol ?? 1, rate: jit(HEAVY.has(u.kind) ? 0.88 : 1, 0.07) }), { bus: 'voice', range: 1.3, delay: o.delay, life: 3.2 });
+  playAt(u.x, u.y + u.bodyH * 0.8, u.z, sample('attack', { vol: o.vol ?? 1, rate: jit(HEAVY.has(u.kind) ? 0.88 : 1, 0.07) }), { bus: 'voice', range: u.team === 'player' ? 1.7 : 1.3, delay: o.delay, life: 3.2 });
 }
 
-/** приказ атаковать: один из воинов (ближайший к центру экрана) отзывается боевым кличем; остальные кричат, когда сами вступят в бой */
+/** приказ атаковать: один из воинов (ближайший к центру экрана) отзывается боевым кличем сразу; остальные — следом, по мере того как берутся за дело (см. update) */
 function onCommand(units: Unit[], kind: 'move' | 'attack' | 'work' | 'build') {
   if (!G || !ready() || kind !== 'attack') return;
   const list = units.filter(u => !u.dead && u.team === 'player' && SHOUTERS.has(u.kind));
@@ -272,15 +272,19 @@ function update(g: Game, real: number) {
   if (!ready() || g.paused || g.over || !g.started) return;
   const now = performance.now();
 
-  // воины, которые только что вступили в бой (по приказу или сами), кричат
+  // Боевой клич — в момент, когда воин ВЫСТУПИЛ в бой: получил приказ атаки или сам выбрал цель (ai.ts → engage ставит u.flags._eng).
+  // Не дожидаемся схватки: враг может быть далеко, клич — это предупреждение, что скоро начнётся бой. Хор растягивается во времени (по 110 мс).
   for (const u of g.units) {
     if (u.dead) continue;
-    const was = u.flags._ps; u.flags._ps = u.state;
-    if (u.state !== 'attack' || was === 'attack' || !SHOUTERS.has(u.kind)) continue;
-    if (now - (u.flags._atk ?? -1e9) < 7000) continue;
-    if (d2(u.x, u.z, L.x, L.z) > 160 * 160 || !heard(u)) continue;
-    if (!gate('atk-shout', 130)) continue;
-    shout(u, { delay: rand(0, 0.2), vol: 0.9 });
+    const eng = u.flags._eng === 1; u.flags._eng = 0;
+    const was = u.flags._wasEng === true; u.flags._wasEng = eng;
+    if (eng && !was && SHOUTERS.has(u.kind)) u.flags._shoutPend = now + 1500; // новая атака — клич ждёт своей очереди не дольше 1,5 с
+    const pend = u.flags._shoutPend as number | undefined;
+    if (!pend) continue;
+    if (now > pend || now - (u.flags._atk ?? -1e9) < 6000 || d2(u.x, u.z, L.x, L.z) > 220 * 220 || !heard(u)) { u.flags._shoutPend = 0; continue; }
+    if (!gate('atk-shout', 110)) continue; // очередь занята — попробуем в следующем кадре
+    u.flags._shoutPend = 0;
+    shout(u, { delay: rand(0, 0.12), vol: 1 });
   }
   constructionSounds(g, real);
   dayCycle(g);

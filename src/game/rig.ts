@@ -268,6 +268,16 @@ function clipFor(d: CharData, key: string): THREE.AnimationClip {
       }));
       break;
     }
+    case 'forage': { // сбор ягод: нагибается, левой рукой несколько раз срывает с земли, выпрямляется и смотрит, что набрал (3,4 с — как в ai.ts → beginForage)
+      const win = (u: number) => kf(u, [[0, 0], [0.22, 0], [0.3, 1], [0.72, 1], [0.8, 0]]);
+      const pick = (u: number) => win(u) * (0.5 + 0.5 * Math.sin(Math.PI * 2 * 3 * ((u - 0.22) / 0.58) - Math.PI / 2));
+      c = buildClip(d, key, 3.4, u => mkPose({
+        lean: kf(u, [[0, 0.04], [0.2, 1.05], [0.82, 1.0], [1, 0.04]]), crouch: kf(u, [[0, 0], [0.2, 0.7], [0.82, 0.68], [1, 0]]),
+        a: kf(u, [[0, 0.05], [0.2, -0.85], [0.82, -0.85], [1, 0.05]]) + 0.08 * S(u, 3), f: kf(u, [[0, 0.2], [0.2, 0.35], [0.82, 0.35], [1, 0.2]]), pitch: 0,
+        la: kf(u, [[0, 0.05], [0.2, -0.78], [0.82, -0.78], [0.9, 0.9], [1, 0.05]]) + 0.34 * pick(u), lf: kf(u, [[0, 0.2], [0.2, 0.5], [0.82, 0.5], [0.9, 1.7], [1, 0.2]]) + 0.55 * pick(u), lOut: 0.18,
+        hx: kf(u, [[0, 0], [0.2, 0.2], [0.82, 0.2], [0.92, -0.1], [1, 0]]), hy: 0.2 * win(u) * S(u, 1.5), twist: 0.14 * win(u) * S(u, 3, 0.25), roll: 0.03 * win(u) * S(u, 3),
+      })); break;
+    }
     case 'dance': c = buildClip(d, key, 1.6, u => mkPose({
       a: 2.2 + 0.4 * S(u, 2), f: 0.4, rOut: 0.5, la: 2.2 + 0.4 * S(u, 2, 0.5), lf: 0.4, lOut: 0.5, hipY: 0.05 * Math.abs(S(u, 2)) - 0.04, roll: 0.14 * S(u), twist: 0.3 * S(u), hy: 0.3 * S(u), crouch: 0.2 * Math.abs(S(u, 2)),
     })); break;
@@ -299,6 +309,7 @@ export class Rig {
       else { key = this.tool ? 'walk:' + this.tool : 'walk:none'; ts = Math.min(2.3, Math.max(0.7, (speed / 2.1) * 1.25)); if (!this.tool) key = 'walk'; }
     } else if (mode === 'work') key = 'work:' + (this.tool ?? 'none');
     else if (mode === 'attack') key = 'attack:' + (this.tool ?? 'none');
+    else if (mode === 'forage') key = 'forage:' + (this.tool ?? 'none');
     else if (mode === 'dance') key = 'dance';
     if (mode === 'walk') ts *= MOVE_K; // шаг синхронно с замедленным движением
     this.play(key, ts);
