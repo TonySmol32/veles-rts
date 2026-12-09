@@ -16,6 +16,8 @@ import { applyLook } from './look';
      G — «глубина» неизвестности (0 у границы разведанного → 1 далеко внутри),
      B — покрытие дымкой (0 — разведано, 1 — неизвестно).
    ===================================================================== */
+/** «материк» на востоке (только картинка): где начинается подъём суши и насколько далеко за краем карты рисуется лес */
+export const EAST_X1 = 104, EAST_X2 = 132, EXT_X = 140, EXT_Z = 80;
 const open = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
 open.needsUpdate = true;
 export const fogU = {
@@ -52,8 +54,15 @@ export function installFogPatch() {
          vec4 fs_ = texture2D(fogTex, vec2(vWPos.x / fogSize.x, vWPos.z / fogSize.y));
          // затемнение от самых краёв карты: на границе — глубокая тьма (того же цвета, что фон за картой), к центру плавно проясняется —
          // прямоугольник карты нигде не читается ни днём, ни ночью; за краем текстура тумана «продолжается» тем же значением
-         float de_ = min(min(vWPos.x, fogSize.x - vWPos.x), min(vWPos.z, fogSize.y - vWPos.z));
-         float eK_ = 1.0 - smoothstep(0.0, 12.0, de_);
+         // запад — как было; на востоке остров не кончается (материк, лес без конца): там вместо тёмной кромки край карты ничем не отмечен,
+         // а лес вдали растворяется в той же тёмной дымке — на сотню единиц за краем (север и юг в восточной части переходят на то же правило)
+         float zIn_ = min(vWPos.z, fogSize.y - vWPos.z);
+         float wL_ = smoothstep(${EAST_X1.toFixed(1)}, ${EAST_X2.toFixed(1)}, vWPos.x);
+         float eW_ = 1.0 - smoothstep(0.0, 12.0, vWPos.x);
+         float eZ_ = 1.0 - smoothstep(0.0, 12.0, zIn_);
+         float eZc_ = smoothstep(${(EXT_Z * 0.42).toFixed(1)}, ${(EXT_Z * 0.97).toFixed(1)}, -zIn_);
+         float eE_ = smoothstep(fogSize.x + ${(EXT_X * 0.38).toFixed(1)}, fogSize.x + ${(EXT_X * 0.97).toFixed(1)}, vWPos.x);
+         float eK_ = max(eW_, max(mix(eZ_, eZc_, wL_), eE_));
          fs_.b = max(fs_.b, eK_); fs_.g = max(fs_.g, eK_);
          vec3 sc_ = gl_FragColor.rgb * fs_.r;
          if (fs_.b > 0.004) {

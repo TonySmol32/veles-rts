@@ -8,6 +8,8 @@ export interface Settings {
   camSpeed: number; // чувствительность камеры (свайп / мышь)
   zoomSpeed: number;
   menuAnim: boolean;
+  /** счётчик FPS в углу экрана (по умолчанию выключен) */
+  showFps: boolean;
   /** фоновая музыка включена */
   music: boolean;
   /** громкость музыки, 0…1 (на слух применяется с квадратичной кривой — см. music.ts) */
@@ -48,6 +50,7 @@ const defaults = (): Settings => ({
   camSpeed: 1,
   zoomSpeed: 1,
   menuAnim: true,
+  showFps: false,
   music: true,
   musicVolume: 0.6,
   sfx: true,

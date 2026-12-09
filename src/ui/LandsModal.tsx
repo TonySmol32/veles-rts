@@ -15,7 +15,7 @@ function zoneInfo(g: Game, zi: number) {
   const workers = g.units.filter(u => !u.dead && u.team === 'player' && u.job && u.job.zone === zi).length;
   return { trees, wood, stone, iron, stoneN, ironN, animals, blds, workers };
 }
-const ANIMAL: Record<string, string> = { deer: '🦌 олени', boar: '🐗 кабаны', wolf: '🐺 волки', bear: '🐻 медведь', bandit: '🪓 разбойники', banditarcher: '🏹 стрелки', ataman: '👑 атаман', leshy: '🌲 Леший' };
+const ANIMAL: Record<string, string> = { deer: '🦌 олени', boar: '🐗 кабаны', wolf: '🐺 волки', bear: '🐻 медведь', bandit: '🪓 разбойники', banditarcher: '🏹 стрелки', ataman: '👑 атаман', leshy: '🌲 Хозяин Рощи' };
 const ANIMAL_ORDER = Object.keys(ANIMAL);
 
 export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {

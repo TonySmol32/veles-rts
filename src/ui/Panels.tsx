@@ -122,7 +122,7 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
     let raf = 0, lastDraw = 0, lastBuild = -1e9;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      if (now - lastDraw < 40) return; // ~25 кадров/с — дымке хватает
+      if (now - lastDraw < 66) return; // ~15 кадров/с — медленной дымке хватает, а каждая перерисовка — лишняя работа главного потока и композитора
       lastDraw = now;
       if (now - lastBuild > 250) { lastBuild = now; rebuild(); }
       draw(now);
@@ -150,74 +150,115 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
   );
 }
 
-/* ---------------- Меню строительства ---------------- */
+/* ---------------- Меню строительства ----------------
+   Одно квадратное окно без вкладок: здания идут списком, разделённым на группы (Жильё, Хозяйство, Воинское дело, Магия) —
+   заголовок группы «прилипает» к верху окна, пока группа прокручивается. Сторона квадрата зависит от высоты экрана. */
 const BUILD_COLLAPSE_KEY = 'veles-build-collapsed';
-export function BuildPanel({ g }: { g: Game }) {
-  const [cat, setCat] = useState<BCat>('housing');
-  // окно можно свернуть до маленькой кнопки; состояние помним между сессиями
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(BUILD_COLLAPSE_KEY) === '1'; } catch { return false; } });
-  const setCol = (v: boolean) => { setCollapsed(v); try { localStorage.setItem(BUILD_COLLAPSE_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
-  const cats: BCat[] = ['housing', 'economy', 'military', 'magic'];
-  const CatIcon: Record<BCat, typeof Home> = { housing: Home, economy: Wheat, military: Swords, magic: Sparkles };
-  const list = BUILD_ORDER.filter(id => BDEFS[id].cat === cat);
-  const placing = g.input.placing?.id;
-  // внешняя обёртка держит прежнюю ширину, чтобы центральная панель не «ездила» при сворачивании; сама обёртка клики не ловит
+export const BUILD_SIDE = 'clamp(256px, 31vh, 320px)';
+/** высота нижней строки с описанием — примерно как одна плитка здания */
+export const BUILD_INFO_H = `calc(${BUILD_SIDE} * 0.23)`;
+const BUILD_GROUPS: BCat[] = ['housing', 'economy', 'military', 'magic'];
+const GROUP_ICON: Record<BCat, typeof Home> = { housing: Home, economy: Wheat, military: Swords, magic: Sparkles };
+
+const PROVERBS = [
+  'Всякий дом хозяином держится.',
+  'Дом крепок не укладом, а ладом.',
+  'Дом вести – не лапти плести.',
+  'Дом построить – не шапку на голову надеть.',
+  'Дома и стены помогают.',
+  'И малый дом большим трудом славится.',
+  'Порядок в доме есть – хозяину честь.',
+  'Что в поле родится, всё в доме пригодится.',
+];
+const pickProverb = (prev: number) => { let i = Math.floor(Math.random() * PROVERBS.length); if (PROVERBS.length > 1 && i === prev) i = (i + 1 + Math.floor(Math.random() * (PROVERBS.length - 1))) % PROVERBS.length; return i; };
+
+/** Нижняя строка окна строительства: сведения о здании (под курсором или выбранном для постройки) либо случайная поговорка */
+function BuildInfo({ id, g, proverb }: { id: string | null; g: Game; proverb: string }) {
+  const d = id ? BDEFS[id] : null;
   return (
-    <div className="w-[344px] shrink-0 flex justify-end items-end">
-      {collapsed ? (
-        <button onClick={() => setCol(false)} title="Развернуть меню строительства"
-          className="panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition">
-          <Hammer size={14} /> Строительство
-          {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" title="Выбрано здание для постройки" />}
-          <ChevronUp size={16} className="text-amber-200/80" />
-        </button>
-      ) : (
-        <div className="panel panel-gold panel-slim pop-in p-2.5 pointer-events-auto w-full flex flex-col" style={{ height: DOCK_H }}>
-          <div className="flex items-center gap-1 mb-1.5 shrink-0">
-            {cats.map(c => { const I = CatIcon[c]; return (
-              <button key={c} onClick={() => setCat(c)} title={CAT_NAME[c]} className={`flex items-center justify-center gap-1 h-6 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-all ${cat === c ? 'flex-[2.4] bg-amber-300/15 border-amber-300/45 text-amber-100' : 'flex-1 bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}>
-                <I size={13} />{cat === c && CAT_NAME[c]}
-              </button>
-            ); })}
-            <button onClick={() => setCol(true)} title="Свернуть · ЛКМ — поставить, Shift — серия" aria-label="Свернуть меню строительства"
-              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-amber-200 transition cursor-pointer"><ChevronDown size={16} /></button>
+    <div className="shrink-0 mt-1.5 rounded-lg border border-[#e8c26a]/20 bg-black/25 px-2 py-1 overflow-y-auto build-scroll" style={{ height: BUILD_INFO_H }}>
+      {d ? (
+        <div className="text-[10px] leading-[1.25] text-slate-300">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-title text-[11.5px] text-amber-200 truncate">{d.name}</span>
+            <span className="shrink-0 text-slate-400 whitespace-nowrap">
+              ⏱ {d.time} с{d.slots > 0 ? ` · 👥 ${d.slots}` : ''}{d.housing ? ` · 🏠 +${d.housing}` : ''}{d.storage ? ` · 📦 +${d.storage}` : ''}
+            </span>
           </div>
-          <div className="grid grid-cols-4 gap-1.5 content-start overflow-y-auto overflow-x-hidden flex-1 min-h-0 pr-px">
-            {list.map(id => {
-              const d = BDEFS[id];
-              const afford = g.canAfford(d.cost);
-              return (
-                <Tip key={id} tip={<BuildTip id={id} g={g} />} side="top">
-                  <button onPointerEnter={() => void ensureBuildingModel(id)} onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
-                    className={`relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${afford ? '' : 'opacity-55 saturate-50'}`}
-                    style={{ background: '#16231f' }}>
-                    {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
-                    <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
-                  </button>
-                </Tip>
-              );
-            })}
+          <div>{d.desc}{d.output ? <span className="text-slate-400"> Даёт: {d.output}.</span> : null}</div>
+          <div className="mt-px flex flex-wrap items-center gap-x-2.5 gap-y-0">
+            <span className="[&_span]:!text-[10px]"><CostRow cost={d.cost} g={g} size={11} /></span>
+            {d.needs && <span className="text-amber-300">Условие: {NEED_TEXT[d.needs]}</span>}
           </div>
         </div>
+      ) : (
+        <div className="h-full flex items-center justify-center text-center font-title italic text-[11.5px] leading-snug text-amber-100/80 px-1">{proverb}</div>
       )}
     </div>
   );
 }
-function BuildTip({ id, g }: { id: string; g: Game }) {
-  const d = BDEFS[id];
+
+export function BuildPanel({ g }: { g: Game }) {
+  // окно можно свернуть до маленькой кнопки; состояние помним между сессиями
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(BUILD_COLLAPSE_KEY) === '1'; } catch { return false; } });
+  const setCol = (v: boolean) => { setCollapsed(v); try { localStorage.setItem(BUILD_COLLAPSE_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
+  const placing = g.input.placing?.id;
+  const [hover, setHover] = useState<string | null>(null);
+  // поговорка меняется на случайную после каждого выбора здания (и после отмены выбора)
+  const [proverb, setProverb] = useState(() => pickProverb(-1));
+  const seen = useRef<string | undefined>(placing);
+  useEffect(() => { if (seen.current !== placing) { seen.current = placing; setProverb(p => pickProverb(p)); } }, [placing]);
+  const info = hover ?? placing ?? null;
+  // внешняя обёртка держит ширину окна, чтобы центральная панель не «ездила» при сворачивании; сама обёртка клики не ловит
   return (
-    <div className="space-y-1.5">
-      <div className="font-title text-amber-200 text-sm">{d.name}</div>
-      <div className="text-slate-300">{d.desc}</div>
-      <div><CostRow cost={d.cost} g={g} /></div>
-      <div className="text-slate-400 flex flex-wrap gap-x-3">
-        <span>⏱ {d.time} с</span>
-        {d.slots > 0 && <span>👥 мест: {d.slots}</span>}
-        {d.housing ? <span>🏠 жильё +{d.housing}</span> : null}
-        {d.storage ? <span>📦 склад +{d.storage}</span> : null}
-        {d.output ? <span>→ {d.output}</span> : null}
-      </div>
-      {d.needs && <div className="text-amber-300">Условие: {NEED_TEXT[d.needs]}</div>}
+    <div className="shrink-0 flex justify-end items-end" style={{ width: BUILD_SIDE }}>
+      {collapsed ? (
+        <button onClick={() => setCol(false)} title="Развернуть меню строительства"
+          className="panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition">
+          <Hammer size={14} /> Строительство
+          {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
+          <ChevronUp size={16} className="text-amber-200/80" />
+        </button>
+      ) : (
+        <div className="panel panel-gold panel-slim pop-in p-2.5 pointer-events-auto w-full flex flex-col" style={{ height: `calc(${BUILD_SIDE} + ${BUILD_INFO_H} + 6px)` }}>
+          <div className="flex items-center justify-between mb-1.5 shrink-0 pl-1">
+            <div className="flex items-center gap-1.5 font-title text-[14px] text-amber-200 tracking-wide"><Hammer size={13} /> Строительство
+              {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
+            </div>
+            <button onClick={() => setCol(true)} aria-label="Свернуть меню строительства"
+              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-amber-200 transition cursor-pointer"><ChevronDown size={16} /></button>
+          </div>
+          <div className="build-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pr-1.5" onWheel={e => e.stopPropagation()} onPointerLeave={() => setHover(null)}>
+            {BUILD_GROUPS.map(cat => {
+              const ids = BUILD_ORDER.filter(id => BDEFS[id].cat === cat); if (!ids.length) return null;
+              const GI = GROUP_ICON[cat];
+              return (
+                <section key={cat} className="mb-2 last:mb-0">
+                  <h3 className="build-group sticky top-0 z-10 flex items-center gap-1.5 px-1 pt-1 pb-1 mb-1 font-title text-[12.5px] tracking-wide text-amber-200/95">
+                    <GI size={12} /> {CAT_NAME[cat]}<i className="flex-1 h-px ml-1 bg-gradient-to-r from-amber-300/45 to-transparent" />
+                  </h3>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ids.map(id => {
+                      const d = BDEFS[id];
+                      const afford = g.canAfford(d.cost);
+                      return (
+                        <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}
+                          onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
+                          className={`relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${afford ? '' : 'opacity-55 saturate-50'}`}
+                          style={{ background: '#16231f' }}>
+                          {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
+                          <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+          <BuildInfo id={info} g={g} proverb={PROVERBS[proverb]} />
+        </div>
+      )}
     </div>
   );
 }

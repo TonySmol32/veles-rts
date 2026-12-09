@@ -193,7 +193,7 @@ export function setCarry(p: Parts, res: string | null) {
   p.carry.children.forEach(c => (c.visible = c.name === res));
 }
 
-/* ---------- Леший ---------- */
+/* ---------- Хозяин Рощи ---------- */
 export function makeLeshy(): Parts {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);

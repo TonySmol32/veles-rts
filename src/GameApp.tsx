@@ -17,6 +17,7 @@ import { applySave, autosave, autosaveGuard, LOAD_KEY, readSave, writeSave, type
 import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
+import { FpsCounter } from './ui/FpsCounter';
 
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
@@ -82,7 +83,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   }, []);
 
   return (
-    <div className={`absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
+    <div className={`hud-root absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
       {g.uiHidden ? (
         <button className="ui-restore pointer-events-auto" title="Показать интерфейс (U)" onClick={() => g.toggleUi()}><Eye size={17} /></button>
       ) : mobile ? (
@@ -92,7 +93,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
         <>
           <TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
             openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
-          <div className="absolute left-2 top-[62px]"><Notices g={g} /></div>
+          <div className="absolute left-2 top-[92px]"><Notices g={g} /></div>
           <div className="absolute right-2 top-[62px]"><Objectives g={g} /></div>
           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
@@ -170,6 +171,7 @@ export default function GameApp() {
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />
       {game && <Hud g={game} resume={resumed} />}
+      <FpsCounter g={game} />
       {(!ready || !game || !shown) && !err && <Loading prog={prog} text={ready ? 'Создаём мир…' : 'Начинаем приключение…'} />}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}
     </div>

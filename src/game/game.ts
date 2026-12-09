@@ -108,6 +108,7 @@ export class Game {
     // MSAA у холста не нужен, когда картинка идёт через постобработку (сцена рисуется в свой MSAA-буфер, см. post.ts); он нужен только на «Низком»
     this.renderer = new THREE.WebGLRenderer({ antialias: settings.quality === 'low', powerPreference: 'high-performance', stencil: false });
     this.renderer.setPixelRatio(this.curPR());
+    this.renderer.info.autoReset = false; // постобработка рисует в несколько проходов — счётчики сбрасываем сами раз за кадр (см. renderFrame)
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // в three r187 PCF — мягкий (радиус задаёт sun.shadow.radius)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -241,18 +242,26 @@ export class Game {
   private dynScale = 1; private ftAvg = 16; private dynT = 0; private runT = 0;
   shown = false; onShown?: () => void;
   curPR() { const dpr = window.devicePixelRatio || 1; return Math.max(Math.min(1, dpr), pixelRatioFor(settings.quality) * this.dynScale); }
+  /* Цель — стабильные 60 кадров в секунду. Раньше порог был «хуже 30 кадров» (34 мс), то есть динамическое разрешение включалось, только когда игра уже тормозила вдвое.
+     Теперь: смотрим на среднее время кадра (выбросы — шейдеры, подгрузка — отсекаем), при просадке ниже ≈55 FPS опускаем плотность пикселей шагами по 0.1
+     (на «Высоком» это 1.25 → 1.0 от размера экрана: при 4× MSAA картинка почти не меняется, а нагрузка падает на треть); если и на родном разрешении не держим ≈50 FPS —
+     последний шаг: MSAA 4× → 2×. Возврат вверх — только после паузы, которая растёт при каждой новой просадке, чтобы разрешение не «качалось» туда-сюда. */
+  private dynHold = 0; private dynFlips = 0; private msaaDrop = false;
   private adaptRes(real: number) {
-    this.runT += real; if (this.runT < 10) return;
-    this.ftAvg += (Math.min(real * 1000, 45) - this.ftAvg) * 0.03;
-    this.dynT += real; if (this.dynT < 4) return; this.dynT = 0;
+    this.runT += real; if (this.runT < 8) return;
+    this.ftAvg += (Math.min(real * 1000, 45) - this.ftAvg) * 0.04;
+    this.dynT += real; if (this.dynT < 2) return;
+    const dtCheck = this.dynT; this.dynT = 0; this.dynHold = Math.max(0, this.dynHold - dtCheck);
     let s = this.dynScale;
-    if (this.ftAvg > 34 && s > 0.8) s = Math.max(0.8, s - 0.1);
-    else if (this.ftAvg < 20 && s < 1) s = Math.min(1, s + 0.1);
+    const floor = Math.max(0.8, Math.min(1, window.devicePixelRatio || 1) / pixelRatioFor(settings.quality));
+    if (this.ftAvg > 18.4 && s > floor + 1e-6) { s = Math.max(floor, +(s - 0.1).toFixed(2)); this.dynHold = Math.min(600, 60 * Math.pow(2, this.dynFlips++)); this.ftAvg = 16.7; }
+    else if (this.ftAvg > 20 && s <= floor + 1e-6 && !this.msaaDrop && settings.quality === 'high') { this.msaaDrop = true; this.post.setSamples(2); this.dynHold = 120; this.ftAvg = 16.7; this.resize(); return; }
+    else if (this.ftAvg < 17.6 && s < 1 && this.dynHold <= 0) s = Math.min(1, +(s + 0.1).toFixed(2));
     if (s !== this.dynScale) { this.dynScale = s; this.renderer.setPixelRatio(this.curPR()); this.resize(); }
   }
   applySettings() {
     this.renderer.setPixelRatio(this.curPR());
-    this.post.setSamples(msaaFor(settings.quality) || 2);
+    this.msaaDrop = false; this.post.setSamples(msaaFor(settings.quality) || 2);
     this.sun.castShadow = settings.shadows && settings.quality !== 'low';
     this.usePost = settings.quality !== 'low';
     this.post.setAO(settings.quality === 'high'); // SSAO — только на «Высоком» (на «Среднем» и «Низком» выключено, чтобы не потерять FPS)
@@ -276,6 +285,7 @@ export class Game {
   };
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
+    this.renderer.info.reset();
     if (this.usePost) { this.post.setShocks(this.shock.forPost()); this.post.render(dt); } else this.renderer.render(this.scene, this.camera);
   }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -716,7 +726,7 @@ export class Game {
       if (k === 'bear') { this.addRes('fur', 3, u.x, u.z, 'kill'); this.addRes('food', 8, undefined, undefined, 'kill'); }
       if (k === 'bandit' || k === 'banditarcher') this.addRes('silver', 4, u.x, u.z, 'kill');
       if (k === 'ataman') this.addRes('silver', 25, u.x, u.z, 'kill');
-      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z, 'kill'); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify('Леший повержен. Лес помнит это...', 'warn'); }
+      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z, 'kill'); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify('Хозяин Рощи повержен. Лес помнит это...', 'warn'); }
     }
   }
   destroyBuilding(b: Building, voluntary = false) {
@@ -962,7 +972,7 @@ export class Game {
     if (zi === 7 && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
     if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
     if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
-    if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Леший не позволит: заключите договор или победите его';
+    if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
     if (this.res.silver < z.def.cost) return `Нужно серебра: ${z.def.cost}`;
     if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return 'Нужен свободный крестьянин (поселенец)';
     return null;
@@ -1235,7 +1245,7 @@ export class Game {
   groupText(list: Unit[]) {
     const GROUP: Record<string, [string, string, string]> = {
       bandit: ['b', 'Разбойник', 'Разбойники'], banditarcher: ['b', 'Разбойник', 'Разбойники'], ataman: ['b', 'Разбойник', 'Разбойники'],
-      wolf: ['w', 'Волк', 'Волки'], bear: ['r', 'Медведь', 'Медведи'], boar: ['p', 'Кабан', 'Кабаны'], leshy: ['l', 'Леший', 'Лешие'],
+      wolf: ['w', 'Волк', 'Волки'], bear: ['r', 'Медведь', 'Медведи'], boar: ['p', 'Кабан', 'Кабаны'], leshy: ['l', 'Хозяин Рощи', 'Хозяева Рощи'],
     };
     const cnt = new Map<string, { n: number; one: string; many: string }>();
     for (const u of list) {

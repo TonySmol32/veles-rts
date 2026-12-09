@@ -446,7 +446,7 @@ export class Input {
     const target = this.pickUnit(sx, sy, u => u.team !== 'player');
     if (target && sold.length) {
       if (target.kind === 'leshy' && g.flags.leshy !== 'hostile' && g.flags.leshy !== 'dead') {
-        g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; target.flags.hostile = true; g.notify('Вы напали на Лешего! Лес гневается!', 'bad');
+        g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; target.flags.hostile = true; g.notify('Вы напали на Хозяина Рощи! Лес гневается!', 'bad');
       }
       sold.forEach(u => orderAttack(g, u, target));
       vill.forEach(u => { u.ws = 'seek'; });

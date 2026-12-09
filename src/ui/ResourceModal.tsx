@@ -25,13 +25,13 @@ function Mods({ g, r }: { g: Game; r: Res }) {
     add('Сезон (фермы)', g.seasonMul('farm')); add('Сезон (охота)', g.seasonMul('hunt')); add('Сезон (рыбалка)', g.seasonMul('fish'));
     if (g.techs.has('plow')) add('Железный плуг', 1.25); if (g.techs.has('hunt')) add('Охотничьи луки', 1.3);
     if (g.badHarvestUntil > g.time) add('Плохой урожай', 0.55);
-    if (g.fertileUntil > g.time) m.push({ t: `Плодородие от Лешего (${fmtTime(g.fertileUntil - g.time)})`, v: pct(g.fertileMul), good: true });
+    if (g.fertileUntil > g.time) m.push({ t: `Плодородие от Хозяина Рощи (${fmtTime(g.fertileUntil - g.time)})`, v: pct(g.fertileMul), good: true });
     m.push({ t: 'Расход еды: сезон', v: `×${g.seasonMul('eat')}`, good: g.seasonMul('eat') <= 1 });
     if (g.techs.has('thrift')) add('Запасливость (расход)', 0.85);
   }
   if (r === 'wood') {
-    add('Сезон', g.seasonMul('wood')); add('Проклятие леса', g.curseWood); add('Договор с Лешим (чаща)', g.pactWood);
-    if (g.woodBoostUntil > g.time) m.push({ t: `Дар Лешему (${fmtTime(g.woodBoostUntil - g.time)})`, v: pct(g.woodBoostMul), good: true });
+    add('Сезон', g.seasonMul('wood')); add('Проклятие леса', g.curseWood); add('Договор с Хозяином Рощи (чаща)', g.pactWood);
+    if (g.woodBoostUntil > g.time) m.push({ t: `Дар Хозяину Рощи (${fmtTime(g.woodBoostUntil - g.time)})`, v: pct(g.woodBoostMul), good: true });
     if (g.season === 3) m.push({ t: 'Зимой нужны дрова', v: `−${fmtInt(0.016 * g.pop * 60)}/мин`, good: false });
   }
   if (r !== 'silver' && r !== 'spirit' && r !== 'tools') { if (g.techs.has('ancestors')) add('Благословение предков', 1.1); if (g.blessUntil > g.time) add('Покровительство духов', 1.25); if (g.coldT > 0) add('Холод (нет дров)', 0.7); }

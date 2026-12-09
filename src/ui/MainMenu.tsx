@@ -260,6 +260,7 @@ function SettingsModal({ onClose, onWipe }: { onClose: () => void; onWipe: () =>
         <input className="vm-range" type="range" min="0.5" max="2" step="0.1" value={settings.camSpeed} onChange={e => updateSettings({ camSpeed: +e.target.value })} /></div>
       <div className="vm-row"><div>Скорость зума<small>{touch ? 'Чувствительность щипка' : 'Колесо мыши'}</small></div>
         <input className="vm-range" type="range" min="0.5" max="2" step="0.1" value={settings.zoomSpeed} onChange={e => updateSettings({ zoomSpeed: +e.target.value })} /></div>
+      <div className="vm-row"><div>Счётчик FPS<small>Показывать кадры в секунду в углу экрана</small></div><Switch on={settings.showFps} onChange={v => updateSettings({ showFps: v })} /></div>
       <div className="mt-3 flex justify-between gap-2" style={{ display: 'flex', marginTop: 12, justifyContent: 'space-between' }}>
         <button className="vm-cbtn dark" onClick={resetSettings}>По умолчанию</button>
         <button className="vm-cbtn" onClick={onClose}>Готово</button>

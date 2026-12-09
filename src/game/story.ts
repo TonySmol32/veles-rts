@@ -48,8 +48,8 @@ const STAGES: Stage[] = [
     ],
   },
   {
-    title: 'IV. Встреча с Лешим',
-    items: [{ id: 'leshy', text: 'Решить судьбу Лешего', check: g => !!g.flags.leshyDecided }],
+    title: 'IV. Встреча с Хозяином Рощи',
+    items: [{ id: 'leshy', text: 'Решить судьбу Хозяина Рощи', check: g => !!g.flags.leshyDecided }],
   },
   {
     title: 'V. Финальное испытание',
@@ -111,17 +111,17 @@ function launch(g: Game, p: PendingRaid) {
 }
 function spawnPending(g: Game, p: PendingRaid) { return p.type === 'raid' ? spawnRaid(g, p.n) : p.type === 'small' ? spawnSmallRaid(g, p.n) : wolfPack(g); }
 
-/* ---------- Леший ---------- */
+/* ---------- Хозяин Рощи ---------- */
 function leshyEvent(g: Game): GameEvent | null {
   const le = g.units.find(u => u.kind === 'leshy' && !u.dead);
   if (!le) return null;
   return {
-    id: 'leshy', title: 'Леший, хозяин чащи', icon: '🌲', kind: 'mystic',
+    id: 'leshy', title: 'Хозяин Рощи', icon: '🌲', kind: 'mystic',
     text: 'Из-под корней поднимается исполин в мху и коре. «Чужаки пришли на мои земли, — шелестит он. — Оставьте священную рощу нетронутой, и лес станет добр к вам: дичь пойдёт в ваши силки, а дерево — в ваши руки. Ступите в рощу с топором — и я не пощажу».',
     options: [
-      { label: 'Принять договор', sub: 'Роща неприкосновенна. +25% дерева в чаще, дары леса, путь в чащу открыт.', act: () => { g.flags.leshy = 'friendly'; g.flags.leshyDecided = true; g.pactWood = 1.25; g.addRes('fur', 4, undefined, undefined, 'event'); g.addRes('honey', 3, undefined, undefined, 'event'); g.addRes('spirit', 8, undefined, undefined, 'event'); g.notify('Договор с Лешим заключён. Лес благосклонен к вам.', 'good'); } },
-      { label: 'Отказаться', sub: 'Леший будет нападать на лесорубов в чаще. Чащу нельзя занять, пока он не смирится.', act: () => { g.flags.leshy = 'wary'; g.flags.leshyDecided = true; g.notify('Леший недоволен. Лесорубам в чаще грозит беда. Его можно найти и договориться позже.', 'warn'); } },
-      { label: 'Напасть на Лешего', sub: 'Опасный бой (450 здоровья). Победа даст духовную силу, но лес проклянёт лесорубов (−15% дерева).', act: () => { g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; le.flags.hostile = true; g.notify('Вы бросили вызов Лешему! Лес гневается!', 'bad'); } },
+      { label: 'Принять договор', sub: 'Роща неприкосновенна. +25% дерева в чаще, дары леса, путь в чащу открыт.', act: () => { g.flags.leshy = 'friendly'; g.flags.leshyDecided = true; g.pactWood = 1.25; g.addRes('fur', 4, undefined, undefined, 'event'); g.addRes('honey', 3, undefined, undefined, 'event'); g.addRes('spirit', 8, undefined, undefined, 'event'); g.notify('Договор с Хозяином Рощи заключён. Лес благосклонен к вам.', 'good'); } },
+      { label: 'Отказаться', sub: 'Хозяин Рощи будет нападать на лесорубов в чаще. Чащу нельзя занять, пока он не смирится.', act: () => { g.flags.leshy = 'wary'; g.flags.leshyDecided = true; g.notify('Хозяин Рощи недоволен. Лесорубам в чаще грозит беда. Его можно найти и договориться позже.', 'warn'); } },
+      { label: 'Напасть на Хозяина Рощи', sub: 'Опасный бой (450 здоровья). Победа даст духовную силу, но лес проклянёт лесорубов (−15% дерева).', act: () => { g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; le.flags.hostile = true; g.notify('Вы бросили вызов Хозяину Рощи! Лес гневается!', 'bad'); } },
     ],
   };
 }
@@ -210,7 +210,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
     {
       id: 'forestgift', w: 3, ok: g.flags.leshy === 'friendly', make: () => ({
         id: 'forestgift', title: 'Лесной дар', icon: '🍃', kind: 'good', expire: g.time + 90, defaultOpt: 0,
-        text: 'Леший оставил у края рощи корзины с дичью, мёдом и шкурами: «В благодарность за то, что роща цела».',
+        text: 'Хозяин Рощи оставил у края рощи корзины с дичью, мёдом и шкурами: «В благодарность за то, что роща цела».',
         options: [
           { label: 'Принять дар', sub: '+30 еды, +3 меха, +2 мёда.', act: () => { g.addRes('food', 30, undefined, undefined, 'event'); g.addRes('fur', 3, undefined, undefined, 'event'); g.addRes('honey', 2, undefined, undefined, 'event'); g.notify('Дары леса приняты.', 'good'); } },
           { label: 'Вернуть мёд духам (3 мёда)', sub: '+15 духа и +40 дерева от благодарного леса.', need: { honey: 3 }, act: () => { g.addRes('spirit', 15, undefined, undefined, 'event'); g.addRes('wood', 40, undefined, undefined, 'event'); g.notify('Лес отплатил щедро.', 'good'); } },
@@ -306,7 +306,7 @@ export function updateStory(g: Game, dt: number) {
   const vd: Record<string, boolean> = (g.flags._vd ??= {});
   for (const v of VICTORY) { const ok = v.check(g); if (ok && !vd[v.id]) { vd[v.id] = true; if (g.started && v.id !== 'found') sfx.onQuest(); } }
 
-  // Леший: встреча
+  // Хозяин Рощи: встреча
   const le = g.units.find(u => u.kind === 'leshy' && !u.dead);
   if (le && g.flags.leshy === 'unmet') {
     if (g.units.some(u => !u.dead && u.team === 'player' && dist(u.x, u.z, le.x, le.z) < 17)) { offerLeshy(g); g.flags.leshyMet = true; }

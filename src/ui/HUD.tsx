@@ -67,7 +67,7 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
 
         {/* земли и дипломатия */}
         <button className={`tb-btn ${landsOpen ? 'on' : ''}`} title="Земли: что известно об исследованных территориях" onClick={onLands}><Globe2 size={17} /></button>
-        <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Леший, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
+        <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Хозяин Рощи, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
 
         <div className="hud-sep" />
         <button className="tb-btn dim" title="Скрыть интерфейс (U)" onClick={() => g.toggleUi()}><EyeOff size={16} /></button>

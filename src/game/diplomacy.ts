@@ -54,7 +54,7 @@ export function requestRetinue(g: Game, t: RetinueTier): boolean {
   return true;
 }
 
-/* ---------- Леший ---------- */
+/* ---------- Хозяин Рощи ---------- */
 export function leshyKnown(g: Game) { return !!(g.flags.seen_leshy || g.flags.leshyMet || g.flags.leshyDecided); }
 export interface Gift { id: string; name: string; cost: Cost; mul: number; dur: number; desc: string }
 export const LESHY_HONEY: Gift[] = [
@@ -75,7 +75,7 @@ export function giftLeshyHoney(g: Game, gift: Gift): boolean {
   const prevW = g.woodBoostUntil > g.time ? g.woodBoostMul : 1;
   g.woodBoostUntil = Math.min(g.time + 720, Math.max(g.time, g.woodBoostUntil) + gift.dur);
   g.woodBoostMul = Math.max(prevW, gift.mul);
-  g.notify('Леший доволен: деревья растут быстрее — лесорубам прибавка!', 'good'); leshyFx(g);
+  g.notify('Хозяин Рощи доволен: деревья растут быстрее — лесорубам прибавка!', 'good'); leshyFx(g);
   return true;
 }
 export function giftLeshySpirit(g: Game, gift: Gift): boolean {
@@ -85,7 +85,7 @@ export function giftLeshySpirit(g: Game, gift: Gift): boolean {
   const prevF = g.fertileUntil > g.time ? g.fertileMul : 1;
   g.fertileUntil = Math.min(g.time + 720, Math.max(g.time, g.fertileUntil) + gift.dur);
   g.fertileMul = Math.max(prevF, gift.mul);
-  g.notify('Леший благословил землю: поля плодороднее!', 'good'); leshyFx(g);
+  g.notify('Хозяин Рощи благословил землю: поля плодороднее!', 'good'); leshyFx(g);
   return true;
 }
 export function appeaseLeshy(g: Game): boolean {
@@ -95,14 +95,14 @@ export function appeaseLeshy(g: Game): boolean {
     g.pay({ honey: 8 }, 'diplomacy');
     g.flags.leshy = 'friendly'; g.pactWood = 1.25;
     if (le) { le.flags.hostile = false; le.provoked = null; }
-    g.notify('Леший принял мёд и заключил с вами договор.', 'good'); leshyFx(g); return true;
+    g.notify('Хозяин Рощи принял мёд и заключил с вами договор.', 'good'); leshyFx(g); return true;
   }
   if (st === 'hostile') {
     if (g.res.spirit < 30) { g.notify('Нужно 30 духа', 'warn'); return false; }
     g.pay({ spirit: 30 }, 'diplomacy');
     g.flags.leshy = 'wary';
     if (le) { le.flags.hostile = false; le.provoked = null; le.target = null; }
-    g.notify('Леший остыл. Он больше не нападает, но ещё не доверяет вам.', 'good'); leshyFx(g); return true;
+    g.notify('Хозяин Рощи остыл. Он больше не нападает, но ещё не доверяет вам.', 'good'); leshyFx(g); return true;
   }
   return false;
 }

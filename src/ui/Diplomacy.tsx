@@ -54,20 +54,20 @@ function Leshy({ g }: { g: Game }) {
   const [badge, color] = label[st] ?? label.unmet;
   const sub = ({
     unmet: 'Хозяин древней чащи ещё не говорил с вами. Подойдите к нему или заговорите отсюда.',
-    friendly: 'Леший доволен и принимает дары. Мёд ускоряет рост деревьев, духовная сила — плодородие.',
-    wary: 'Леший терпит вас, но лесорубам в чаще лучше не показываться. Умилостивьте его мёдом или заключите договор.',
-    hostile: 'Леший разъярён и бьёт всех на своей земле. Можно успокоить его силой духа.',
+    friendly: 'Хозяин Рощи доволен и принимает дары. Мёд ускоряет рост деревьев, духовная сила — плодородие.',
+    wary: 'Хозяин Рощи терпит вас, но лесорубам в чаще лучше не показываться. Умилостивьте его мёдом или заключите договор.',
+    hostile: 'Хозяин Рощи разъярён и бьёт всех на своей земле. Можно успокоить его силой духа.',
     dead: 'Хозяина леса больше нет. Лес помнит это, но дары принимать некому.',
   } as any)[st];
   const woodLeft = g.woodBoostUntil - g.time, fertLeft = g.fertileUntil - g.time;
   return (
-    <Card portrait={<Portrait kind="leshy" size={76} />} title="Леший Боровик" sub={sub} badge={badge} badgeColor={color}>
-      {st === 'unmet' && <Act g={g} gold title="Заговорить с Лешим" desc="Выслушать его условия и принять решение." onClick={() => { talkLeshy(g); g.emit(); }} />}
+    <Card portrait={<Portrait kind="leshy" size={76} />} title="Хозяин Рощи" sub={sub} badge={badge} badgeColor={color}>
+      {st === 'unmet' && <Act g={g} gold title="Заговорить с Хозяином Рощи" desc="Выслушать его условия и принять решение." onClick={() => { talkLeshy(g); g.emit(); }} />}
       {st === 'wary' && (<>
-        <Act g={g} gold title="Умилостивить мёдом" desc="Леший заключит договор: +25% дерева в чаще, лес снова добр к вам." cost={{ honey: 8 }} disabled={g.res.honey < 8} onClick={() => { appeaseLeshy(g); g.emit(); }} />
+        <Act g={g} gold title="Умилостивить мёдом" desc="Хозяин Рощи заключит договор: +25% дерева в чаще, лес снова добр к вам." cost={{ honey: 8 }} disabled={g.res.honey < 8} onClick={() => { appeaseLeshy(g); g.emit(); }} />
         <Act g={g} title="Начать переговоры" desc="Выслушать условия договора ещё раз." onClick={() => { talkLeshy(g); g.emit(); }} />
       </>)}
-      {st === 'hostile' && <Act g={g} gold title="Успокоить силой духа" desc="Леший перестанет нападать (станет «недоволен»)." cost={{ spirit: 30 }} disabled={g.res.spirit < 30} onClick={() => { appeaseLeshy(g); g.emit(); }} />}
+      {st === 'hostile' && <Act g={g} gold title="Успокоить силой духа" desc="Хозяин Рощи перестанет нападать (станет «недоволен»)." cost={{ spirit: 30 }} disabled={g.res.spirit < 30} onClick={() => { appeaseLeshy(g); g.emit(); }} />}
       {st === 'friendly' && (<>
         <Sect>Дар мёда — рост дерева</Sect>
         <div className="grid grid-cols-2 gap-1.5">{LESHY_HONEY.map(o => <Act key={o.id} g={g} title={o.name} desc={o.desc} cost={o.cost} disabled={!g.canAfford(o.cost)} onClick={() => { giftLeshyHoney(g, o); g.emit(); }} />)}</div>
