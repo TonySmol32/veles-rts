@@ -7,6 +7,7 @@ import type { Game } from './game';
 import type { Res } from './defs';
 import { ZONES } from './defs';
 import { sfx } from './sfx';
+import { cancelSwing, tryAttack, updateCombat } from '../combat/combat';
 
 const rnd = Math.random;
 function turn(a: number, b: number, k: number) {
@@ -80,10 +81,45 @@ function acquire(g: Game, u: Unit, r: number, vision = true): Unit | Building | 
   return best;
 }
 
+/** На каком расстоянии боец встаёт от противника (боевая система): «кольцо сопротивления» — сумма радиусов тел + запас под длину оружия */
+function engageDist(u: Unit, t: Unit) {
+  if (u.def.ranged) return u.def.range * 0.85;
+  return 0.7 + u.radius + t.radius + Math.max(0, u.def.range - 1.8) * 0.45;
+}
+
+/** Схватка с юнитом по правилам боевой системы (src/combat): сходятся, стоят лицом к лицу в стойке, бьют по очереди сериями ударов;
+ *  последний удар тяжёлой серии отбрасывает. Сам удар, урон, падение и смерть считает combat.ts, здесь — только подход и поворот. */
+function duel(g: Game, u: Unit, t: Unit, dt: number): 'moving' | 'attacking' {
+  const c = u.cb, d = dist(u.x, u.z, t.x, t.z);
+  u.target = t; // условие дуэли в combat.ts: «цель моей цели — я»
+  if (c.phase === 'swing') { u.path = []; face(u, t.x, t.z, dt * 0.85); u.state = 'attack'; return 'attacking'; } // идёт серия — стоим на месте, смотрим на врага
+  const eng = engageDist(u, t);
+  if (d > eng + 0.05) {
+    c.engaged = false;
+    u.repath -= dt;
+    if (u.repath <= 0 || !u.path.length) {
+      u.repath = 0.7;
+      if (d < 4 || (u.def.ranged && d < eng + 5)) u.path = [{ x: t.x, z: t.z }];
+      else moveTo(g, u, t.x, t.z);
+      u.pi = 0;
+    }
+    u.state = 'walk';
+    if (!stepMove(g, u, dt)) { if (u.path.length === 0 && d > eng + 2) u.repath = 0; }
+    return 'moving';
+  }
+  u.path = [];
+  face(u, t.x, t.z, dt); u.state = 'attack';
+  tryAttack(g.chost, u, t);
+  return 'attacking';
+}
+
 function engage(g: Game, u: Unit, t: Unit | Building, dt: number): 'moving' | 'attacking' | 'done' {
   if ((t as any).dead) return 'done';
   u.flags._eng = 1; // юнит идёт в бой (получил приказ атаки или сам выбрал цель) — звуковой слой издаст боевой клич сразу, не дожидаясь схватки (см. sfx/index.ts)
   const isB = t instanceof Building;
+  // схватки с юнитами — боевая система; здания и охота крестьян — прежняя схема (флаг bld: «старый» удар, прежняя анимация)
+  u.flags.bld = isB || u.kind === 'villager';
+  if (!u.flags.bld) return duel(g, u, t as Unit, dt);
   const reach = u.def.range + (isB ? Math.max((t as Building).w, (t as Building).h) * CS * 0.5 + 0.2 : 0.6);
   const d = dist(u.x, u.z, t.x, t.z);
   // отложенный удар
@@ -131,20 +167,40 @@ function wander(g: Game, u: Unit, dt: number, radius = 8, speedF = 0.5, graze = 
 
 /* ---------- главный диспетчер ---------- */
 export function updateUnit(g: Game, u: Unit, dt: number) {
+  // боевая система: очередь ударов, отлёт, падение, подъём (для погибших — только скольжение при отлёте)
+  const px = u.x, pz = u.z;
+  updateCombat(g.chost, u, dt);
+  if (u.x !== px || u.z !== pz) {
+    if (g.blockedFor(u.x, u.z, false) || g.world.heightAt(u.x, u.z) < 0.3) { u.x = px; u.z = pz; u.cb.kb = null; } // не отлетать в воду, стены и здания
+    u.y = Math.max(0, g.world.heightAt(u.x, u.z));
+  }
   if (u.dead) return;
+  const cph = u.cb.phase;
+  if (cph === 'fly' || cph === 'down' || cph === 'getup') { u.state = 'idle'; u.lastHit += dt; return; } // сбитый с ног лежит / встаёт — ИИ не двигает его
   u.zoneT = (u.zoneT ?? 0) - dt;
   if (u.zoneT <= 0) { u.zoneT = 0.5; u.zone = g.world.zoneAt(u.x, u.z); }
   if (u.fleeT > 0) u.fleeT -= dt;
   u.lastHit += dt;
   if (u.team === 'player') { if (u.kind === 'villager') villagerAI(g, u, dt); else soldierAI(g, u, dt); }
-  else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } enemyAI(g, u, dt); } // тотем разбойников только стоит
+  else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } if (u.flags.scripted) { if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; } else u.state = 'idle'; } else enemyAI(g, u, dt); } // scripted — «постановочные» разбойники обучения: идут по пути и никого не трогают, пока идёт заставка // тотем разбойников только стоит
   else wildAI(g, u, dt);
+  if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); // серия прервана (цель сменилась, приказ отдан) — возвращаемся в стойку
   // расталкивание
   if (u.state === 'idle' || u.state === 'work') {
     for (const o of g.units) {
       if (o === u || o.dead) continue;
       const dx = u.x - o.x, dz = u.z - o.z, d2 = dx * dx + dz * dz;
       if (d2 < 0.5 && d2 > 0.0001) { const d = Math.sqrt(d2), p = (0.7 - d) * dt * 2.5; const nx = u.x + (dx / d) * p, nz = u.z + (dz / d) * p; if (!g.blockedFor(nx, nz, false)) { u.x = nx; u.z = nz; } }
+    }
+    u.y = Math.max(0, g.world.heightAt(u.x, u.z));
+  } else if (u.state === 'attack' && !u.flags.bld) {
+    // бойцы в схватке не встают друг в друга: мягко расходятся по радиусам тел
+    for (const o of g.units) {
+      if (o === u || o.dead) continue;
+      const dx = u.x - o.x, dz = u.z - o.z, d2 = dx * dx + dz * dz, m = (u.radius + o.radius) * 1.05;
+      if (d2 >= m * m || d2 < 1e-6) continue;
+      const d = Math.sqrt(d2), p = (m - d) * Math.min(1, dt * 6), nx = u.x + (dx / d) * p, nz = u.z + (dz / d) * p;
+      if (!g.blockedFor(nx, nz, false)) { u.x = nx; u.z = nz; }
     }
     u.y = Math.max(0, g.world.heightAt(u.x, u.z));
   }

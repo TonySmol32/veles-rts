@@ -28,6 +28,8 @@ export const lookU = {
   uAoK: { value: 1 },
   /** сила «рисованности» текстур */
   uPaint: { value: 1 },
+  /** мокрота (0…1): после дождя дома, деревья и юниты темнеют и получают влажный блик (rain.ts) */
+  uWet: { value: 0 },
 };
 const blank = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
 blank.needsUpdate = true;
@@ -43,7 +45,7 @@ export function setHeightField(hv: Float32Array, w: number, h: number) {
 }
 
 const GLSL_LOOK = `
-uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange; uniform vec3 uRimCol; uniform vec3 uSunW; uniform vec3 uSunC; uniform float uAoK; uniform float uPaint;
+uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange; uniform vec3 uRimCol; uniform vec3 uSunW; uniform vec3 uSunC; uniform float uAoK; uniform float uPaint; uniform float uWet;
 float lkH_(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
 float lkN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(lkH_(i), lkH_(i + vec2(1.0, 0.0)), f.x), mix(lkH_(i + vec2(0.0, 1.0)), lkH_(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -76,8 +78,19 @@ const RIM_AO = `{
   vec3 Nw_ = inverseTransformDirection(normal, viewMatrix);
   float fr_ = pow(1.0 - clamp(dot(Nw_, Vw_), 0.0, 1.0), 3.0);
   float sunSide_ = clamp(dot(Nw_, uSunW) * 0.5 + 0.5, 0.0, 1.0);
-  vec3 rim_ = uRimCol * (0.55 + 0.45 * Nw_.y) + uSunC * (sunSide_ * sunSide_ * 0.2);
-  outgoingLight += fr_ * rim_ * (0.3 + 0.7 * diffuseColor.rgb) * mix(0.3, 1.0, up0_);
+  // Контровой «небесный» свет — только на расстоянии (силуэты вдали читаются). Рядом с камерой, и особенно на кровлях, его нет:
+  // голубоватый налёт на крышах переднего плана выглядел как чужое отражение.
+  float rimD_ = smoothstep(82.0, 158.0, distance(cameraPosition, vWPos));
+  float rimK_ = mix(0.4, 1.0, rimD_) * mix(1.0, rimD_, smoothstep(0.3, 0.75, Nw_.y));
+  vec3 rim_ = uRimCol * (0.5 + 0.4 * Nw_.y * rimD_) + uSunC * (sunSide_ * sunSide_ * 0.2);
+  outgoingLight += fr_ * rim_ * (0.3 + 0.7 * diffuseColor.rgb) * mix(0.3, 1.0, up0_) * rimK_;
+  // дождь: мокрые поверхности темнее, насыщеннее и ловят отражение неба
+  if (uWet > 0.001) {
+    float wk_ = uWet * smoothstep(-0.2, 0.5, hy_ + 0.3);
+    outgoingLight *= mix(1.0, 0.68, wk_);
+    float spec_ = pow(clamp(dot(reflect(-Vw_, Nw_), uSunW), 0.0, 1.0), 14.0);
+    outgoingLight += wk_ * ((uRimCol * 1.6 + 0.02) * (0.18 + 0.9 * fr_) * (0.4 + 0.6 * Nw_.y) + uSunC * spec_ * 0.22);
+  }
 }
 #include <opaque_fragment>`;
 

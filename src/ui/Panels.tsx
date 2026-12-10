@@ -200,7 +200,7 @@ function BuildInfo({ id, g, proverb }: { id: string | null; g: Game; proverb: st
 
 export function BuildPanel({ g }: { g: Game }) {
   // окно можно свернуть до маленькой кнопки; состояние помним между сессиями
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(BUILD_COLLAPSE_KEY) === '1'; } catch { return false; } });
+  const [collapsed, setCollapsed] = useState(() => { if (g.tut) return false; try { return localStorage.getItem(BUILD_COLLAPSE_KEY) === '1'; } catch { return false; } });
   const setCol = (v: boolean) => { setCollapsed(v); try { localStorage.setItem(BUILD_COLLAPSE_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
   const placing = g.input.placing?.id;
   const [hover, setHover] = useState<string | null>(null);
@@ -229,8 +229,9 @@ export function BuildPanel({ g }: { g: Game }) {
               className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-amber-200 transition cursor-pointer"><ChevronDown size={16} /></button>
           </div>
           <div className="build-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pr-1.5" onWheel={e => e.stopPropagation()} onPointerLeave={() => setHover(null)}>
+            {g.tut && g.tut.allowed.size === 0 && <div className="px-2 py-6 text-center text-[12px] text-amber-100/70 font-title">Здания пока недоступны.<br />Сначала осмотритесь и обживите землю.</div>}
             {BUILD_GROUPS.map(cat => {
-              const ids = BUILD_ORDER.filter(id => BDEFS[id].cat === cat); if (!ids.length) return null;
+              const ids = BUILD_ORDER.filter(id => BDEFS[id].cat === cat && (!g.tut || g.tut.allowed.has(id))); if (!ids.length) return null;
               const GI = GROUP_ICON[cat];
               return (
                 <section key={cat} className="mb-2 last:mb-0">
@@ -244,7 +245,7 @@ export function BuildPanel({ g }: { g: Game }) {
                       return (
                         <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}
                           onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
-                          className={`relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${afford ? '' : 'opacity-55 saturate-50'}`}
+                          className={`${g.tut?.highlight === id ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${afford ? '' : 'opacity-55 saturate-50'}`}
                           style={{ background: '#16231f' }}>
                           {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
                           <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>

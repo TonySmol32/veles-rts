@@ -18,6 +18,9 @@ import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
 import { FpsCounter } from './ui/FpsCounter';
+import { enableTutorialMap } from './game/defs';
+import { SKIP_TUT_KEY } from './game/tutorial';
+import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
 
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
@@ -27,16 +30,17 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   const mobile = useIsMobile();
   // сюда попадаем уже после «Новой игры» (главное меню — отдельно, см. App.tsx): сразу показываем брифинг
   const [menu, setMenu] = useState(false);
-  const [briefing, setBriefing] = useState(!resume); // партия из сохранения идёт сразу, без брифинга
+  const [briefing, setBriefing] = useState(!resume && !g.tut); // обучение стартует без брифинга (g.tut.start()) // партия из сохранения идёт сразу, без брифинга
   const wasPaused = useRef(true);
   type Panel = { k: 'res'; r: Res } | { k: 'pop' } | { k: 'lands' } | { k: 'dip' } | null;
   const [panel, setPanel] = useState<Panel>(null);
   useEffect(() => {
     try {
-      sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY);
+      sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT_KEY);
       if (sessionStorage.getItem(FAIL_KEY)) { sessionStorage.removeItem(FAIL_KEY); g.notify('Не удалось загрузить сохранение — начата новая игра', 'warn', true); }
     } catch { /* ignore */ }
   }, [g]);
+  useEffect(() => { g.tut?.start(); }, [g]);
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
@@ -84,7 +88,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
 
   return (
     <div className={`hud-root absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
-      {g.uiHidden ? (
+      {g.tut?.cinematic ? null : g.uiHidden ? (
         <button className="ui-restore pointer-events-auto" title="Показать интерфейс (U)" onClick={() => g.toggleUi()}><Eye size={17} /></button>
       ) : mobile ? (
         <MobileHud g={g} parties={parties} onMenu={openMenu}
@@ -94,7 +98,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
           <TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
             openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
           <div className="absolute left-2 top-[92px]"><Notices g={g} /></div>
-          <div className="absolute right-2 top-[62px]"><Objectives g={g} /></div>
+          <div className="absolute right-2 top-[62px]">{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</div>
           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
             <AttackAlert g={g} />
@@ -117,10 +121,11 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
       {g.started && !g.uiHidden && panel?.k === 'pop' && <PopulationModal g={g} onClose={() => setPanel(null)} />}
       {g.started && !g.uiHidden && panel?.k === 'lands' && <LandsModal g={g} onClose={() => setPanel(null)} />}
       {g.started && !g.uiHidden && panel?.k === 'dip' && <DiplomacyModal g={g} onClose={() => setPanel(null)} />}
+      <TutorialLayer g={g} />
       {briefing && <StartScreen onStart={startGame} />}
       {g.over && <EndScreen g={g} />}
       {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
-        onSave={g.started && !g.over ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
+        onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
     </div>
   );
 }
@@ -133,6 +138,8 @@ export default function GameApp() {
   const [prog, setProg] = useState(0);
   const [loadId] = useState<string | null>(() => { try { return sessionStorage.getItem(LOAD_KEY); } catch { return null; } }); // какое сохранение применить (или null — новая игра)
   const [resumed, setResumed] = useState(false);
+  // новая игра начинается с обучающего уровня; из обучения («Далее») и при загрузке сохранения он пропускается
+  const [tutorial] = useState(() => { try { return sessionStorage.getItem(LOAD_KEY) === null && sessionStorage.getItem(SKIP_TUT_KEY) !== '1'; } catch { return true; } });
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
   // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
   useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
@@ -141,6 +148,7 @@ export default function GameApp() {
     let g: Game | null = null;
     let failed = false;
     try {
+      if (tutorial) { enableTutorialMap(); autosaveGuard.off = true; } // обучение: своя карта и без автосохранений
       g = new Game(ref.current!); (window as any).__game = g; g.onShown = () => requestAnimationFrame(() => setShown(true));
       if (loadId) { // продолжаем сохранённую партию: мир уже построен — накладываем сохранение поверх
         const data = readSave<SaveData>(loadId);
@@ -166,7 +174,7 @@ export default function GameApp() {
       window.removeEventListener('pagehide', auto); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
       g?.dispose();
     };
-  }, [ready, loadId]);
+  }, [ready, loadId, tutorial]);
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />

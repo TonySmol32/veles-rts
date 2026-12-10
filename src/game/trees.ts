@@ -24,6 +24,8 @@ export interface TreeKit {
   sp: Species; group: 'conifer' | 'broad' | 'dead';
   /** уровни детализации: 0 — ближний, дальше — всё проще */
   lods: TreeLod[];
+  /** варианты формы (разные деревья одной породы): vars[v] — три уровня детализации; lods === vars[0] */
+  vars: TreeLod[][];
   fMat: THREE.Material | null;
   /** материал ствола ближнего уровня и дальних уровней */
   tMat: THREE.Material; tMatFar: THREE.Material;
@@ -140,19 +142,26 @@ function birchBark(mat: THREE.Material) {
 }
 
 const SEEDS = 3;
+/** сколько разных форм у каждой породы (у сухого дерева — одна) */
+export const NVAR = 3;
 function kitFor(sp: 'elka' | 'bereza' | 'dub'): TreeKit {
   const H = TREE_HEIGHT[sp], build = sp === 'elka' ? firParts : sp === 'dub' ? oakParts : birchParts;
-  const lods: TreeLod[] = [];
+  const vars: TreeLod[][] = [];
   let cy = 0, radius = 0;
-  for (let l = 0; l < 3; l++) {
-    const p: TreeParts = build(H, l, 3 + SEEDS * (l === 0 ? 1 : 1)); // одинаковый seed на всех уровнях — форма не «прыгает» при смене LOD
-    if (l === 0) { cy = p.cy; radius = p.radius; }
-    lods.push({ foliage: p.foliage, trunk: p.trunk });
+  for (let v = 0; v < NVAR; v++) {
+    const lods: TreeLod[] = [];
+    for (let l = 0; l < 3; l++) {
+      const p: TreeParts = build(H, l, 3 + SEEDS + v * 19, v); // одинаковый seed на всех уровнях одного варианта — форма не «прыгает» при смене LOD
+      if (l === 0) { if (v === 0) cy = p.cy; radius = Math.max(radius, p.radius); }
+      lods.push({ foliage: p.foliage, trunk: p.trunk });
+    }
+    vars.push(lods);
   }
+  const lods = vars[0];
   const group = sp === 'elka' ? 'conifer' : 'broad';
   const tMat = plantMat(TREE_SNOW.trunk, false, 0.0016), tMatFar = plantMat(TREE_SNOW.trunk, false, 0.0016);
   return {
-    sp, group, lods, fMat: group === 'conifer' ? plantMat(TREE_SNOW.conifer, true, 0.0042) : leafCut(plantMat(TREE_SNOW.broad, true, 0.0058) as THREE.MeshStandardMaterial),
+    sp, group, lods, vars, fMat: group === 'conifer' ? plantMat(TREE_SNOW.conifer, true, 0.0042) : leafCut(plantMat(TREE_SNOW.broad, true, 0.0058) as THREE.MeshStandardMaterial),
     tMat: sp === 'bereza' ? birchBark(tMat) : tMat, tMatFar: sp === 'bereza' ? birchBark(tMatFar) : tMatFar,
     cy, radius, height: H, base: new THREE.Color(1, 1, 1), glb: false,
   };
@@ -162,7 +171,7 @@ function deadKit(): TreeKit {
   const trunk = deadTrunkGeo().scale(0.85, 0.85, 0.85);
   const tm = softPlant(applySnow(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true, vertexColors: true }), TREE_SNOW.trunk), false, 0.001);
   return {
-    sp: 'dead', group: 'dead', lods: [{ foliage: null, trunk }], fMat: null, tMat: tm, tMatFar: tm,
+    sp: 'dead', group: 'dead', lods: [{ foliage: null, trunk }], vars: [[{ foliage: null, trunk }]], fMat: null, tMat: tm, tMatFar: tm,
     base: new THREE.Color(1, 1, 1), cy: 2, radius: 1.3, height: 3.4 * 0.85, glb: false,
   };
 }

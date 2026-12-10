@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  BDEFS, DAY_LEN, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  BDEFS, DAY_LEN, MAPCFG, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
@@ -13,6 +13,7 @@ import { makeBuildingModel, buildingFile, buildingModelReady, makeVelesIdol, IDO
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, type GameEvent } from './story';
+import { Tutorial } from './tutorial';
 import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
@@ -24,10 +25,12 @@ import { UNIT_LOD1, UNIT_LOD2 } from './lod';
 import { setSpriteLight } from './rig';
 import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
+import { Rain } from './rain';
 import { puffTexture, type PuffKind } from './smoke';
 import { Sky } from './air';
 import { snowCover } from './snow';
 import { sfx } from './sfx';
+import { applyDamage, hittable, type CombatHost } from '../combat/combat';
 import { makeBeacon, updateBeacon } from './beacon';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
@@ -37,12 +40,13 @@ export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad
 export const TOWER_RANGE = 17, TOWER_OUT = 7;
 /** Высота идола Велеса на земле (раньше 4.6 — теперь вдвое меньше) */
 const IDOL_H = 2.3;
-export interface Projectile { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; target: Unit | Building; dmg: number; attacker: Unit | Building | null }
+export interface Projectile { m: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; target: Unit | Building; dmg: number; attacker: Unit | Building | null; land?: (hit: boolean) => void }
 interface Puff { m: THREE.Sprite; kind: PuffKind; vx: number; vy: number; vz: number; life: number; max: number; grow: number; a: number; s0: number; rv: number; ph: number }
 
 /* Общие «скретч»-объекты: в горячих циклах (каждый кадр / каждый юнит) вместо new Vector3/Quaternion/Matrix4. */
 const _dayDir = new THREE.Vector3(), _moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize(), _dir = new THREE.Vector3(), _tg = new THREE.Vector3();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _col = new THREE.Color(), _moonCol = new THREE.Color(0x8fb0ff);
+const _rt = new THREE.Vector3();
 const _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _q = new THREE.Quaternion(), _yAxis = new THREE.Vector3(0, 1, 0);
 const _pos = new THREE.Vector3(), _prev = new THREE.Vector3(), _look = new THREE.Vector3();
 const _hz = new THREE.Color();
@@ -54,7 +58,9 @@ export class Game {
   renderer!: THREE.WebGLRenderer;
   post!: Post; usePost = true; shock!: Shockwaves;
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(42, 1, 0.5, 400);
+  camera = new THREE.PerspectiveCamera(42, 1, 0.25, 420);
+  /** редкий дождь с лужами; осенью идёт чаще всего (rain.ts) */
+  rain!: Rain;
   sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight;
   world!: World;
   input!: Input;
@@ -85,6 +91,8 @@ export class Game {
   version = 0;
   listeners = new Set<() => void>();
   townhall!: Building;
+  /** обучающий уровень (null — обычная партия) */
+  tut: Tutorial | null = null;
   /** границы районов, поделённые на звенья для частокола / ворот, и занятые звенья */
   walls!: WallGrid; wallSlots = new Map<string, Building>(); offModels?: () => void;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
@@ -104,6 +112,7 @@ export class Game {
 
   constructor(container: HTMLElement) {
     this.container = container;
+    if (MAPCFG.tutorial) this.tut = new Tutorial(this);
     installFogPatch();
     // MSAA у холста не нужен, когда картинка идёт через постобработку (сцена рисуется в свой MSAA-буфер, см. post.ts); он нужен только на «Низком»
     this.renderer = new THREE.WebGLRenderer({ antialias: settings.quality === 'low', powerPreference: 'high-performance', stencil: false });
@@ -121,6 +130,7 @@ export class Game {
     this.scene.background = new THREE.Color(0x070b10);
     // лёгкая атмосферная дымка: даль чуть светлеет и голубеет (цвет и плотность меняются в updateLighting)
     this.scene.fog = new THREE.FogExp2(0x9fb4c4, 0.0055);
+    this.rain = new Rain(this.scene, () => this.seasonF);
     this.post = new Post(this.renderer, this.scene, this.camera, msaaFor(settings.quality) || 2);
     this.shock = new Shockwaves(this.scene);
 
@@ -153,7 +163,7 @@ export class Game {
     this.updateFog(true);
     this.resize();
     window.addEventListener('resize', this.resize);
-    this.centerOn(this.townhall.x, this.townhall.z, true);
+    if (this.tut) this.tut.initCamera(); else this.centerOn(this.townhall.x, this.townhall.z, true);
     this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
     sfx.attach(this);
     this.clock.start();
@@ -346,8 +356,8 @@ export class Game {
   }
 
   /* ---------- время, сезоны, свет ---------- */
-  get hour() { return (START_HOUR + (this.time / DAY_LEN) * 24) % 24; }
-  get seasonF() { return this.time / SEASON_LEN; }
+  get hour() { return this.tut ? 10.5 : (START_HOUR + (this.time / DAY_LEN) * 24) % 24; } // в обучении время суток не меняется
+  get seasonF() { return this.tut ? 1.12 : this.time / SEASON_LEN; } // и сезон тоже (середина лета)
   get season() { return (Math.floor(this.seasonF) % 4) as 0 | 1 | 2 | 3; }
   get year() { return Math.floor(this.seasonF / 4) + 1; }
   seasonMul(kind: 'farm' | 'wood' | 'hunt' | 'fish' | 'eat' | 'grow' | 'move') {
@@ -396,7 +406,7 @@ export class Game {
       const dusk = Math.max(0, 1 - Math.abs(d * 2 - 1)) * (d > 0.001 && d < 0.999 ? 1 : 0);
       _hz.setRGB(lerp(0.03, 0.56, d) + dusk * 0.2, lerp(0.045, 0.68, d) + dusk * 0.07, lerp(0.1, 0.8, d) - dusk * 0.1);
       const fg = this.scene.fog as THREE.FogExp2, winter = this.season === 3 ? 1 : 0;
-      fg.color.copy(_hz).lerp(_col.setRGB(0.7, 0.74, 0.8), winter * 0.35 * d); fg.density = lerp(0.0075, 0.0052, d) * (1 + winter * 0.18);
+      fg.color.copy(_hz).lerp(_col.setRGB(0.7, 0.74, 0.8), winter * 0.35 * d); fg.density = lerp(0.0058, 0.0037, d) * (1 + winter * 0.18); // дымка отодвинута: далёкие дома дольше остаются чёткими
       (this.scene.background as THREE.Color).setRGB(0.011, 0.015, 0.032).multiplyScalar(lerp(0.42, 1, d)); // = цвет глубокого тумана войны (fog.ts): за краем карты — та же тьма, а не светлый прямоугольник
       // «лук» материалов: контровой небесный свет, тёплая подсветка со стороны солнца
       lookU.uRimCol.value.setRGB(lerp(0.045, 0.19, d), lerp(0.07, 0.27, d), lerp(0.16, 0.4, d));
@@ -413,6 +423,7 @@ export class Game {
     this.post?.update(night, ts);
     const li = this.townhall?.model.userData.light as THREE.PointLight | undefined;
     if (li) li.userData.base = 1.0 + night * 2.4;
+    this.rain.applyLighting(this.sun, this.hemi, this.scene.fog as THREE.FogExp2, d);
     void dt;
   }
 
@@ -488,6 +499,7 @@ export class Game {
   }
   buildingById(id: number) { return this.buildings.find(b => b.id === id); }
   spawnWorld() {
+    if (this.tut) { this.tut.spawnWorld(); return; }
     const th = this.spawnBuilding('townhall', 18, 29, true);
     this.townhall = th;
     for (let i = 0; i < 5; i++) { const u = this.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2), i % 2 === 1); u.flags.born = true; }
@@ -560,7 +572,7 @@ export class Game {
     this.cap.honey = 60 + base * 0.2; this.cap.fur = 60 + base * 0.2; this.cap.tools = 40 + base * 0.1;
     this.cap.spirit = 40 + spirit + (this.techs.has('ancestors') ? 40 : 0);
     this.cap.silver = 999;
-    this.housing = housing;
+    this.housing = housing + (this.tut ? 12 : 0); // в обучении жилья хватает (избы не нужны)
   }
   floatText(x: number, z: number, text: string, color: string, res?: string) {
     const p = new THREE.Vector3(x, this.world.heightAt(x, z) + 2.4, z).project(this.camera);
@@ -584,7 +596,7 @@ export class Game {
   cellPassable(cx: number, cz: number, enemy: boolean) {
     if (cx < 0 || cz < 0 || cx >= GW || cz >= GH) return false;
     const i = cz * GW + cx;
-    if (this.world.block[i]) return false;
+    const bl = this.world.block[i]; if (bl && !(enemy && bl === 4)) return false; // бит 4 — барьер обучения: своих не пускает, враги проходят
     const o = this.occ[i];
     if (o) { if (enemy) return true; const b = this.buildingById(o); return !!b && b.def.gate === true && b.done; }
     return true;
@@ -672,6 +684,26 @@ export class Game {
   applyTechsAll() { for (const u of this.units) if (!u.dead) this.applyTechsTo(u); this.recalcCaps(); }
 
   /* ---------- бой ---------- */
+  /** хозяин боевой системы (src/combat/combat.ts): спецэффекты, стрелы, технологии и убийства — через основную игру */
+  chost: CombatHost = {
+    rand: () => Math.random(),
+    armorOf: u => this.armorOf(u),
+    dmgMul: u => this.dmgMul(u),
+    spark: (x, y, z, n) => this.puff(x, y, z, 'spark', n),
+    dust: (x, y, z, n) => this.puff(x, y, z, 'dust', n),
+    popup: () => { /* числа урона в игре не показываем */ },
+    log: () => { /* журнал боя нужен только на стенде */ },
+    arrow: (from, to, speed, onLand) => {
+      const fy = from.y + from.bodyH * 0.72, ty = to.y + to.bodyH * 0.6;
+      const d = Math.hypot(to.x - from.x, to.z - from.z, ty - fy);
+      this.shoot(from, to, 0, from.x, fy, from.z, { land: onLand, dur: Math.max(0.2, d / speed) });
+    },
+    onKill: (victim, killer) => this.killUnit(victim, killer, true),
+    onHit: (att, vic, ranged) => {
+      vic.lastHit = 0; vic.provoked = att;
+      sfx.onHit(att, vic, ranged);
+    },
+  };
   damage(attacker: Unit | Building | null, target: Unit | Building, dmg: number, ranged = false) {
     if ((target as any).dead) return;
     const isU = target instanceof Unit;
@@ -681,21 +713,22 @@ export class Game {
       d *= this.dmgMul(attacker);
       if (isU && (target as Unit).def.beast && attacker.kind === 'spearman') d *= 1.4;
     }
-    target.hp -= d;
-    sfx.onHit(attacker, target, ranged || (attacker !== null && !(attacker instanceof Unit)));
     if (isU) {
-      const t = target as Unit; t.lastHit = 0;
-      if (attacker instanceof Unit) { t.provoked = attacker; }
-      this.puff(t.x, t.y + 1.2, t.z, 'spark', 3);
-      if (t.hp <= 0) this.killUnit(t, attacker instanceof Unit ? attacker : null);
+      // удар по юниту идёт через боевую систему (src/combat): падение, отлёт, анимации смерти; звук и провокация — в chost.onHit
+      const t = target as Unit;
+      if (!(attacker instanceof Unit)) { sfx.onHit(attacker, t, true); t.lastHit = 0; } // башня и прочие не-юниты
+      applyDamage(this.chost, attacker instanceof Unit ? attacker : null, t, d, { ranged });
     } else {
+      target.hp -= d;
+      sfx.onHit(attacker, target, ranged || (attacker !== null && !(attacker instanceof Unit)));
       const b = target as Building;
       this.puff(b.x + (Math.random() - 0.5) * 2, b.group.position.y + 1.5, b.z + (Math.random() - 0.5) * 2, 'dust', 2);
       if (b.hp <= 0) this.destroyBuilding(b);
     }
   }
-  killUnit(u: Unit, by: Unit | null) {
-    if (u.dead) return;
+  /** pre — юнит уже помечен мёртвым боевой системой (она проиграла анимацию смерти): выполняем остальное — добычу, учёт, уведомления */
+  killUnit(u: Unit, by: Unit | null, pre = false) {
+    if (u.dead && !pre) return;
     u.dead = true; u.state = 'dead'; u.deadT = 0; u.hp = 0; u.killedBy = by; u.target = null; u.path = [];
     sfx.onDeath(u);
     if (u.selected) { u.selected = false; this.input?.removeSel(u); }
@@ -750,7 +783,7 @@ export class Game {
     this.recalcCaps();
     if (b.type === 'townhall') this.finish('lose');
   }
-  shoot(from: Unit | Building, target: Unit | Building, dmg: number, fx: number, fy: number, fz: number) {
+  shoot(from: Unit | Building, target: Unit | Building, dmg: number, fx: number, fy: number, fz: number, cb?: { land: (hit: boolean) => void; dur: number }) {
     sfx.onShoot(from);
     const m = new THREE.Mesh(cylG(0.02, 0.02, 0.6, 3), cm(0xe8d9a0));
     m.rotation.x = Math.PI / 2; m.castShadow = false;
@@ -759,7 +792,7 @@ export class Game {
     const ty = target instanceof Unit ? target.y + target.bodyH * 0.55 : (target as Building).group.position.y + 1.5;
     const to = new THREE.Vector3(tx, ty, tz), fr = new THREE.Vector3(fx, fy, fz);
     const d = fr.distanceTo(to);
-    this.projectiles.push({ m: g as any, from: fr, to, t: 0, dur: Math.max(0.2, d / 22), target, dmg, attacker: from });
+    this.projectiles.push({ m: g as any, from: fr, to, t: 0, dur: cb ? cb.dur : Math.max(0.2, d / 22), target, dmg, attacker: from, land: cb?.land });
   }
   updateProjectiles(dt: number) {
     let w = 0;
@@ -773,7 +806,8 @@ export class Game {
       _look.copy(_pos).sub(_prev); _look.y -= 0.001; _look.add(_pos);
       p.m.lookAt(_look);
       if (k >= 1) {
-        if (!(p.target as any).dead) this.damage(p.attacker, p.target, p.dmg, true);
+        if (p.land) p.land(p.target instanceof Unit && hittable(p.target)); // стрела боевой системы: урон уже посчитан (броня, технологии)
+        else if (!(p.target as any).dead) this.damage(p.attacker, p.target, p.dmg, true);
         this.scene.remove(p.m);
       } else this.projectiles[w++] = p;
     }
@@ -964,6 +998,7 @@ export class Game {
   captureCheck(zi: number): string | null {
     const z = this.zones[zi];
     if (z.owner === 1) return 'Уже ваша земля';
+    if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return 'Захват уже идёт';
     if (zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
@@ -1036,7 +1071,7 @@ export class Game {
     this.stats.captured++;
     const p = this.zonePoint(zi);
     this.shock.add(p.x, this.world.heightAt(p.x, p.z), p.z, 26, 3.6); // тонкая волна-искажение вместо прежнего толстого кольца
-    z.banner = this.makeBanner(p.x, p.z, true);
+    if (!z.banner) z.banner = this.makeBanner(p.x, p.z, true);
     this.puff(p.x, 2, p.z, 'gold', 20);
     this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good', true);
     sfx.onCapture();
@@ -1046,7 +1081,14 @@ export class Game {
   cellVisible(x: number, z: number) { return this.world.fog.visible[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   updateFog(force = false) {
-    const f = this.world.fog; f.visible.fill(0);
+    const f = this.world.fog;
+    if (this.tut) { // в обучении тумана войны нет: всё видно и разведано
+      f.visible.fill(1); f.explored.fill(1); f.refresh(force);
+      for (const z of this.zones) z.explored = 1;
+      for (const u of this.units) u.group.visible = u.team === 'player' ? !u.flags.inTower : true;
+      return;
+    }
+    f.visible.fill(0);
     const rev = (x: number, z: number, r: number) => {
       const cx = Math.floor(x / CS), cz = Math.floor(z / CS), n = Math.ceil(r / CS);
       for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
@@ -1116,13 +1158,13 @@ export class Game {
     // питание
     let useV = 0, useS = 0;
     for (const u of units) { const v = 0.055 * u.def.upkeep; if (u.isSoldier) useS += v; else useV += v; }
-    const eatMul = this.seasonMul('eat') * (this.techs.has('thrift') ? 0.85 : 1);
+    const eatMul = this.seasonMul('eat') * (this.techs.has('thrift') ? 0.85 : 1) * (this.tut ? 0.3 : 1);
     useV *= eatMul; useS *= eatMul;
     const use = useV + useS;
     this.foodUse = use;
     this.addRes('food', -useV, undefined, undefined, 'eat_v');
     this.addRes('food', -useS, undefined, undefined, 'eat_s');
-    if (this.res.food <= 0.01) {
+    if (this.res.food <= 0.01 && !this.tut) {
       this.starveT += 1;
       if (this.starveT === 1) this.notify('Нет еды! Жители голодают!', 'bad');
       if (this.starveT >= 14) {
@@ -1141,7 +1183,7 @@ export class Game {
       if (this.coldT === 1) this.notify('Нет дров! Люди мёрзнут, добыча падает', 'bad');
     } else this.coldT = 0;
     // рост населения
-    const canGrow = this.pop < this.housing && this.res.food >= 15;
+    const canGrow = !this.tut && this.pop < this.housing && this.res.food >= 15;
     if (canGrow) {
       this.growT += this.seasonMul('grow');
       if (this.growT >= 26) {
@@ -1155,7 +1197,7 @@ export class Game {
     }
     // дичь восстанавливается
     this.respawnT += 1;
-    if (this.respawnT >= 40) {
+    if (this.respawnT >= 40 && !this.tut) {
       this.respawnT = 0;
       for (const [zi, want] of [[0, 3], [2, 6], [6, 3]] as [number, number][]) {
         const n = this.units.filter(u => !u.dead && (u.kind === 'deer' || u.kind === 'boar') && u.zone === zi).length;
@@ -1191,7 +1233,7 @@ export class Game {
     this.econT += dt;
     for (const u of this.units) updateUnit(this, u, dt);
     // удаляем мёртвых после анимации
-    for (const u of this.units) if (u.dead && u.deadT > 4) { this.scene.remove(u.group); (u as any).gone = true; }
+    for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; }
     this.units = this.units.filter(u => !(u as any).gone);
     for (const b of this.buildings) this.updateBuilding(b, dt);
     this.updateProjectiles(dt);
@@ -1383,6 +1425,7 @@ export class Game {
     // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
     if (this.hideScene) return;
     this.input.update(real);
+    this.tut?.tick(real);
     if (!this.paused && !this.over) {
       const steps = Math.max(1, Math.round(this.speed * 2));
       const dt = (real * this.speed) / steps;
@@ -1400,6 +1443,8 @@ export class Game {
   };
   visuals(real: number, sdt: number) {
     this.updateCamera(real);
+    _rt.set(this.cam.x, this.world.heightAt(this.cam.x, this.cam.z), this.cam.z);
+    if (!this.tut) this.rain.update(real, sdt > 0 ? real : 0, _rt, this.cam.dist, SNOW_U.value); // в обучении погода не меняется
     this.updateLighting(real);
     const cam = this.camera, fr = this.frustum;
     cam.updateMatrixWorld();
@@ -1432,19 +1477,41 @@ export class Game {
       u.group.position.set(u.x, u.y, u.z);
       u.group.rotation.y = u.rot;
       if (u.dead) {
-        u.deadT += sdt;
-        const k = Math.min(1, u.deadT / 0.6);
-        u.parts.root.rotation.z = k * (Math.PI / 2) * (u.team === 'player' ? 1 : 0.95);
-        const dk = Math.max(0.3, u.bodyH / 2.5);
-        u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk + (k * 0.12 * dk);
-        u.parts.root.position.x = k * 0.3 * dk;
-        if (u.deadT < 1) dyn = true;
+        if (u.flags.corpse) u.deadT = 1; else u.deadT += sdt; // павшие на берегу лежат вечно
+        const dk = Math.max(0.3, u.bodyH / 2.5), cbk = u.cb;
+        if (cbk.phase === 'dying') {
+          // погиб в бою: люди падают клипом смерти (боевая система), звери и Хозяин Рощи — процедурно (cb.fall)
+          if (u.parts.rig) { u.animate(sdt, 'idle'); u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk; }
+          else {
+            const f = cbk.fall;
+            u.parts.root.rotation.z = f * cbk.fallDir * (Math.PI / 2) * 0.95; u.parts.root.position.x = f * 0.3 * dk * cbk.fallDir;
+            u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk + f * 0.12 * dk;
+          }
+          if (u.deadT < 3) dyn = true;
+        } else { // умер не в бою (голод и т.п.): просто ложится
+          const k = Math.min(1, u.deadT / 0.6);
+          u.parts.root.rotation.z = k * (Math.PI / 2) * (u.team === 'player' ? 1 : 0.95);
+          u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk + (k * 0.12 * dk);
+          u.parts.root.position.x = k * 0.3 * dk;
+          if (u.deadT < 1) dyn = true;
+        }
         continue;
       }
       // юнит вне кадра (или скрытый туманом) не анимируется: скелет, позы и полоски здоровья считаются только для видимых
       _sph.center.set(u.x, u.y + u.bodyH * 0.5, u.z); _sph.radius = u.bodyH * 0.8 + 1.5;
       const inView = u.group.visible && fr.intersectsSphere(_sph);
-      const mode = u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : u.state === 'forage' ? 'forage' : 'idle';
+      // бой с юнитом: человек ждёт в стойке, пока не идёт удар (клип играет Rig.playClip), зверь машет процедурно только во время удара
+      const fightU = u.state === 'attack' && !u.flags.bld, cbp = u.cb.phase;
+      if (fightU && cbp === 'swing' && u.cb.plan && !u.parts.rig) u.atkPh = (u.cb.t / u.cb.plan.L) * Math.PI * 2;
+      if (u.parts.rig) {
+        // короткий «откат» корпуса при попадании
+        const f = cbp === 'free' || cbp === 'swing' ? u.cb.flinch * u.cb.flinch : 0;
+        u.parts.root.rotation.x = -0.2 * f;
+      } else if (u.cb.fall > 0 || u.flags._fl) { // зверь сбит с ног: падает / встаёт процедурно
+        const f = u.cb.fall, dk = Math.max(0.3, u.bodyH / 2.5); u.flags._fl = f > 0 ? 1 : 0;
+        u.parts.root.rotation.z = f * u.cb.fallDir * (Math.PI / 2) * 0.95; u.parts.root.position.x = f * 0.3 * dk * u.cb.fallDir; u.parts.root.position.y = f * 0.12 * dk;
+      }
+      const mode = fightU && (u.parts.rig ? true : cbp !== 'swing') ? 'idle' : u.state === 'walk' ? 'walk' : u.state === 'work' ? 'work' : u.state === 'attack' ? 'attack' : u.state === 'graze' ? 'graze' : u.state === 'forage' ? 'forage' : 'idle';
       if (inView) {
         // LOD юнита по расстоянию до камеры (с гистерезисом): <45 — полная модель, 45–80 — тело ~700 тр. без аксессуаров (анимация реже), >80 — спрайт
         let step = sdt;

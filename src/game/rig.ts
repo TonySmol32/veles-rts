@@ -39,6 +39,8 @@ interface CharData {
   crown: number; crownZ: number;
   headY: number; braid: boolean;
   clips: Map<string, THREE.AnimationClip>;
+  /** все анимации из GLB (Combat_Stance, Weapon_Combo, Dead …) */
+  anims: THREE.AnimationClip[];
   mats: Map<string, THREE.Material>;
   /** упрощённое тело для LOD1 (~700 тр.): те же вершинные атрибуты и скиннинг, привязывается к скелету полной модели */
   lowGeo: THREE.BufferGeometry | null;
@@ -87,7 +89,7 @@ function prep(name: string): CharData | null {
     name, src, mesh: sm, walk, run, nq, pwq, wq, wp, allNq, hipsPos,
     crown: top.y - wp.head.y, crownZ: top.z - wp.head.z,
     headY: female ? 1.33 : 1.25, braid: female,
-    clips: new Map(), mats: new Map(), lowGeo,
+    clips: new Map(), anims: gl.animations, mats: new Map(), lowGeo,
   };
 }
 function data(name: string) { if (!chars.has(name)) chars.set(name, prep(name)); return chars.get(name) ?? null; }
@@ -202,6 +204,7 @@ function clipFor(d: CharData, key: string): THREE.AnimationClip {
   const [kind, t] = key.split(':'); const tool = t && t !== 'none' ? t : undefined;
   const gp = gripP(tool);
   switch (kind) {
+    case 'stance': c = nativeClip(d, 'Combat_Stance') ?? clipFor(d, 'idle'); break;
     case 'idle':
       /* Руки в покое: раньше плечи отводились наружу на ≈0.1 рад поверх «шагового» нейтрального положения — руки висели слишком широко.
          Теперь плечи слегка прижаты к корпусу (rOut / lOut < 0 — внутрь), с тем же лёгким «дыханием». */
@@ -288,34 +291,126 @@ function clipFor(d: CharData, key: string): THREE.AnimationClip {
   d.clips.set(key, c!); return c!;
 }
 
+/* ---------------- нативные клипы боя из GLB (Mixamo) ---------------- */
+/** Корневое смещение клипа (в единицах модели): положение бёдер минус положение в первом кадре. Используется для выпадов и (опционально) отлёта. */
+interface RootCurve { dt: number; x: Float32Array; z: Float32Array }
+const rootCurves = new Map<string, RootCurve>();
+
+/** Клип из GLB «на месте»: смещение бёдер по X/Z убрано (персонажем двигает симуляция), высота бёдер (Y) сохранена.
+ *  Смещение сохраняется отдельно (rootCurves) — Rig может подмешивать его как выпад (rootK). */
+function nativeClip(d: CharData, name: string): THREE.AnimationClip | null {
+  const key = `native:${name}`;
+  let c = d.clips.get(key); if (c) return c;
+  const src = d.anims.find(a => a.name === name); if (!src) return null;
+  const clip = src.clone(); clip.name = key;
+  const hipsName = `${BONES.hips}.position`;
+  const tr = clip.tracks.find(t => t.name === hipsName);
+  if (tr) {
+    const v = tr.values, n = tr.times.length, x0 = v[0], z0 = v[2];
+    const cx = new Float32Array(n), cz = new Float32Array(n);
+    for (let i = 0; i < n; i++) { cx[i] = v[i * 3] - x0; cz[i] = v[i * 3 + 2] - z0; v[i * 3] = d.hipsPos.x; v[i * 3 + 2] = d.hipsPos.z; }
+    rootCurves.set(`${d.name}|${name}`, { dt: n > 1 ? (tr.times[n - 1] - tr.times[0]) / (n - 1) : 1, x: cx, z: cz });
+  }
+  d.clips.set(key, clip);
+  return clip;
+}
+/** Список нативных клипов персонажа (для интерфейса и выбора анимаций) */
+export function nativeClipNames(female: boolean): string[] { const d = data(female ? 'krestyan2' : 'krestyan'); return d ? d.anims.map(a => a.name) : []; }
+export function hasNativeClip(female: boolean, name: string) { const d = data(female ? 'krestyan2' : 'krestyan'); return !!d && d.anims.some(a => a.name === name); }
+
+export interface ClipOpts {
+  /** окно клипа в секундах КЛИПА (по умолчанию — весь клип) */
+  from?: number; to?: number;
+  /** скорость воспроизведения (1 — как в файле) */
+  ts?: number;
+  /** время перекрёстного перехода от предыдущей анимации */
+  fade?: number;
+  /** true — после окончания замереть на последнем кадре (лежащее тело); false — вернуться к стойке/ходьбе */
+  hold?: boolean;
+  /** доля корневого смещения клипа, применяемая как выпад (0 — на месте) */
+  rootK?: number;
+}
+interface Override { act: THREE.AnimationAction; from: number; to: number; dir: 1 | -1; hold: boolean; done: boolean; name: string; curve: RootCurve | null; rootK: number; ts: number }
+
 /* ---------------- проигрыватель ---------------- */
 export class Rig {
   mixer: THREE.AnimationMixer; cur: THREE.AnimationAction | null = null; curKey = ''; acts = new Map<string, THREE.AnimationAction>();
-  constructor(public d: CharData, root: THREE.Object3D, public tool?: string) { this.mixer = new THREE.AnimationMixer(root); }
+  /** модель на скелете (к ней применяется смещение выпада) */
+  model: THREE.Object3D | null = null;
+  ov: Override | null = null;
+  rootOff = new THREE.Vector3();
+  constructor(public d: CharData, root: THREE.Object3D, public tool?: string, public combat = false) { this.mixer = new THREE.AnimationMixer(root); }
   play(key: string, ts: number) {
     let a = this.acts.get(key);
     if (!a) { a = this.mixer.clipAction(clipFor(this.d, key)); a.setLoop(THREE.LoopRepeat, Infinity); this.acts.set(key, a); }
     if (a === this.cur) { a.setEffectiveTimeScale(ts); return; }
     a.reset().setEffectiveWeight(1).setEffectiveTimeScale(ts).play();
-    const idle = key.startsWith('idle') || key.startsWith('walk') || key === 'run';
+    const idle = key.startsWith('idle') || key.startsWith('walk') || key === 'run' || key === 'stance';
     if (idle || !this.cur) a.time = Math.random() * a.getClip().duration;
     if (this.cur) this.cur.crossFadeTo(a, 0.22, false);
     this.cur = a; this.curKey = key;
   }
+  /** Проиграть нативный клип один раз (удар, падение, смерть, подъём — timeScale < 0 играет клип задом наперёд).
+   *  Возвращает реальную длительность в секундах. Для окна [from,to] при ts<0 играется от to к from. */
+  playClip(name: string, o: ClipOpts = {}): number {
+    const clip = nativeClip(this.d, name); if (!clip) return 0;
+    const ts = o.ts ?? 1, from = o.from ?? 0, to = o.to ?? clip.duration;
+    const key = 'ov:' + name; let a = this.acts.get(key);
+    if (!a) { a = this.mixer.clipAction(clip); this.acts.set(key, a); }
+    a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true;
+    const dir: 1 | -1 = ts >= 0 ? 1 : -1;
+    const prev = this.cur;
+    a.reset(); a.enabled = true; a.paused = false; a.setEffectiveWeight(1); a.setEffectiveTimeScale(ts);
+    a.time = dir > 0 ? from : to; a.play();
+    if (prev && prev !== a) prev.crossFadeTo(a, o.fade ?? 0.2, false);
+    this.cur = a; this.curKey = key;
+    this.ov = { act: a, from, to, dir, hold: !!o.hold, done: false, name, curve: rootCurves.get(`${this.d.name}|${name}`) ?? null, rootK: o.rootK ?? 0, ts };
+    return Math.abs(to - from) / Math.max(1e-3, Math.abs(ts));
+  }
+  /** позиция внутри клипа (сек клипа) или -1, если нативный клип не играет */
+  clipTime() { return this.ov ? this.ov.act.time : -1; }
+  clipName() { return this.ov ? this.ov.name : this.curKey; }
+  busy() { return !!this.ov && (!this.ov.done || this.ov.hold); }
+  /** сбросить удерживаемый клип и вернуться к стойке */
+  release() { this.ov = null; }
   step(dt: number, mode: string, speed: number) {
-    const t = this.tool ? ':' + this.tool : '';
-    let key = 'idle' + t, ts = 1;
-    if (mode === 'walk') {
-      // фигурки стали мельче (≈ в 2.4 раза) — шаг короче, поэтому темп анимации чуть выше, чтобы ноги не «скользили»
-      if (speed > 3.9) { key = 'run'; ts = Math.min(1.9, Math.max(0.9, (speed / 5.4) * 1.25)); }
-      else { key = this.tool ? 'walk:' + this.tool : 'walk:none'; ts = Math.min(2.3, Math.max(0.7, (speed / 2.1) * 1.25)); if (!this.tool) key = 'walk'; }
-    } else if (mode === 'work') key = 'work:' + (this.tool ?? 'none');
-    else if (mode === 'attack') key = 'attack:' + (this.tool ?? 'none');
-    else if (mode === 'forage') key = 'forage:' + (this.tool ?? 'none');
-    else if (mode === 'dance') key = 'dance';
-    if (mode === 'walk') ts *= MOVE_K; // шаг синхронно с замедленным движением
-    this.play(key, ts);
+    const ov = this.ov;
+    if (ov) {
+      const t = ov.act.time;
+      if (!ov.done && (ov.dir > 0 ? t >= ov.to - 1e-3 : t <= ov.from + 1e-3)) {
+        ov.done = true;
+        if (ov.hold) { ov.act.paused = true; ov.act.time = ov.dir > 0 ? ov.to : ov.from; }
+      }
+      if (ov.done && !ov.hold) this.ov = null;
+    }
+    if (!this.ov) {
+      const t = this.tool ? ':' + this.tool : '';
+      let key = this.combat ? 'stance' : 'idle' + t, ts = 1;
+      if (mode === 'walk') {
+        // фигурки стали мельче (≈ в 2.4 раза) — шаг короче, поэтому темп анимации чуть выше, чтобы ноги не «скользили»
+        if (speed > 3.9) { key = 'run'; ts = Math.min(1.9, Math.max(0.9, (speed / 5.4) * 1.25)); }
+        else { key = this.tool ? 'walk:' + this.tool : 'walk:none'; ts = Math.min(2.3, Math.max(0.7, (speed / 2.1) * 1.25)); if (!this.tool) key = 'walk'; }
+      } else if (mode === 'work') key = 'work:' + (this.tool ?? 'none');
+      else if (mode === 'attack') key = 'attack:' + (this.tool ?? 'none');
+      else if (mode === 'forage') key = 'forage:' + (this.tool ?? 'none');
+      else if (mode === 'dance') key = 'dance';
+      if (mode === 'walk') ts *= MOVE_K; // шаг синхронно с замедленным движением
+      this.play(key, ts);
+    }
     this.mixer.update(dt);
+    // выпад: корневое смещение клипа (в осях модели: +Z — вперёд)
+    if (this.model) {
+      const o = this.ov; let tx = 0, tz = 0;
+      if (o && o.curve && o.rootK > 0) {
+        const c = o.curve, n = c.x.length, f = (tt: number) => Math.max(0, Math.min(n - 1, tt / c.dt)), at = (arr: Float32Array, i: number) => { const i0 = Math.floor(i), i1 = Math.min(n - 1, i0 + 1); return arr[i0] + (arr[i1] - arr[i0]) * (i - i0); };
+        const i = f(o.act.time), j = f(o.dir > 0 ? o.from : o.to);
+        tx = (at(c.x, i) - at(c.x, j)) * o.rootK; tz = (at(c.z, i) - at(c.z, j)) * o.rootK;
+        const m = Math.hypot(tx, tz), mx = 0.8; if (m > mx) { tx *= mx / m; tz *= mx / m; }
+      }
+      const k = 1 - Math.exp(-14 * dt);
+      this.rootOff.x += (tx - this.rootOff.x) * k; this.rootOff.z += (tz - this.rootOff.z) * k;
+      this.model.position.set(this.rootOff.x, 0, this.rootOff.z);
+    }
   }
 }
 
@@ -411,7 +506,7 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   const at = (k: K, x: number, y: number, z: number) => hold(k, [x - d.wp[k].x, y - d.wp[k].y, z - d.wp[k].z]);
 
   // орудие в правой руке
-  if (o.tool) { const h = hold('rHand', [0, -0.09, 0.02]); const tg = new THREE.Group(); h.add(tg); buildTool(o.tool, tg); tg.scale.setScalar(1.0); tg.traverse(m => { (m as THREE.Mesh).castShadow = true; }); }
+  if (o.tool) { const h = o.tool === 'bow' && o.combat ? hold('lHand', [0, -0.09, 0.02]) : hold('rHand', [0, -0.09, 0.02]); const tg = new THREE.Group(); h.add(tg); buildTool(o.tool, tg); tg.scale.setScalar(1.0); tg.traverse(m => { (m as THREE.Mesh).castShadow = true; }); }
   // шапка
   const hk = o.hatKind ?? 'none';
   if (['straw', 'fur', 'hood', 'cap', 'helmet', 'goldhelm', 'miner', 'wizard', 'merchant', 'iron'].includes(hk)) {
@@ -472,7 +567,7 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   };
   setLod(0);
   const dummy = () => new THREE.Group();
-  const rig = new Rig(d, model, o.tool);
+  const rig = new Rig(d, model, o.tool, !!o.combat); rig.model = model;
   return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod };
 }
 

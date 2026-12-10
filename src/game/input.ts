@@ -118,7 +118,7 @@ export class Input {
   }
   pickBuilding(sx: number, sy: number): Building | null {
     this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
-    const hits = this.raycaster.intersectObjects(this.g.buildings.map(b => b.group), true);
+    const hits = this.raycaster.intersectObjects(this.g.buildings.filter(b => b.group.visible).map(b => b.group), true);
     for (const h of hits) { let o: THREE.Object3D | null = h.object; while (o) { if (o.userData.building) return o.userData.building as Building; o = o.parent; } }
     return null;
   }
@@ -216,6 +216,7 @@ export class Input {
   startPlacing(id: string) {
     this.cancelPlacing();
     const def = BDEFS[id]; if (!def) return;
+    if (this.g.tut) this.placeRot = 0;
     this.placing = def; this.attackMode = false; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
     if (this.touchMode) this.centerMouse();
     if (def.wall || def.gate) { this.makeWallGhost(def); return; }
@@ -283,12 +284,13 @@ export class Input {
   /** габарит в клетках с учётом поворота */
   footprint(def: BDef, rot = this.placeRot): [number, number] { return rot % 2 === 1 ? [def.size[1], def.size[0]] : [def.size[0], def.size[1]]; }
   rotatePlacing(dir = 1) {
-    if (!this.placing) return;
+    if (!this.placing || this.g.tut) return;
     this.placeRot = (this.placeRot + (dir > 0 ? 1 : 3)) % 4;
     this.updateGhost(); this.g.emit();
   }
   check(def: BDef, cx: number, cz: number): string | null {
     const g = this.g, [w, h] = this.footprint(def);
+    if (g.tut) { const te = g.tut.placementError(def, cx, cz); if (te) return te; }
     if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return 'За пределами карты';
     let zone = -1, hmin = 99, hmax = -99;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -330,7 +332,9 @@ export class Input {
     const p = this.groundAt(this.mouse.x, this.mouse.y);
     if (!p) return;
     const [fw, fh] = this.footprint(def);
-    const cx = Math.round(p.x / CS - fw / 2), cz = Math.round(p.z / CS - fh / 2);
+    let cx = Math.round(p.x / CS - fw / 2), cz = Math.round(p.z / CS - fh / 2);
+    const sp = this.g.tut?.spots[def.id];
+    if (sp && Math.abs(cx - sp.cx) <= 3 && Math.abs(cz - sp.cz) <= 3) { cx = sp.cx; cz = sp.cz; } // призрак «прилипает» к светящемуся месту
     this.ghostCell = { cx, cz };
     const x = (cx + fw / 2) * CS, z = (cz + fh / 2) * CS, y = this.g.world.heightAt(x, z);
     this.ghost.position.set(x, y, z);
@@ -506,6 +510,7 @@ export class Input {
 
   /* ---------- события мыши ---------- */
   onDown = (e: MouseEvent) => {
+    if (this.g.tut?.locked) return;
     this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
     if (e.button === 0) {
       this.lmb = { down: true, x: e.clientX, y: e.clientY, box: false };
@@ -590,6 +595,7 @@ export class Input {
     this.clearSel();
   }
   onWheel = (e: WheelEvent) => {
+    if (this.g.tut?.locked) { e.preventDefault(); return; }
     e.preventDefault();
     // пока держим призрак здания — колесо поворачивает его на 90°, а не приближает камеру
     if (this.placing) { const now = performance.now(); if (now - this.wheelT > 90) { this.wheelT = now; this.rotatePlacing(e.deltaY > 0 ? 1 : -1); } return; }
@@ -607,6 +613,7 @@ export class Input {
   /** Масштаб панорамирования «палец = карта» */
   touchPanK() { const r = this.rect(); return (2 * Math.tan((this.g.camera.fov * Math.PI) / 360)) / (0.0021 * r.height); }
   onTouchStart = (e: TouchEvent) => {
+    if (this.g.tut?.locked) { e.preventDefault(); return; }
     e.preventDefault(); this.touchMode = true; this.mouse.inside = false;
     for (const t of Array.from(e.changedTouches)) this.tpts.set(t.identifier, { x: t.clientX, y: t.clientY });
     if (this.tpts.size === 1) {
@@ -688,6 +695,7 @@ export class Input {
   confirmPlace() { if (this.placing) { this.updateGhost(); this.tryPlace(); } }
   wheelT = 0;
   onKey = (e: KeyboardEvent) => {
+    if (this.g.tut?.locked) return;
     const t = e.target as HTMLElement;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     this.keys.add(e.code);
@@ -711,6 +719,7 @@ export class Input {
 
   /* ---------- каждый кадр ---------- */
   update(dt: number) {
+    if (this.g.tut?.locked) return;
     const c = this.g.cam, k = this.keys;
     let mx = 0, mz = 0;
     if (k.has('KeyW')) mz += 1;

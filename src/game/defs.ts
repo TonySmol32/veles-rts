@@ -166,3 +166,25 @@ export function unitTitle(kind: string, prof: ProfId, female: boolean) {
   if (kind === 'villager') return profTitle(prof, female);
   return female && UNIT_F[kind] ? UNIT_F[kind] : UDEFS[kind].name;
 }
+
+/* ---------- Обучающая карта ----------
+   Мир один и тот же (160×110), но «обучающий» режим подменяет список районов на месте (ZONES — общий массив, его читают все модули)
+   и включает MAPCFG.tutorial: берег моря на западе, поле с редкими деревьями в центре и сплошной лес вокруг. */
+export const MAPCFG = { tutorial: false };
+const tz = (id: number, key: string, name: string, cx: number, cz: number, weight: number, color: [number, number, number], o: Partial<ZoneDef> = {}): ZoneDef => ({
+  id, key, name, cx, cz, weight, color, treeDensity: 0.62, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 0, cost: 0, needsClear: false, magic: 1,
+  desc: 'Дремучий лес. Пройти здесь пока нельзя.', threat: 'Неизвестно', features: ['Лес'], treeClear: 0, ...o,
+});
+export const TUT_ZONES: ZoneDef[] = [
+  tz(0, 'beach', 'Побережье', 40, 56, 1.0, [0.7, 0.64, 0.45], { treeDensity: 0.03, treeKind: 'mixed', slots: 8, desc: 'Песчаный берег, куда вас вынесло течением.', threat: 'Тихо', features: ['Море', 'Ладья'] }),
+  tz(1, 'field', 'Лесная поляна', 84, 56, 1.1, [0.5, 0.69, 0.25], { treeDensity: 0.22, treeKind: 'broad', fertility: 1.2, game: true, flowers: true, slots: 12, treeClear: 9, desc: 'Широкая поляна среди леса: плодородная земля, редкие дубы и россыпи камня.', threat: 'Тихо', features: ['Плодородная земля', 'Камень', 'Лес'] }),
+  tz(2, 'forestN', 'Северная чаща', 66, 14, 1.0, [0.16, 0.4, 0.22]),
+  tz(3, 'forestS', 'Южная чаща', 66, 98, 1.0, [0.16, 0.4, 0.22]),
+  tz(4, 'forestE', 'Восточный бор', 140, 56, 1.0, [0.18, 0.4, 0.24]),
+  tz(5, 'forestNE', 'Северо-восточный бор', 114, 14, 1.0, [0.17, 0.38, 0.22]),
+  tz(6, 'forestSE', 'Юго-восточный бор', 114, 98, 1.0, [0.17, 0.38, 0.22]),
+  tz(7, 'forestNW', 'Прибрежная чаща (север)', 34, 12, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
+  tz(8, 'forestSW', 'Прибрежная чаща (юг)', 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
+];
+/** подменить районы обучающими (вызывать до создания Game) */
+export function enableTutorialMap() { MAPCFG.tutorial = true; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }

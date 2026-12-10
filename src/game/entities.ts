@@ -6,6 +6,10 @@ import { makeSoldierModel, makeVillagerModel } from './humans';
 import { makeBuildingModel, makeScaffold, emptyScaffold } from './buildings';
 import { CS, GW } from './world';
 import { unitScale, unitHeight, MOVE_K } from './scale';
+import { newCombatState, type CombatState } from '../combat/combat';
+
+/** радиус «кольца сопротивления» бойца (боевая система): на каком расстоянии друг от друга встают противники */
+const BODY_R: Record<string, number> = { wolf: 0.3, boar: 0.32, bear: 0.55, leshy: 0.8, deer: 0.3 };
 
 export type Team = 'player' | 'enemy' | 'wild';
 export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number }
@@ -63,6 +67,9 @@ export class Unit {
   bodyH = 1;
   /** уровень детализации модели (см. lod.ts) и накопленное время для редкой анимации на LOD1 */
   lod = 0; lodAcc = 0; lodTick = 0;
+  /** боевая система (src/combat): очередь ударов, отлёты, смерть; радиус тела; фаза процедурного удара у зверей */
+  cb: CombatState = newCombatState();
+  radius = 0.25; atkPh = 0;
   constructor(kind: string, team: Team, x: number, z: number, female?: boolean) {
     this.kind = kind; this.def = UDEFS[kind]; this.team = team;
     if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
@@ -89,6 +96,7 @@ export class Unit {
     const sc = unitScale(k, this.def.scale ?? 1);
     this.bodyH = unitHeight(k, this.def.scale ?? 1);
     this.parts.root.scale.multiplyScalar(sc); this.lod = 0; this.lodAcc = 0;
+    this.radius = (BODY_R[k] ?? 0.24) * (k === 'leshy' ? 1 : Math.max(1, (this.def.scale ?? 1) * 0.9));
     this.group.add(this.parts.root);
     this.bar.position.y = this.bodyH + (k === 'leshy' ? 0.5 : k === 'totem' ? 0.7 : 0.32);
     this.bar.scale.setScalar(k === 'leshy' ? 1.2 : k === 'totem' ? 1.5 : 0.7);
@@ -110,6 +118,7 @@ export class Unit {
   animate(dt: number, mode: string) {
     if (this.kind === 'totem') return; // неподвижный столб
     if (this.parts.rig) { if (this.group.visible) this.parts.rig.step(dt, mode, this.def.speed * this.speedMul); return; }
+    if (mode === 'attack' && this.cb.plan && !this.flags.bld) { pose(this.parts, 'attack', this.atkPh, undefined); return; } // удар зверя / Хозяина Рощи: фаза идёт от боевой очереди
     this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 13 : 10.5) * MOVE_K : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);
     pose(this.parts, mode, this.ph, undefined);
   }

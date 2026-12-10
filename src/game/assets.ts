@@ -21,7 +21,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
      • здание, чей файл ещё не готов, получает процедурную заглушку только на это время.
    Рядом с каждым зданием лежит маска окон <имя>.win.webp (старый вариант, см. tools/build-window-masks.mjs).
    ===================================================================== */
-const ASSET_VER = '9'; // поднимать при замене файлов в public/models (иначе браузер отдаст старое из кэша)
+const ASSET_VER = '10'; // поднимать при замене файлов в public/models (иначе браузер отдаст старое из кэша)
 const modelUrl = (n: string, retry = 0) => new URL(`models/${n}.glb?v=${ASSET_VER}${retry ? `&r=${retry}` : ''}`, document.baseURI).href;
 const maskUrl = (n: string) => new URL(`models/${n}.win.webp?v=${ASSET_VER}`, document.baseURI).href;
 const modelsBase = () => new URL('models/', document.baseURI).href;

@@ -391,6 +391,6 @@ export function makeSoldierModel(kind: string, female = false, seed = 0): Parts 
   const p = soldierBase(kind);
   const skin = p.skin ?? ['#e8b890', '#dba67a', '#efc7a0'][seed % 3];
   const hair = HAIR_PALETTE[(seed * 3 + 1) % HAIR_PALETTE.length];
-  const o: HumanOpts = { ...p, seed, skin, hair };
+  const o: HumanOpts = { ...p, seed, skin, hair, combat: true }; // солдаты (и разбойники) стоят в боевой стойке
   return makeHumanoid(female ? { ...o, female: true, beard: undefined, chunky: Math.min(o.chunky ?? 1, 1.1) } : o);
 }
