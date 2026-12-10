@@ -3,6 +3,7 @@ import { fbm, rng, smooth, lerp } from './util';
 import { SNOW_U } from './fx';
 import { RAIN_U } from './rain';
 import { softPlant } from './trees';
+import { MAPCFG } from './defs';
 
 /* =====================================================================
    НОВАЯ ФЛОРА: колоски, сизая и багряная трава, рогоз, цветы пяти видов и грибы трёх видов.
@@ -362,6 +363,9 @@ const GEO: Record<FloraKind, () => THREE.BufferGeometry> = {
 const SWAY: Record<FloraKind, number> = { spike: 0.03, fescue: 0.02, redtuft: 0.028, cattail: 0.02, daisy: 0.025, poppy: 0.025, bluebell: 0.025, buttercup: 0.02, fireweed: 0.02, agaric: 0, bolete: 0, chanterelle: 0 };
 const THIN: FloraKind[] = ['spike', 'fescue', 'redtuft', 'cattail', 'daisy', 'poppy', 'bluebell', 'buttercup', 'fireweed'];
 
+/** цветы (в обучении их на поляне мало) */
+const FLOWERS: FloraKind[] = ['daisy', 'poppy', 'bluebell', 'buttercup', 'fireweed'];
+
 interface Chunk { mesh: THREE.InstancedMesh; kind: FloraKind; cx: number; cz: number; n: number; base: Float32Array }
 
 export class Flora {
@@ -375,8 +379,12 @@ export class Flora {
     for (const rule of RULES) {
       const kind = rule.kind, grow = this.grow[kind] = { value: 1 };
       const items: { x: number; y: number; z: number; s: number; rot: number; c: C }[] = [];
+      // обучающая карта: цветов на поляне заметно меньше, а красные (маки) растут редкими небольшими «островками» в разных частях поляны
+      const tut = MAPCFG.tutorial, flowerKind = FLOWERS.includes(kind);
+      const target = tut && flowerKind ? Math.round(rule.target * (kind === 'poppy' ? 0 : 0.28)) : rule.target;
+      if (tut && kind === 'poppy') this.poppyClusters(host, r, items);
       const tw = rule.tints.reduce((s, t) => s + t.w, 0), tints = rule.tints.map(t => ({ c: hexC(t.c), w: t.w }));
-      for (let tries = 0; tries < 60000 && items.length < rule.target; tries++) {
+      for (let tries = 0; tries < 60000 && items.length < target; tries++) {
         const x = 1 + r() * 158, z = 1 + r() * 108, h = host.heightAt(x, z);
         if (rule.water ? (h < 0.06 || h > 0.7) : h < 0.42) continue;
         const wd = rule.water ? host.landMetric(x, z) : 99;
@@ -413,6 +421,27 @@ export class Flora {
       });
     }
     this.updateSeason(1, 0);
+  }
+
+  /** Обучающая карта: маки — 6 небольших скоплений в разных частях поляны (район 1), в каждом 3–5 пучков в кругу ≈ 2 ед. */
+  private poppyClusters(host: FloraHost, r: () => number, items: { x: number; y: number; z: number; s: number; rot: number; c: C }[]) {
+    const ok = (x: number, z: number) => host.heightAt(x, z) > 0.45 && host.zoneAt(x, z) === 1 && host.groundVar(x, z).bald < 0.4 && host.groundVar(x, z).shore < 0.4;
+    const centers: [number, number][] = [];
+    for (let tries = 0; tries < 4000 && centers.length < 6; tries++) {
+      const x = 62 + r() * 46, z = 30 + r() * 52;
+      if (!ok(x, z) || host.groveAt(x, z) > 0.3) continue;
+      if (centers.some(c => Math.hypot(c[0] - x, c[1] - z) < 13)) continue; // скопления далеко друг от друга — по всей поляне
+      centers.push([x, z]);
+    }
+    for (const [cx, cz] of centers) {
+      const n = 3 + Math.floor(r() * 3);
+      for (let i = 0; i < n; i++) {
+        const a = r() * 6.283, d = Math.sqrt(r()) * 2.1, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+        if (!ok(x, z)) continue;
+        const s = lerp(0.7, 1.0, r());
+        items.push({ x, y: host.heightAt(x, z) - 0.02, z, s, rot: r() * 6.283, c: [0.92 + r() * 0.16, 0.92 + r() * 0.16, 0.92 + r() * 0.16] });
+      }
+    }
   }
 
   /** a — номер сезона 0…3, f — доля перехода к следующему (0…1) */

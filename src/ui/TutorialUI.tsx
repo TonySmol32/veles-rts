@@ -85,33 +85,29 @@ function Dialogue({ g }: { g: Game }) {
   );
 }
 
+/** Заставка «ВЕЛЕС»: без затемнения — надпись и узоры проявляются прямо поверх сцены, где осталась камера. Через несколько секунд внизу появляется кнопка. */
 function Finale({ g }: { g: Game }) {
-  const [step, setStep] = useState(0);
-  useEffect(() => { const a = window.setTimeout(() => setStep(1), 5200), b = window.setTimeout(() => setStep(2), 8200); return () => { window.clearTimeout(a); window.clearTimeout(b); }; }, []);
+  const [btn, setBtn] = useState(false), [veil, setVeil] = useState(false);
+  useEffect(() => { const v = window.setTimeout(() => setVeil(true), 30), a = window.setTimeout(() => setBtn(true), 6500); return () => { window.clearTimeout(v); window.clearTimeout(a); }; }, []);
   void g;
-  // Название — большое и строго по центру экрана; когда звучание припева разгорится, оно поднимается выше и под ним проявляется описание миссии.
   return (
-    <div className="vm-intro pointer-events-auto" style={{ zIndex: 90, animation: 'none', cursor: 'default', '--col': 'min(94vw, 1180px)', background: 'radial-gradient(ellipse at 50% 50%, rgba(26,16,10,.72), rgba(4,3,3,.95) 75%)' } as React.CSSProperties}>
+    <div className="vm-intro" style={{ zIndex: 90, animation: 'none', cursor: 'default', pointerEvents: 'none', '--col': 'min(94vw, 1180px)', background: 'none' } as React.CSSProperties}>
       <SvgDefs />
-      <div className="relative" style={{ width: 'var(--col)', transform: step >= 1 ? 'translateY(-15vh)' : 'none', transition: 'transform 1.4s cubic-bezier(.3,.7,.2,1)' }}>
+      {/* лёгкая подсветка-тень за надписью (читаемость), сцена остаётся видимой */}
+      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 62% 40% at 50% 50%, rgba(8,5,3,.42), rgba(8,5,3,0) 100%)', opacity: veil ? 1 : 0, transition: 'opacity 2.4s ease' }} />
+      <div className="relative" style={{ width: 'var(--col)' }}>
         <div className="vm-intro-in" style={{ width: '100%' }}>
           <OrnBand cls="top" />
           <div className="vm-title-glow" />
           <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>ВЕЛЕС</span></div>
           <OrnBand cls="bot" mini />
         </div>
-        <div className="absolute left-1/2 top-full w-[min(760px,92vw)] text-center transition-all duration-1000 flex flex-col items-center" style={{ opacity: step >= 1 ? 1 : 0, transform: `translateX(-50%) ${step >= 1 ? '' : 'translateY(14px)'}`, marginTop: '2vh' }}>
-          <div className="font-title text-amber-300 text-[15px] tracking-[.35em] uppercase mb-3">Миссия выполнена</div>
-          <p className="text-[17px] leading-relaxed text-amber-50/95" style={{ textShadow: '0 2px 4px #000' }}>
-            Князь направил свою дружину за широкие воды — осваивать новые земли. Здесь, где лес встречается с морем, предстоит заложить град,
-            прокормить людей, добыть камень и дерево и отстоять свой удел от разбойников и лесных тварей.
-            <br />Выживайте, развивайтесь — и да не оставит вас Велес.
-          </p>
-          <button onClick={leaveTutorial} className="mt-7 font-title text-xl tracking-widest px-11 py-2.5 rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer transition hover:brightness-125 hover:scale-[1.03] active:scale-95"
-            style={{ opacity: step >= 2 ? 1 : 0, pointerEvents: step >= 2 ? 'auto' : 'none', transition: 'opacity .9s, transform .15s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
-            Далее ▸
-          </button>
-        </div>
+      </div>
+      <div className="absolute inset-x-0 flex justify-center" style={{ bottom: '15vh' }}>
+        <button onClick={leaveTutorial} className="font-title text-xl tracking-widest px-11 py-2.5 rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95"
+          style={{ opacity: btn ? 1 : 0, pointerEvents: btn ? 'auto' : 'none', transform: btn ? 'none' : 'translateY(12px)', transition: 'opacity 1.2s, transform 1.2s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
+          Начать приключение
+        </button>
       </div>
     </div>
   );

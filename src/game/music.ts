@@ -93,7 +93,8 @@ const backoff = () => Math.min(RETRY_MAX, RETRY_MIN * Math.pow(1.7, Math.min(fai
 function noteFailure() { failures++; nextTryAt = performance.now() + backoff(); }
 function clearFailures() { failures = 0; nextTryAt = 0; }
 /** музыка сейчас должна звучать */
-const wanted = () => inited && settings.music && !document.hidden;
+let hushed = false; // музыка нарочно приглушена сюжетом (заставка обучения): «сторож» её не возобновляет
+const wanted = () => inited && settings.music && !document.hidden && !hushed;
 
 function makeChan(loop: boolean): Chan {
   const el = new Audio();
@@ -354,6 +355,17 @@ export function startGameMusic() {
   // 2. OST: случайный первый трек, дальше — по кругу
   setTrack(deck(), Math.floor(Math.random() * N));
   if (wanted()) startChan(deck(), OST_FADE_IN, menuCh.el.paused ? 0 : OST_DELAY);
+}
+
+/** Музыка плавно затихает до тишины и больше не возвращается (до перезагрузки страницы): сюжетная пауза в обучении. */
+export function hushMusic(sec = 3) {
+  if (!inited) return;
+  hushed = true; abortXfade();
+  for (const ch of allChans()) {
+    if (ch.el.paused) continue;
+    ramp(ch, 0, sec);
+    window.setTimeout(() => { if (hushed) ch.el.pause(); }, (sec + 0.3) * 1000);
+  }
 }
 
 /** Заставка с названием игры (конец обучения): OST плавно уходит, главная тема включается с припева (≈ 2:23). */

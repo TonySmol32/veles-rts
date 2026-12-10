@@ -607,6 +607,18 @@ function enemyAI(g: Game, u: Unit, dt: number) {
   }
   if (u.target && ((u.target as any).dead)) u.target = null;
   if (u.flags.breakT > 0) u.flags.breakT -= dt;
+  // сюжетная схватка обучения: разбойник бьётся с ближайшим нашим воином (где бы он ни был) и никогда не отвлекается на постройки
+  if (u.flags.duel) {
+    u.flags.blockedBy = null;
+    if (u.target && (((u.target as any).dead) || !(u.target instanceof Unit))) u.target = null;
+    if (!u.target) {
+      let best: Unit | null = null, bd = 1e9;
+      for (const t of g.units) { if (t.dead || t.team !== 'player' || !t.isSoldier) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
+      u.target = best;
+    }
+    if (u.target) { engage(g, u, u.target, dt); return; }
+    u.state = 'idle'; return;
+  }
   // цель
   if (!u.target || (u.target instanceof Unit && o.type !== 'raid' && dist(u.x, u.z, u.home.x, u.home.z) > 20)) {
     const t = acquire(g, u, radius);

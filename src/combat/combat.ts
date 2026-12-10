@@ -163,13 +163,14 @@ export function applyDamage(h: CombatHost, att: Unit | null, vic: Unit, dmg: num
   if (!hittable(vic)) return;
   if (vic.flags.immortal) return; // обучение: крестьяне неуязвимы
   vic.hp -= dmg;
+  if (typeof vic.flags.minHp === 'number' && vic.hp < vic.flags.minHp) vic.hp = vic.flags.minHp; // сюжетная бронь (обучение): не опускаемся ниже порога
   if (o.protect && vic.hp <= 0) vic.hp = 1; // нелетальные удары тяжёлой серии не убивают — добивает последний
   const c = vic.cb; c.flinch = 1; c.stats.taken += dmg; c.lastAttacker = att;
   if (att) { att.cb.stats.dealt += dmg; h.onHit?.(att, vic, !!o.ranged); }
   h.spark(vic.x, vic.y + vic.bodyH * 0.65, vic.z, 4, 0xffe9b0);
   h.popup(vic, String(Math.max(1, Math.round(dmg))), vic.team === 'player' ? '#ff8a7a' : '#ffe08a');
   if (vic.hp <= 0) { vic.hp = 0; die(h, vic, att, !!o.launch || (!!att && isBig(att) && !isBig(vic))); return; }
-  if (o.launch && !isBig(vic)) knockDown(h, vic, att);
+  if (o.launch && !isBig(vic) && !vic.flags.noKnock) knockDown(h, vic, att); // noKnock — «стойкий» (дружинник в сюжетной схватке): с ног не сбить
 }
 
 function slide(u: Unit, from: Unit | null, dist: number, T: number) {

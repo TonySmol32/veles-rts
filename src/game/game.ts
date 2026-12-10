@@ -100,6 +100,8 @@ export class Game {
   princeRel = 40; princeCd = 0; truceUntil = 0; woodBoostUntil = 0; woodBoostMul = 1; fertileUntil = 0; fertileMul = 1;
   wardUntil = 0; blessUntil = 0; curseWood = 1; pactWood = 1; recipeBonus = 1; badHarvestUntil = 0;
   // старт: камера ниже прежней — ближе на два «щелчка» колеса (52 → ≈42, один щелчок ×1.116) и с чуть более пологим наклоном (0.95 → 0.84 рад)
+  /** амплитуда дрожи камеры (0 — нет); задаётся заставками обучения */
+  shake = 0;
   cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33 };
   puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
   /** снег, лепестки, листопад, светлячки и летающие листья (см. air.ts) */
@@ -1139,6 +1141,12 @@ export class Game {
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
     this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
+    if (this.shake > 0.001) { // дрожь камеры (заставки обучения): лёгкое дрожание положения при неподвижной точке обзора
+      const t = performance.now() / 1000, a = this.shake;
+      this.camera.position.x += (Math.sin(t * 47.3) + Math.sin(t * 29.1 + 1.3)) * 0.5 * a;
+      this.camera.position.y += (Math.sin(t * 53.7 + 0.4) + Math.sin(t * 37.9)) * 0.5 * a;
+      this.camera.position.z += (Math.sin(t * 41.1 + 2.1) + Math.sin(t * 23.7)) * 0.5 * a;
+    }
     this.camera.lookAt(c.x, gy, c.z);
     // область карты теней подстраивается под зум: ближе камера — резче тени (карта та же, а покрывает меньше)
     const ext = clamp(c.dist * 0.85 + 10, 34, 72), sc = this.sun.shadow.camera;
