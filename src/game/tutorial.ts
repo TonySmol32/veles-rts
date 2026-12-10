@@ -5,7 +5,9 @@ import { BDEFS, type BDef } from './defs';
 import { CS, GW, GH } from './world';
 import { orderMove, orderAttack } from './ai';
 import { dist, lerp, clamp, rng } from './util';
-import { makeLadya, makeCamp, makePlank, makeBarrel, makeSack } from './tutorialProps';
+import { makeLadya, makePlank, makeBarrel, makeSack } from './tutorialProps';
+import { makeScaffold } from './scaffold';
+import { releaseName, reserveName } from './names';
 import { sfx } from './sfx';
 import { hushMusic } from './music';
 import { playStory, type StoryVoice } from './storySound';
@@ -31,6 +33,9 @@ interface Glow { obj: THREE.Object3D; mats: { m: THREE.Material & { opacity: num
 const GOAL = { wood: 60, stone: 20, food: 70 };
 const START_RES = { food: 40, wood: 125, stone: 0, iron: 0, silver: 0, honey: 0, fur: 0, spirit: 0, tools: 3 };
 
+/** стандартный план камеры (как при старте уровня): расстояние и наклон */
+const STD_TD = 30, STD_TP = 0.78;
+
 const easeIO = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export class Tutorial {
@@ -55,13 +60,13 @@ export class Tutorial {
   private names: Partial<Record<Who, string>> = {};
   private pan: { pts: [number, number][]; t: number; dur: number } | null = null;
   private follow: (() => { x: number; z: number } | null) | null = null;
-  private focusSpeakers = false;
   private plan: Record<string, Spot> = {};
   private glows: Glow[] = [];
   private spotObj: Record<string, Glow> = {};
-  private campGroup: THREE.Group | null = null; private flames: THREE.Mesh[] = []; private campLight: THREE.PointLight | null = null;
+  /** строительные леса на месте будущей Градницы (появляются после установки идола, пропадают, когда Градница встаёт) */
+  private scaf: { grp: THREE.Group; t: number; to: number } | null = null;
   private idolP = { x: 84, z: 57 };
-  private campP = { x: 92, z: 50 };
+  private campP = { x: 92, z: 50 }; // место будущей Градницы
   private shoreX = 26;
   private holdCapture = false;
   private bandits: Unit[] = []; private militia: Unit[] = []; private villagers: Unit[] = []; private druz!: Unit;
@@ -89,6 +94,7 @@ export class Tutorial {
     const th = g.spawnBuilding('townhall', 44, 23, true);
     g.townhall = th; this.campP = { x: th.x, z: th.z };
     th.group.visible = false; th.cd = 1e9; this.smokeSaved = th.smokeAt.map(p => [...p]); th.smokeAt = [];
+    this.clearBorderTrees();
     this.planSpots();
     // барьер: пока не разрешено, дальше берега не пройти (враги сквозь него ходят)
     for (let i = 0; i < GW * GH; i++) if (w.landGrid[i] && w.zoneGrid[i] !== 0) w.block[i] |= 4;
@@ -103,13 +109,25 @@ export class Tutorial {
     this.villagers = [0, 1, 2, 3].map(i => { const u = put('villager', i, i % 2 === 1); u.flags.born = true; u.flags.immortal = true; return u; });
     this.militia = [4, 5].map(i => { const u = put('militia', i); u.prof = 'warrior'; return u; });
     this.druz = put('druzhinnik', 6); this.druz.prof = 'warrior';
+    // у каждого — своё, заранее заданное имя (в диалогах, карточке выбора и списке отряда)
+    const NAMES = { villagerM: ['Ждан', 'Первуша'], villagerF: ['Любава', 'Забава'], militia: ['Ратибор', 'Милован'], druz: 'Добрыня' };
+    let vm = 0, vf = 0;
+    this.villagers.forEach(u => this.rename(u, u.female ? NAMES.villagerF[vf++ % 2] : NAMES.villagerM[vm++ % 2]));
+    this.militia.forEach((u, i) => this.rename(u, NAMES.militia[i % 2]));
+    this.rename(this.druz, NAMES.druz);
     this.names.peasant = (this.villagers.find(u => !u.female) ?? this.villagers[0]).name;
     this.names.militia = this.militia[0].name; this.names.druzhinnik = this.druz.name;
     g.recalcCaps();
   }
+  private rename(u: Unit, name: string) { if (u.name === name) return; releaseName(u.name); u.name = name; reserveName(name); }
+  /** Убирает деревья на краю границы, откуда выходят наши люди (чтобы выход на поляну был открытым). */
+  private clearBorderTrees() {
+    const g = this.g, w = g.world, bp = this.borderPoint(), cx = bp.x + 1.6, cz = bp.z;
+    for (const t of w.trees) if (!t.scn && t.amt > 0 && dist(t.x, t.z, cx, cz) < 9.5) { t.amt = 0; w.updateTree(t, g.seasonF % 4); }
+  }
   initCamera() {
     const g = this.g;
-    g.cam.td = g.cam.dist = 30; g.cam.tp = g.cam.pitch = 0.78;
+    g.cam.td = g.cam.dist = STD_TD; g.cam.tp = g.cam.pitch = STD_TP;
     g.centerOn(this.shoreX + 9, 56, true);
   }
 
@@ -235,13 +253,6 @@ export class Tutorial {
     grp.add(cyl, ring); grp.position.set(x, g.world.heightAt(x, z), z); g.scene.add(grp);
     return this.glow(grp, [{ m: bm, base: 0.34 }, { m: rm, base: 0.75 }]);
   }
-  private buildCamp() {
-    const { group, flames } = makeCamp(), g = this.g;
-    group.position.set(this.campP.x, g.world.heightAt(this.campP.x, this.campP.z), this.campP.z);
-    g.scene.add(group); this.campGroup = group; this.flames = flames;
-    this.campLight = group.children.find(c => (c as THREE.PointLight).isLight) as THREE.PointLight ?? null;
-  }
-
   /* ===================================================================== асинхронные помощники ===== */
   private until(cond: () => boolean, timeout = 0): Promise<void> {
     const end = timeout > 0 ? this.clock + timeout : 0;
@@ -268,7 +279,6 @@ export class Tutorial {
     const g = this.g;
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i], u = this.unitOf(l.who);
-      if (this.focusSpeakers && u) { g.cam.tx = u.x; g.cam.tz = u.z; g.cam.td = 17; g.cam.tp = 0.5; }
       this.dlg = { who: l.who, name: this.nameOf(l.who), text: l.text, i, n: lines.length, female: !!u?.female && l.who !== 'bandit' };
       g.paused = true; g.emit();
       await new Promise<void>(res => { this.advanceCb = res; });
@@ -303,13 +313,12 @@ export class Tutorial {
     } else if (this.follow) {
       const f = this.follow(); if (f) { g.cam.tx = f.x; g.cam.tz = f.z; }
     }
-    // мерцание огня лагеря, пульсация светящихся меток
+    // пульсация светящихся меток
     const t = this.clock;
     for (const o of this.glows) { const k = 0.72 + 0.28 * Math.sin(t * 3.2); for (const m of o.mats) m.m.opacity = m.base * k; }
     for (const id in this.spotGhost) this.spotGhost[id].visible = g.input.placing?.id !== id; // когда игрок уже держит своё здание — золотой призрак не нужен
     if (this.dragon) { this.dragon.update(real); if (this.dragon.done) this.dragon = null; }
-    this.flames.forEach((f, i) => { f.scale.y = 0.85 + Math.sin(t * 11 + i * 2) * 0.18 + Math.sin(t * 23 + i) * 0.08; f.scale.x = f.scale.z = 0.92 + Math.sin(t * 9 + i) * 0.1; });
-    if (this.campLight) this.campLight.intensity = 1.3 + Math.sin(t * 13) * 0.25 + Math.sin(t * 31) * 0.1;
+    if (this.scaf) { const sc = this.scaf; sc.t = clamp(sc.t + Math.sign(sc.to - sc.t) * Math.min(Math.abs(sc.to - sc.t), real / 4.5), 0, 1); (sc.grp.userData.setAssembly as (k: number) => void)(sc.t); }
     // удержание захвата до конца схватки
     if (this.holdCapture) { const z = g.zones[1]; if (z.capT > 0.5) z.capT = 0.5; }
     // счётчики последнего задания
@@ -364,14 +373,13 @@ export class Tutorial {
     if (this.started) return; this.started = true;
     const g = this.g;
     g.started = true; g.paused = false; g.hideScene = false;
-    this.buildCamp();
     this.initCamera();
     this.run().catch(e => console.error('tutorial', e));
   }
 
   private async run() {
     const g = this.g, w = g.world;
-    this.cine = true; this.focusSpeakers = true;
+    this.cine = true;
     this.holdUnits(true); // в начале все стоят на месте, лицом к камере
     this.fade = 1; g.emit(); await this.wait(0.5);
     this.fade = 0; this.fadeMs = 2200; g.emit(); await this.wait(1.4);
@@ -383,9 +391,8 @@ export class Tutorial {
       { who: 'peasant', text: 'Говорить-то можно что угодно. А кто знает, что нас здесь ждёт?' },
       { who: 'druzhinnik', text: 'Сперва осмотрим окрестности. Найдём место для деревни, проверим, есть ли поблизости лес и камень. Без припасов долго не протянем.' },
     ]);
-    this.focusSpeakers = false; this.cine = false;
-    this.holdUnits(false);
-    g.cam.td = 32; g.cam.tp = 0.8; g.centerOn(this.shoreX + 10, 56);
+    this.cine = false;
+    this.holdUnits(false); // камера остаётся на том же стандартном плане, что и в начале (без отдаления)
 
     /* ---------- 2. Исследуйте новые земли ---------- */
     const bp = this.borderPoint();
@@ -394,20 +401,19 @@ export class Tutorial {
       'Выделите отряд (ЛКМ или рамкой) и правой кнопкой мыши отправьте к светящемуся столбу. Колесо — масштаб, WASD или края экрана — камера.');
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && dist(u.x, u.z, bp.x, bp.z) < 5.5));
     this.tick1(0); this.dropGlow(mark);
-    // заставка: войска замерли на месте, камера медленно и прямо плывёт к костру
+    // заставка: войска замерли на месте, камера медленно и прямо плывёт к месту будущей Градницы
     this.cine = true; this.stopAll(); this.holdUnits(true); g.input.clearSel(); g.input.cancelPlacing();
     this.task = null; g.emit();
     await this.wait(0.3);
     const fire = this.campP;
-    g.cam.td = 26; g.cam.tp = 0.62;
     await this.wait(1.0);
     await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 14);
+    this.gatherAtBorder(bp); // пока камера далеко, отряд встаёт у самой границы — до поляны идти недалеко
     await this.wait(0.8);
-    this.focusSpeakers = false; // камера остаётся у костра
     await this.say([{ who: 'druzhinnik', text: 'Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!' }]);
     // барьер у поляны снят
     for (let i = 0; i < GW * GH; i++) if (w.zoneGrid[i] === 1) w.block[i] &= ~4;
-    g.cam.ty = 0.55; g.cam.td = 32; g.cam.tp = 0.8; g.centerOn(bp.x - 4, bp.z, false);
+    g.cam.ty = 0.55; g.centerOn(bp.x + 2, bp.z, false);
     await this.wait(1.6);
     this.holdUnits(false);
     this.cine = false;
@@ -431,10 +437,11 @@ export class Tutorial {
     await this.until(() => g.zones[1].owner === 1, 25);
     for (const m of this.militia) m.flags.engT = 0;
     if (this.druz && !this.druz.dead) this.druz.hp = Math.max(this.druz.hp, this.druz.maxHp * 0.65);
-    this.cine = true; this.focusSpeakers = false; g.input.clearSel(); this.stopAll(); // камера остаётся на месте, к говорящему не прыгает
+    this.cine = true; g.input.clearSel(); this.stopAll(); // камера остаётся на месте, к говорящему не прыгает
+    g.cam.td = STD_TD; g.cam.tp = STD_TP; // после схватки — снова обычный план (без приближения)
     await this.say([{ who: 'druzhinnik', text: 'Всё. Что вы встали? Принимайтесь за работу! Здесь и будем возводить Градницу!' }]);
-    this.focusSpeakers = false; this.cine = false;
-    g.cam.td = 30; g.cam.tp = 0.8;
+    this.cine = false;
+    g.cam.td = STD_TD; g.cam.tp = STD_TP;
 
     /* ---------- 5. Лесопилка ---------- */
     this.setTask('Построить лесопилку и назначить лесоруба', ['Построить лесопилку', 'Назначить лесоруба'],
@@ -442,9 +449,9 @@ export class Tutorial {
     await this.buildOne('sawmill', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'lumberjack' && u.job?.type === 'sawmill'));
     this.tick1(1); await this.wait(1.2);
-    this.cine = true; this.focusSpeakers = false; // на стройке камера принадлежит игроку: к говорящим не приближается
+    this.cine = true; // на стройке камера принадлежит игроку: к говорящим не приближается
     await this.say([{ who: 'lumberjack', text: 'Зима близко, а еда заканчивается. Что делать будем?' }]);
-    this.focusSpeakers = false; this.cine = false;
+    this.cine = false;
 
     /* ---------- 6. Ферма ---------- */
     this.setTask('Построить ферму', ['Построить ферму', 'Назначить фермера'],
@@ -452,17 +459,17 @@ export class Tutorial {
     await this.buildOne('farm', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'farmer' && u.job?.type === 'farm'));
     this.tick1(1); await this.wait(1.2);
-    this.cine = true; this.focusSpeakers = false;
+    this.cine = true; 
     await this.say([{ who: 'druzhinnik', text: 'Ну вот и всё. Начало положено.' }]);
-    this.focusSpeakers = false; this.cine = false;
+    this.cine = false;
 
     /* ---------- 7. Градница ---------- */
     this.counters = { ...GOAL };
     this.setTask('Построить Градницу', ['Построить каменоломню и назначить каменщика', '', '', ''],
       'Для Градницы нужны запасы. Поставьте каменоломню на светящееся место, назначьте работников и дождитесь, пока счётчики наполнятся. Если долго — ускорьте время кнопками слева внизу.');
-    this.cine = true; this.focusSpeakers = false;
+    this.cine = true; 
     await this.say([{ who: 'peasant', text: 'Нам нужно больше камней, еды и дерева!' }]);
-    this.focusSpeakers = false; this.cine = false;
+    this.cine = false;
     await this.buildOne('quarry', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'mason' && u.job?.type === 'quarry'));
     this.tick1(0);
@@ -474,7 +481,7 @@ export class Tutorial {
     /* ---------- 8. Финал: градница встаёт на место ---------- */
     this.cine = true; g.input.clearSel(); g.input.cancelPlacing(); this.task = null;
     await this.fadeTo(1, 1600);
-    if (this.campGroup) { g.scene.remove(this.campGroup); this.campGroup = null; this.flames = []; this.campLight = null; }
+    if (this.scaf) { g.scene.remove(this.scaf.grp); this.scaf = null; } // леса уходят — на их месте встаёт Градница
     const th = g.townhall;
     th.group.visible = true; th.cd = 0; th.smokeAt = this.smokeSaved;
     g.puff(th.x, 1.5, th.z, 'dust', 26); g.shock.add(th.x, th.group.position.y, th.z, 24, 3.2);
@@ -485,7 +492,7 @@ export class Tutorial {
     g.centerOn(lerp(th.x, plaza.x, 0.62), lerp(th.z, plaza.z, 0.62), true);
     await this.wait(0.8); sfx.onBuilt(th);
     await this.fadeTo(0, 2000); await this.wait(1.2);
-    this.focusSpeakers = false;
+    
     await this.say([
       { who: 'druzhinnik', text: 'Вот и началась наша история. И история нового Града.' },
       { who: 'peasant', text: 'Да здравствует Велес!' },
@@ -534,8 +541,8 @@ export class Tutorial {
 
   /** Тишина → дрожь земли и камеры → звучит dragon-fly.mp3 и над поселением пролетает тень змея. */
   private async dragonScene(cx: number, cz: number) {
-    const g = this.g, yaw = g.cam.ty, L = 75; // L — половина пути тени: вблизи камеры тень должна идти не слишком быстро
-    // нарастающая дрожь камеры
+    const g = this.g, yaw = g.cam.ty;
+    // нарастающая дрожь камеры (землетрясение)
     const ease = async (to: number, sec: number) => {
       const from = g.shake, t0 = this.clock;
       await this.until(() => { const k = clamp((this.clock - t0) / sec, 0, 1); g.shake = lerp(from, to, k); return k >= 1; });
@@ -546,15 +553,34 @@ export class Tutorial {
     // тень идёт по диагонали поперёк экрана
     const rx = Math.cos(yaw), rz = -Math.sin(yaw), ux = -Math.sin(yaw), uz = -Math.cos(yaw); // экранные «вправо» и «вверх» на земле
     const dx = rx * 0.92 + ux * 0.38, dz = rz * 0.92 + uz * 0.38;
-    this.dragon = new DragonShadow(g.scene, [cx - dx * L, cz - dz * L], [cx + dx * L, cz + dz * L], 12.5, 12, 82);
+    // Размер тени подбирается так, чтобы силуэт целиком помещался в кадр, когда змей над серединой экрана (камера при этом не отдаляется — уменьшается сама тень)
+    const Y = 12, W = this.fitDragonWidth(cx, cz, dx, dz, Y, 82);
+    const L = W * 0.5 + 42, DUR = (2 * L) / 8.5; // L — половина пути тени (начало и конец — за краем кадра); скорость ≈ 8,5 ед/с
+    this.dragon = new DragonShadow(g.scene, [cx - dx * L, cz - dz * L], [cx + dx * L, cz + dz * L], DUR, Y, W);
     // дрожь сильнее всего, когда змей над головой, потом стихает
-    await this.wait(4.5); await ease(0.42, 2.2);
+    await this.wait(Math.max(1, DUR * 0.5 - 2.4)); await ease(0.42, 2.4);
     await this.until(() => !this.dragon, 40);
     await ease(0, 2.0);
     g.shake = 0;
     const left = 18.4 - (this.clock - tSnd); // запись ≈ 18 с — даём ей договорить, потом идут реплики
     if (left > 0) await this.wait(Math.min(left, 4));
     snd.stop(0.8);
+  }
+  /** Наибольшая ширина тени (≤ max), при которой её плоскость целиком попадает в кадр, когда центр тени — над точкой (cx, cz). */
+  private fitDragonWidth(cx: number, cz: number, dx: number, dz: number, y: number, max: number): number {
+    const g = this.g, cam = g.camera, rot = -Math.atan2(dz, dx), cs = Math.cos(rot), sn = Math.sin(rot);
+    cam.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    const fits = (W: number) => {
+      for (const [lx, lz] of [[-0.5, -0.25], [0.5, -0.25], [-0.5, 0.25], [0.5, 0.25]]) {
+        const x = lx * W, z = lz * W; // поворот вокруг Y, как у mesh.rotation.y = rot
+        v.set(cx + x * cs + z * sn, y, cz - x * sn + z * cs).project(cam);
+        if (v.z > 1 || Math.abs(v.x) > 0.9 || v.y > 0.88 || v.y < -0.8) return false;
+      }
+      return true;
+    };
+    let W = max; while (W > 12 && !fits(W)) W -= 1;
+    return W;
   }
 
   /** Один круг «показать место — дождаться постановки — дождаться завершения» (стройку можно отменить — тогда место снова светится). */
@@ -596,7 +622,6 @@ export class Tutorial {
     this.villagers = [capper, ...this.villagers.filter(v => v !== capper)];
     this.names.peasant = capper.name;
     this.follow = () => ({ x: capper.x, z: capper.z });
-    g.cam.td = 24; g.cam.tp = 0.62;
     // остальные подходят к идолу и стоят рядом
     const others = g.units.filter(u => !u.dead && u.team === 'player' && u !== capper);
     // справа от идола (поселенец строит его слева): дуга вокруг, чтобы не толпиться у мастера
@@ -606,20 +631,22 @@ export class Tutorial {
     this.follow = null; g.cam.tx = p.x; g.cam.tz = p.z;
     await this.until(() => others.every(u => dist(u.x, u.z, p.x, p.z) < 7.5), 14);
     this.holdUnits(true, capper); // дальше все стоят на месте: на разбойников не бегут, пока не кончится разговор
-    await this.wait(1.6);
-    // шайка выходит на открытое место (без деревьев), справа в кадре — чтобы и наши, и разбойники поместились в обычный план
+    await this.until(() => z.capT >= 0.45, 8); // идол вырастает
+    await this.wait(0.8);
+    await this.townScene(); // небольшая сценка: затемнение, леса на месте Градницы, реплика крестьянина
+    // шайка выходит из тумана с верхней части карты и останавливается на открытом месте напротив наших
     const spot = this.openApproach(p);
     this.bandits = [];
     for (let i = 0; i < 4; i++) {
       const u = g.spawnUnit('bandit', 'enemy', spot.sx + (i % 2) * 1.6 - 0.8, spot.sz + Math.floor(i / 2) * 1.6 - 0.8);
       u.maxHp = u.hp = 72; u.order = { type: 'none' }; u.flags.scripted = true; u.home = { x: p.x, z: p.z };
+      u.group.visible = g.cellVisible(u.x, u.z); // пока шайка в тумане — её не видно
       const side = (i - 1.5) * 1.9; // стоят шеренгой, лицом к нашим
       orderMove(g, u, spot.ex + spot.px * side, spot.ez + spot.pz * side, true);
       this.bandits.push(u);
     }
     g.notify('На поляну выходят вооружённые люди!', 'bad', true);
     this.follow = () => { const b = this.bandits[0]; return b ? { x: (b.x + p.x) / 2, z: (b.z + p.z) / 2 } : null; };
-    g.cam.td = 30; g.cam.tp = 0.8;
     await this.until(() => this.bandits.every(b => !b.path.length), 24);
     this.follow = null; this.stopBandits();
     // кадр: обычный масштаб, в нём — и наши (у идола), и разбойники; камера больше не двигается до конца разговора
@@ -627,8 +654,8 @@ export class Tutorial {
     const all = [...mineNow, ...this.bandits];
     let mx = 0, mz = 0; for (const u of all) { mx += u.x; mz += u.z; } mx /= all.length; mz /= all.length;
     const yaw = g.cam.ty; // сдвиг к камере: действующие лица оказываются выше панели диалога
-    g.cam.td = 30; g.cam.tp = 0.8; g.cam.tx = mx + Math.sin(yaw) * 2.6; g.cam.tz = mz + Math.cos(yaw) * 2.6;
-    this.focusSpeakers = false;
+    g.cam.td = STD_TD; g.cam.tp = STD_TP; g.cam.tx = mx + Math.sin(yaw) * 2.6; g.cam.tz = mz + Math.cos(yaw) * 2.6;
+    
     await this.say([
       { who: 'bandit', text: 'Эй! А ну стоять!' },
       { who: 'militia', text: 'Вы кто такие? Назовитесь!' },
@@ -643,33 +670,88 @@ export class Tutorial {
       { who: 'peasant', text: 'Что же теперь будет?!' },
       { who: 'druzhinnik', text: 'Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!' },
     ]);
-    this.focusSpeakers = false; // кино продолжается: сразу за разговором — схватка (камера приблизится в beginFight)
+    // кино продолжается: сразу за разговором — схватка (камера приблизится в beginFight)
   }
-  /** Выход шайки: точка появления на открытой земле (без деревьев поблизости и на пути), точка остановки напротив наших и «вдоль строя» (px, pz). */
+  /** Сценка перед появлением шайки: экран темнеет, на месте будущей Градницы — строительные леса (как при стройке зданий),
+   *  крестьянин говорит о будущем Граде, затем камера возвращается к идолу. */
+  private async townScene() {
+    const g = this.g, th = g.townhall, c = g.cam;
+    this.follow = null;
+    const back = { x: c.tx, z: c.tz };
+    await this.fadeTo(1, 1100);
+    const grp = makeScaffold(th.w * CS * 0.95, th.h * CS * 0.95, Math.min(7.5, Math.max(2.2, th.top * 0.85)));
+    grp.position.set(th.x, th.group.position.y, th.z);
+    g.scene.add(grp); this.scaf = { grp, t: 0, to: 1 };
+    c.td = STD_TD; c.tp = STD_TP; g.centerOn(th.x, th.z, true);
+    await this.wait(0.6);
+    await this.fadeTo(0, 1300);
+    await this.wait(1.6); // леса поднимаются на глазах
+    await this.say([{ who: 'peasant', text: 'Наш Град будет прекрасен!' }]);
+    await this.fadeTo(1, 900);
+    g.centerOn(back.x, back.z, true);
+    await this.wait(0.5);
+    await this.fadeTo(0, 1300);
+    await this.wait(0.8);
+  }
+
+  /** Весь отряд встаёт кучкой у самой границы поляны (на стороне побережья): до идола идти недалеко. Вызывается, пока камера далеко. */
+  private gatherAtBorder(bp: { x: number; z: number }) {
+    const g = this.g, w = g.world, cx = bp.x - 0.4, cz = bp.z;
+    const taken: { x: number; z: number }[] = [];
+    const free = (x: number, z: number) => !g.blockedFor(x, z, false) && w.heightAt(x, z) > 0.35 && w.zoneAt(x, z) === 0 && taken.every(t => dist(t.x, t.z, x, z) > 1.2);
+    g.units.filter(u => !u.dead && u.team === 'player').forEach((u, i) => {
+      let placed = false;
+      for (let ring = 0; ring < 8 && !placed; ring++) for (let k = 0; k < 14 && !placed; k++) {
+        const a = i * 2.4 + k * 0.9 + ring * 0.7, r = 0.6 + ring * 1.1;
+        const x = cx + Math.cos(a) * r * 1.2, z = cz + Math.sin(a) * r;
+        if (!free(x, z)) continue;
+        taken.push({ x, z }); u.x = x; u.z = z; u.y = Math.max(0, w.heightAt(x, z)); placed = true;
+      }
+      u.path = []; u.pi = 0; u.order = { type: 'none' }; u.state = 'idle'; u.target = null;
+      u.rot = Math.PI / 2 + ((i % 4) - 1.5) * 0.12; // лицом к поляне
+      u.home = { x: u.x, z: u.z }; u.flags.park = { x: u.x, z: u.z };
+      u.group.position.set(u.x, u.y, u.z); u.group.rotation.y = u.rot;
+    });
+  }
+
+  /** Выход шайки из тумана: идёт с верхней части карты (сверху экрана). Точка появления — в тумане за краем открытой земли,
+   *  точка остановки — на открытом месте напротив наших, «вдоль строя» — (px, pz). Деревья на пути шайки вырубаются. */
   private openApproach(p: { x: number; z: number }) {
     const g = this.g, w = g.world, yaw = g.cam.ty;
     const rx = Math.cos(yaw), rz = -Math.sin(yaw), ux = -Math.sin(yaw), uz = -Math.cos(yaw); // экранные «вправо» и «вверх» на земле
-    const want = Math.atan2(rz * 0.9 + uz * 0.35, rx * 0.9 + ux * 0.35);                  // правее и чуть выше центра экрана
-    const trees = w.trees.filter(t => t.amt > 0);
+    const want = Math.atan2(uz * 0.95 + rz * 0.2, ux * 0.95 + rx * 0.2);                    // вверх по экрану, чуть правее центра
+    const trees = w.trees.filter(t => t.amt > 0 && !t.scn);
     const clear = (x: number, z: number, r: number) => !trees.some(t => Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && dist(t.x, t.z, x, z) < r);
     const walk = (x: number, z: number) => !g.blockedFor(x, z, true) && w.heightAt(x, z) > 0.45;
-    let best: { sx: number; sz: number; ex: number; ez: number; px: number; pz: number } | null = null, bs = 1e9;
-    for (let da = 0; da <= 1.6; da += 0.08) for (const sg of [1, -1]) {
-      const a = want + da * sg;
-      const ex = p.x + Math.cos(a) * 12.5, ez = p.z + Math.sin(a) * 12.5;   // остановка: на ≈12 ед. от идола — ближе к нашим, чем раньше
-      const sx = p.x + Math.cos(a) * 25, sz = p.z + Math.sin(a) * 25;       // появление: чуть дальше края кадра
-      if (!walk(ex, ez) || !walk(sx, sz) || !clear(ex, ez, 4.5) || !clear(sx, sz, 4.5)) continue;
+    const seen = (x: number, z: number) => g.cellVisible(x, z);
+    type Ap = { sx: number; sz: number; ex: number; ez: number; px: number; pz: number };
+    let best: Ap | null = null, bs = 1e9;
+    for (let da = 0; da <= 1.5; da += 0.08) for (const sg of [1, -1]) {
+      const a = want + da * sg, ca = Math.cos(a), sa = Math.sin(a);
+      const ex = p.x + ca * 12.5, ez = p.z + sa * 12.5;      // остановка: на ≈12 ед. от идола
+      if (!walk(ex, ez) || !seen(ex, ez) || !clear(ex, ez, 4.5)) continue;
+      let d0 = 0; for (let d = 14; d <= 56; d += 1) { const x = p.x + ca * d, z = p.z + sa * d; if (!seen(x, z)) { d0 = d; break; } }
+      if (!d0) continue;
+      const D = Math.min(58, d0 + 5), sx = p.x + ca * D, sz = p.z + sa * D;
+      if (!walk(sx, sz)) continue;
       let ok = true;
-      for (let k = 1; k < 10 && ok; k++) { const x = lerp(sx, ex, k / 10), z = lerp(sz, ez, k / 10); ok = walk(x, z) && clear(x, z, 2.4); }
-      for (let k = -2; k <= 2 && ok; k++) { const x = ex - Math.sin(a) * k * 1.9, z = ez + Math.cos(a) * k * 1.9; ok = walk(x, z) && clear(x, z, 1.6); } // место под шеренгу
+      for (let d = 13; d <= D && ok; d += 1.5) { const x = p.x + ca * d, z = p.z + sa * d; ok = walk(x, z) && (!seen(x, z) || clear(x, z, 2.4)); }
+      for (let k = -2; k <= 2 && ok; k++) { const x = ex - sa * k * 1.9, z = ez + ca * k * 1.9; ok = walk(x, z) && clear(x, z, 1.6); } // место под шеренгу
       if (!ok) continue;
-      if (da < bs) { bs = da; best = { sx, sz, ex, ez, px: -Math.sin(a), pz: Math.cos(a) }; }
+      if (da < bs) { bs = da; best = { sx, sz, ex, ez, px: -sa, pz: ca }; }
     }
-    if (best) return best;
-    // запасной вариант: прежняя точка со стороны леса
-    const a0 = want; let sx = p.x + Math.cos(a0) * 25, sz = p.z + Math.sin(a0) * 25;
-    for (let r = 25; r > 14; r -= 1) { const x = p.x + Math.cos(a0) * r, z = p.z + Math.sin(a0) * r; if (walk(x, z)) { sx = x; sz = z; break; } }
-    return { sx, sz, ex: p.x + Math.cos(a0) * 12.5, ez: p.z + Math.sin(a0) * 12.5, px: -Math.sin(a0), pz: Math.cos(a0) };
+    if (!best) { // запасной вариант: прямо «сверху», как есть
+      const ca = Math.cos(want), sa = Math.sin(want); let D = 44;
+      for (let d = 44; d > 14; d -= 1) if (walk(p.x + ca * d, p.z + sa * d)) { D = d; break; }
+      best = { sx: p.x + ca * D, sz: p.z + sa * D, ex: p.x + ca * 12.5, ez: p.z + sa * 12.5, px: -sa, pz: ca };
+    }
+    // расчищаем дорогу шайки: деревья вдоль пути (в том числе в тумане, у кромки) исчезают
+    const len = dist(best.sx, best.sz, best.ex, best.ez), n = Math.ceil(len / 1.5);
+    for (let k = 0; k <= n; k++) {
+      const x = lerp(best.sx, best.ex, k / n), z = lerp(best.sz, best.ez, k / n);
+      for (const t of trees) if (t.amt > 0 && Math.abs(t.x - x) < 2.2 && Math.abs(t.z - z) < 2.2 && dist(t.x, t.z, x, z) < 2.2) { t.amt = 0; w.updateTree(t, g.seasonF % 4); }
+    }
+    return best;
   }
 
   private stopBandits() { for (const b of this.bandits) { b.path = []; b.order = { type: 'none' }; b.state = 'idle'; } }

@@ -70,7 +70,7 @@ function Dialogue({ g }: { g: Game }) {
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="flex items-baseline gap-2 mb-1.5">
             <span className="font-title text-[21px] tracking-wide" style={{ color: evil ? '#ff9a8a' : '#f3d27a' }}>{WHO_TITLE[d.who]}</span>
-            {d.name && d.who !== 'bandit' && <span className="text-[13px] text-slate-300/80">· {d.name}</span>}
+            {d.name && d.who !== 'bandit' && <span className="font-title text-[18px] text-amber-50/95" style={{ textShadow: '0 1px 2px #000' }}>— {d.name}</span>}
           </div>
           <div className="text-[17px] leading-relaxed text-amber-50 whitespace-pre-line flex-1" style={{ textShadow: '0 1px 2px #000', minHeight: 62 }}>
             «{d.text.slice(0, shown)}<span className="opacity-0">{d.text.slice(shown)}</span>{done ? '»' : ''}
@@ -100,26 +100,26 @@ function Finale({ g }: { g: Game }) {
           <OrnBand cls="top" />
           <div className="vm-title-glow" />
           <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>ВЕЛЕС</span></div>
+          <div className="flex justify-center" style={{ margin: 'calc(var(--col) * .004) 0 calc(var(--col) * .03)', position: 'relative', zIndex: 2 }}>
+            <button onClick={leaveTutorial} className="font-title tracking-widest rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95 whitespace-nowrap"
+              style={{ fontSize: 'clamp(15px, calc(var(--col) * .03), 28px)', padding: '.5em 2em', opacity: btn ? 1 : 0, pointerEvents: btn ? 'auto' : 'none', transform: btn ? 'none' : 'translateY(12px)', transition: 'opacity 1.2s, transform 1.2s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
+              Начать приключение
+            </button>
+          </div>
           <OrnBand cls="bot" mini />
         </div>
-      </div>
-      <div className="absolute inset-x-0 flex justify-center" style={{ bottom: '15vh' }}>
-        <button onClick={leaveTutorial} className="font-title text-xl tracking-widest px-11 py-2.5 rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95"
-          style={{ opacity: btn ? 1 : 0, pointerEvents: btn ? 'auto' : 'none', transform: btn ? 'none' : 'translateY(12px)', transition: 'opacity 1.2s, transform 1.2s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
-          Начать приключение
-        </button>
       </div>
     </div>
   );
 }
 
-/** Слой обучения: затемнение, чёрные полосы заставок, диалог, финальный логотип, кнопка «Пропустить» */
+/** Слой обучения: затемнение, чёрные полосы заставок (на время диалога убираются — кадр не сужается), диалог, финальный логотип, кнопка «Пропустить» */
 export function TutorialLayer({ g }: { g: Game }) {
   const t = g.tut; if (!t) return null;
   return (
     <>
-      <div className="absolute inset-x-0 top-0 bg-black pointer-events-none" style={{ height: t.cine ? '11vh' : 0, transition: 'height .8s ease', zIndex: 70 }} />
-      <div className="absolute inset-x-0 bottom-0 bg-black pointer-events-none" style={{ height: t.cine ? '11vh' : 0, transition: 'height .8s ease', zIndex: 70 }} />
+      <div className="absolute inset-x-0 top-0 bg-black pointer-events-none" style={{ height: t.cine && !t.dlg ? '11vh' : 0, transition: 'height .8s ease', zIndex: 70 }} />
+      <div className="absolute inset-x-0 bottom-0 bg-black pointer-events-none" style={{ height: t.cine && !t.dlg ? '11vh' : 0, transition: 'height .8s ease', zIndex: 70 }} />
       {t.dlg && <Dialogue g={g} />}
       {!t.logo && (
         <button className="absolute left-2 top-[58px] pointer-events-auto flex items-center gap-1.5 text-[11.5px] text-slate-300/80 hover:text-amber-200 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 transition cursor-pointer"

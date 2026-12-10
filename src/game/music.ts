@@ -32,9 +32,9 @@ const MENU_TRACK = 'audio/music/veles-main-theme.mp3';
 const OST_TRACKS = [1, 2, 3, 4].map(i => `audio/music/veles-ost-${i}.mp3`);
 const NEW_KEY = 'veles-new-game'; // как в App.tsx / GameApp.tsx: страница перезапущена «Новой игрой» — меню пропущено
 
-const MENU_FADE_IN = 0.45;    // нарастание главной темы при открытии, сек (почти сразу: музыка не должна «раскачиваться»)
-const MENU_START = 2.5;       // в самом файле главной темы ≈2.6 с тишины в начале (и столько же в конце) — пропускаем её, музыка начинается сразу
-const MENU_TAIL = 2.5;        // тишина в конце файла: на круге перепрыгиваем её
+const MENU_FADE_IN = 0.04;    // нарастание главной темы при открытии, сек: практически мгновенно — вступление звучит сразу и целиком (раньше 0.45 с «съедали» тихое начало)
+const MENU_START = 2.565;     // в самом файле главной темы ≈2.574 с тишины в начале (и столько же в конце) — пропускаем её до первого звука, музыка начинается сразу
+const MENU_TAIL = 2.55;       // тишина в конце файла: на круге перепрыгиваем её
 const TITLE_AT = 143;         // с какой секунды главной темы начинается припев (2:23) — звучит на заставке с названием игры
 const TITLE_FADE_IN = 1.4;
 const TITLE_OST_OUT = 1.8;
@@ -399,6 +399,7 @@ export function initMusic() {
   menuCh = makeChan(false); // зацикливаем сами (wireMenu): у файла тишина в начале и в конце, штатный loop давал бы паузу на круге
   osts = [makeChan(false), makeChan(false)];
   menuCh.el.src = url(MENU_TRACK);
+  try { menuCh.el.currentTime = MENU_START; } catch { /* ignore */ } // позиция старта задаётся ещё до загрузки метаданных: play() начнёт сразу со звука, без тишины
   wireMenu(menuCh);
   osts.forEach(wire);
 

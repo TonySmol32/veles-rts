@@ -381,7 +381,7 @@ export class Flora {
       const items: { x: number; y: number; z: number; s: number; rot: number; c: C }[] = [];
       // обучающая карта: цветов на поляне заметно меньше, а красные (маки) растут редкими небольшими «островками» в разных частях поляны
       const tut = MAPCFG.tutorial, flowerKind = FLOWERS.includes(kind);
-      const target = tut && flowerKind ? Math.round(rule.target * (kind === 'poppy' ? 0 : 0.28)) : rule.target;
+      const target = tut && flowerKind ? Math.round(rule.target * (kind === 'poppy' ? 0 : 0.28)) : tut && ['agaric', 'bolete', 'chanterelle'].includes(kind) ? 0 : rule.target; // в обучении грибы — только два отдельных (world.ts)
       if (tut && kind === 'poppy') this.poppyClusters(host, r, items);
       const tw = rule.tints.reduce((s, t) => s + t.w, 0), tints = rule.tints.map(t => ({ c: hexC(t.c), w: t.w }));
       for (let tries = 0; tries < 60000 && items.length < target; tries++) {

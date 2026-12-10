@@ -1096,10 +1096,12 @@ export class Game {
   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   updateFog(force = false) {
     const f = this.world.fog;
-    if (this.tut) { // в обучении тумана войны нет: всё видно и разведано
-      f.visible.fill(1); f.explored.fill(1); f.refresh(force);
-      for (const z of this.zones) z.explored = 1;
-      for (const u of this.units) u.group.visible = u.team === 'player' ? !u.flags.inTower : true;
+    if (this.tut) { // в обучении открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
+      const zg = this.world.zoneGrid;
+      for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
+      f.refresh(force);
+      this.zones.forEach((z, i) => { z.explored = i <= 1 ? 1 : 0; });
+      for (const u of this.units) u.group.visible = u.team === 'player' ? !u.flags.inTower : this.cellVisible(u.x, u.z); // враги и павшие видны только на открытой земле: шайка выходит из тумана
       return;
     }
     f.visible.fill(0);
@@ -1141,13 +1143,24 @@ export class Game {
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
     this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
-    if (this.shake > 0.001) { // дрожь камеры (заставки обучения): лёгкое дрожание положения при неподвижной точке обзора
+    // Землетрясение (заставки обучения): трясётся сама земля — весь кадр сдвигается разом (и камера, и точка обзора),
+    // толчки идут сериями: плавная качка вдоль земли, резкие рывки, вертикальные подскоки и лёгкий крен.
+    let qx = 0, qy = 0, qz = 0, qroll = 0;
+    if (this.shake > 0.001) {
       const t = performance.now() / 1000, a = this.shake;
-      this.camera.position.x += (Math.sin(t * 47.3) + Math.sin(t * 29.1 + 1.3)) * 0.5 * a;
-      this.camera.position.y += (Math.sin(t * 53.7 + 0.4) + Math.sin(t * 37.9)) * 0.5 * a;
-      this.camera.position.z += (Math.sin(t * 41.1 + 2.1) + Math.sin(t * 23.7)) * 0.5 * a;
+      const burst = 0.55 + 0.45 * Math.max(0, Math.sin(t * 2.3) * Math.sin(t * 3.7 + 1.0) + 0.25); // серии толчков: то сильнее, то тише
+      const hi = Math.sin(t * 31.0) * Math.sin(t * 7.9 + 0.5);                                      // мелкая дрожь поверх (гул)
+      const sway = Math.sin(t * 5.3) * 0.55 + Math.sin(t * 9.1 + 1.7) * 0.35;                       // медленная качка
+      const jerk = Math.sin(t * 14.7 + 0.4) * Math.sin(t * 3.1);                                    // резкие рывки
+      const k = a * 3.0 * burst;
+      qx = (sway + jerk * 0.7 + hi * 0.25) * k;
+      qz = (Math.sin(t * 4.1 + 2.2) * 0.5 + Math.sin(t * 11.3 + 0.9) * 0.4 + hi * 0.2) * k * 0.7;
+      qy = (Math.sin(t * 19.3 + 1.1) * 0.5 + Math.sin(t * 27.7) * 0.3 + jerk * 0.5) * k * 0.45;
+      qroll = (Math.sin(t * 6.7 + 0.3) * 0.6 + jerk * 0.4) * a * 0.1 * burst;
+      this.camera.position.x += qx; this.camera.position.y += qy; this.camera.position.z += qz;
     }
-    this.camera.lookAt(c.x, gy, c.z);
+    this.camera.lookAt(c.x + qx, gy + qy, c.z + qz);
+    if (qroll) this.camera.rotateZ(qroll);
     // область карты теней подстраивается под зум: ближе камера — резче тени (карта та же, а покрывает меньше)
     const ext = clamp(c.dist * 0.85 + 10, 34, 72), sc = this.sun.shadow.camera;
     if (Math.abs(sc.right - ext) > 0.75) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); this.shForce = true; }

@@ -1184,9 +1184,13 @@ export class World {
       const b = makeBush(false); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.7 + r() * 0.6); this.props.add(b); this.deco.push(b);
     }
     // грибы
-    for (let i = 0; i < 70; i++) {
+    let mushN = 0; // обучающая карта: на поляне растут ровно два гриба
+    for (let i = 0; i < (MAPCFG.tutorial ? 4000 : 70); i++) {
+      if (MAPCFG.tutorial && mushN >= 2) break;
       const x = r() * W, z = r() * H; const zn = this.zoneAt(x, z);
       if (this.heightAt(x, z) < 0.3 || ![1, 5, 6].includes(zn) || r() > 0.5) continue;
+      if (MAPCFG.tutorial && (zn !== 1 || x < 70 || x > 100 || z < 40 || z > 74 || this.groveAt(x, z) > 0.3 || dist(x, z, 84, 57) < 7)) continue; // не в чаще, не у границы и не у идола
+      mushN++;
       const m = new THREE.Group(); const s = 0.5 + r() * 0.8;
       add(m, cylG(0.05, 0.07, 0.25, 5), M.white, 0, 0.12, 0); add(m, coneG(0.18, 0.15, 6), cm(zn === 6 ? 0x4ad8ff : 0xc23a2a, 0.6, zn === 6 ? 0x1a98d0 : undefined, zn === 6 ? 0.9 : 0), 0, 0.3, 0);
       m.position.set(x, this.heightAt(x, z), z); m.scale.setScalar(s); m.userData.noShadow = true; this.props.add(m); this.deco.push(m);
