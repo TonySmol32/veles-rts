@@ -12,7 +12,7 @@ import { newCombatState, type CombatState } from '../combat/combat';
 const BODY_R: Record<string, number> = { wolf: 0.3, boar: 0.32, bear: 0.55, leshy: 0.8, deer: 0.3 };
 
 export type Team = 'player' | 'enemy' | 'wild';
-export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number }
+export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number; fx?: number; fz?: number }
 
 let uid = 1;
 /** Счётчик id юнитов и зданий: сохранения выставляют его перед созданием сущности, чтобы она получила прежний id (см. save.ts) */

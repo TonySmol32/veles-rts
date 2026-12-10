@@ -7,7 +7,8 @@ import { lookU } from './look';
    1–2 минуты основной силы и такое же плавное затишье. Что меняется:
      • небо темнеет и затягивается серой дымкой, солнце тусклее (applyLighting);
      • струи дождя — один instanced-меш из лент, обращённых к камере (на любом зуме, привязаны к миру, а не к экрану);
-     • МОКРОТА (uWet): дома, деревья, юниты и земля темнеют и ловят отражение неба (look.ts, шейдер земли). Высыхает медленно (≈1.5 мин);
+     • МОКРОТА (uWet): темнеет только земля и трава (шейдер земли). Здания, деревья и юниты цвет НЕ меняют — на них (и на земле) вспыхивают
+       маленькие полупрозрачные брызги капель (look.ts, шейдер земли). Земля высыхает медленно (≈1.5 мин);
      • ЛУЖИ (uPud): на ровной земле в низинах растут тёмные «зеркальные» пятна с кругами от капель (шейдер земли, world.ts), после дождя усыхают.
    Всё считается шейдерами: 1 draw-call на струи, без новых источников света и текстур.
    ===================================================================== */
@@ -119,12 +120,13 @@ export class Rain {
     this.wet = rain > 0.02 ? Math.min(1, this.wet + dtReal * 0.05 * rain) : Math.max(0, this.wet - dtReal * 0.011);
     this.pud = rain > 0.05 ? Math.min(1, this.pud + dtReal * 0.018 * rain) : Math.max(0, this.pud - dtReal * 0.0075);
     if (snow > 0.05) { this.wet = Math.max(0, this.wet - dtReal * 0.1); this.pud = Math.max(0, this.pud - dtReal * 0.1); }
-    // круги на лужах — только при идущем дожде: как только ливень пошёл на спад, они быстро гаснут
-    this.ring += ((this.target > 0 ? this.intensity : 0) - this.ring) * Math.min(1, dtReal * 0.7);
+    // круги на лужах и брызги — только пока дождь идёт: как только ливень закончился (target = 0), они пропадают сразу, а не затухают вместе с ним
+    if (this.target > 0) this.ring += (this.intensity - this.ring) * Math.min(1, dtReal * 2.5); else this.ring = 0;
     if (this.ring < 0.004) this.ring = 0;
     RAIN_U.uRing.value = this.ring;
-    RAIN_U.uWet.value = this.wet; RAIN_U.uPud.value = this.pud; lookU.uWet.value = this.wet;
+    RAIN_U.uWet.value = this.wet; RAIN_U.uPud.value = this.pud;
     RAIN_U.uTime.value = (RAIN_U.uTime.value + dtReal) % 3000;
+    lookU.uSplash.value = this.ring; lookU.uSplT.value = RAIN_U.uTime.value;
     const U = this.U;
     this.mesh.visible = this.intensity > 0.01;
     if (this.mesh.visible) {

@@ -32,7 +32,12 @@ const MENU_TRACK = 'audio/music/veles-main-theme.mp3';
 const OST_TRACKS = [1, 2, 3, 4].map(i => `audio/music/veles-ost-${i}.mp3`);
 const NEW_KEY = 'veles-new-game'; // как в App.tsx / GameApp.tsx: страница перезапущена «Новой игрой» — меню пропущено
 
-const MENU_FADE_IN = 2.4;     // нарастание главной темы при открытии, сек
+const MENU_FADE_IN = 0.45;    // нарастание главной темы при открытии, сек (почти сразу: музыка не должна «раскачиваться»)
+const MENU_START = 2.5;       // в самом файле главной темы ≈2.6 с тишины в начале (и столько же в конце) — пропускаем её, музыка начинается сразу
+const MENU_TAIL = 2.5;        // тишина в конце файла: на круге перепрыгиваем её
+const TITLE_AT = 143;         // с какой секунды главной темы начинается припев (2:23) — звучит на заставке с названием игры
+const TITLE_FADE_IN = 1.4;
+const TITLE_OST_OUT = 1.8;
 const MENU_FADE_OUT = 3.2;    // затихание главной темы, когда началась загрузка
 const OST_DELAY = 1.1;        // OST начинает нарастать, когда главная тема уже наполовину стихла
 const OST_FADE_IN = 4.0;      // первое нарастание OST
@@ -48,7 +53,7 @@ const RETRY_MIN = 600;        // пауза перед повторной поп
 const RETRY_MAX = 15000;
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'] as const;
 
-type Mode = 'menu' | 'game';
+type Mode = 'menu' | 'game' | 'title';
 interface Chan {
   el: HTMLAudioElement;
   gain: GainNode | null;
@@ -81,7 +86,7 @@ const norm = (i: number) => ((i % N) + N) % N;
 const nextIdx = (i: number) => norm(i + 1);
 const deck = () => osts[cur];
 const idle = () => osts[1 - cur];
-const active = () => (mode === 'menu' ? menuCh : deck());
+const active = () => (mode === 'game' ? deck() : menuCh);
 const allChans = () => [menuCh, ...osts];
 const canTry = () => performance.now() >= nextTryAt;
 const backoff = () => Math.min(RETRY_MAX, RETRY_MIN * Math.pow(1.7, Math.min(failures, 10)));
@@ -150,13 +155,35 @@ function startChan(ch: Chan, fadeSec: number, delay = 0) {
   ch.el.play().catch(() => { /* автозапуск запрещён — повторим с первого жеста (слушатели остаются) */ });
 }
 
+/* ---------- предзагрузка треков целиком ---------- */
+const blobs = new Map<number, string>();   // номер трека → blob:-адрес уже скачанного файла
+const fetching = new Set<number>();
+const fetchBad = new Map<number, number>(); // трек не скачался — до этого момента не пробуем снова
+const trackSrc = (i: number) => blobs.get(norm(i)) ?? url(OST_TRACKS[norm(i)]);
+/** Скачивает трек целиком в память. Готовый blob подставляется в свободную деку — стык не зависит от сети. */
+async function prefetch(i: number) {
+  i = norm(i);
+  if (blobs.has(i) || fetching.has(i) || performance.now() < (fetchBad.get(i) ?? 0)) return;
+  fetching.add(i);
+  try {
+    const r = await fetch(url(OST_TRACKS[i]));
+    if (!r.ok) throw new Error(String(r.status));
+    const b = new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' });
+    blobs.set(i, URL.createObjectURL(b));
+    // дека, которая ждёт именно этот трек и ещё не играет, переключается на локальную копию
+    const nx = osts.length ? idle() : null;
+    if (nx && mode === 'game' && nx.idx === i && nx.el.paused && !xf.active) { nx.el.src = blobs.get(i)!; }
+  } catch { fetchBad.set(i, performance.now() + 15000); /* сеть подвела — трек доиграется потоком, попробуем ещё раз позже */ }
+  finally { fetching.delete(i); }
+}
+
 function setTrack(ch: Chan, i: number) {
   ch.idx = norm(i); ch.badUntil = 0;
-  ch.el.src = url(OST_TRACKS[ch.idx]);
+  ch.el.src = trackSrc(ch.idx);
 }
 /** загрузить тот же файл заново (после ошибки / зависания), по возможности продолжив с места at */
 function reload(ch: Chan, at = 0) {
-  ch.el.src = url(ch === menuCh ? MENU_TRACK : OST_TRACKS[ch.idx]);
+  ch.el.src = ch === menuCh ? url(MENU_TRACK) : trackSrc(ch.idx);
   if (at > 1) {
     const want = ch.el.src;
     ch.el.addEventListener('loadedmetadata', () => { if (ch.el.src === want) { try { ch.el.currentTime = at; } catch { /* ignore */ } } }, { once: true });
@@ -172,7 +199,8 @@ function trackDur(ch: Chan): number {
 /** подгрузить в свободную деку следующий трек (preload = 'auto': браузер качает файл заранее) */
 function prepareNext() {
   const nx = idle(), want = nextIdx(deck().idx);
-  if ((nx.idx !== want || nx.el.error) && performance.now() >= nx.badUntil) setTrack(nx, want);
+  void prefetch(want);
+  if ((nx.idx !== want || nx.el.error) && performance.now() >= nx.badUntil && (blobs.has(want) || !fetching.has(want))) setTrack(nx, want);
 }
 
 /* ---------- стык треков ---------- */
@@ -253,6 +281,15 @@ function wire(ch: Chan) {
   el.addEventListener('error', () => { if (ch !== deck()) ch.badUntil = performance.now() + 4000; }); // запасная дека: повторим позже; текущую лечит «сторож»
 }
 
+/** Главная тема: пропускаем тишину в начале файла и сами зацикливаем без паузы на стыке. */
+function wireMenu(ch: Chan) {
+  const el = ch.el;
+  const toStart = () => { try { el.currentTime = MENU_START; } catch { /* ignore */ } };
+  el.addEventListener('loadedmetadata', () => { if (mode !== 'title' && el.currentTime < MENU_START) toStart(); });
+  el.addEventListener('timeupdate', () => { if (isFinite(el.duration) && el.duration > 20 && el.currentTime >= el.duration - MENU_TAIL && !el.paused) toStart(); });
+  el.addEventListener('ended', () => { if (mode === 'game') return; toStart(); el.play().catch(() => { /* ждём жеста */ }); });
+}
+
 /** запускает нужный канал, если музыка включена и браузер разрешил */
 function tryPlay() {
   if (!wanted()) return;
@@ -319,6 +356,24 @@ export function startGameMusic() {
   if (wanted()) startChan(deck(), OST_FADE_IN, menuCh.el.paused ? 0 : OST_DELAY);
 }
 
+/** Заставка с названием игры (конец обучения): OST плавно уходит, главная тема включается с припева (≈ 2:23). */
+export function startTitleMusic(at = TITLE_AT) {
+  if (!inited || mode === 'title') return;
+  abortXfade();
+  mode = 'title';
+  for (const ch of osts) {
+    if (ch.el.paused) continue;
+    ramp(ch, 0, TITLE_OST_OUT, { equalPower: true });
+    window.setTimeout(() => { if (mode === 'title') ch.el.pause(); }, (TITLE_OST_OUT + 0.3) * 1000);
+  }
+  const m = menuCh;
+  stopTimer(m);
+  try { m.el.currentTime = at; } catch { /* метаданные ещё не пришли — currentTime применится после загрузки */ }
+  const want = m.el.src;
+  if (m.el.readyState < 1) m.el.addEventListener('loadedmetadata', () => { if (mode === 'title' && m.el.src === want && m.el.currentTime < at - 1) { try { m.el.currentTime = at; } catch { /* ignore */ } } }, { once: true });
+  if (wanted()) startChan(m, TITLE_FADE_IN);
+}
+
 /** вызывается один раз при старте приложения (main.tsx) */
 export function initMusic() {
   if (inited || typeof window === 'undefined') return;
@@ -329,9 +384,10 @@ export function initMusic() {
     master = ctx.createGain(); master.gain.value = userGain(); master.connect(ctx.destination);
     ctx.addEventListener('statechange', () => { if (ctx && ctx.state !== 'running' && wanted()) ctx.resume().catch(() => { /* ждём жеста */ }); });
   } catch { ctx = null; master = null; }
-  menuCh = makeChan(true);
+  menuCh = makeChan(false); // зацикливаем сами (wireMenu): у файла тишина в начале и в конце, штатный loop давал бы паузу на круге
   osts = [makeChan(false), makeChan(false)];
   menuCh.el.src = url(MENU_TRACK);
+  wireMenu(menuCh);
   osts.forEach(wire);
 
   // страница перезапущена «Новой игрой» / загрузкой сохранения: главного меню не было — сразу OST

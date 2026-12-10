@@ -559,6 +559,22 @@ export class World {
                 vec3 sky_ = fogColor * 0.7 + 0.015;
                 outgoingLight = mix(outgoingLight, sky_ * (0.45 + 0.55 * fr_) + ring_ * 0.2, gP_ * (0.22 + 0.5 * fr_ + ring_ * 0.25));
               }
+              // брызги дождя на земле: у каждой клетки сетки своя капля — кольцо и четыре летящие в стороны крошечные капельки, полупрозрачные и недолгие
+              {
+                float sk_ = uRingI * (1.0 - smoothstep(30.0, 75.0, distance(cameraPosition, vWPos))) * step(0.4, vWPos.y);
+                if (sk_ > 0.01) {
+                  vec2 sq_ = vWPos.xz * 3.0, sid_ = floor(sq_), sf_ = fract(sq_) - 0.5;
+                  float s1_ = fract(sin(dot(sid_, vec2(12.9898, 78.233))) * 43758.5453), s2_ = fract(sin(dot(sid_, vec2(39.3468, 11.135))) * 24634.6345), s3_ = fract(sin(dot(sid_, vec2(26.651, 91.17))) * 31415.9265);
+                  float sp_ = fract(uTimeR * (0.8 + 0.6 * s1_) + s2_);
+                  vec2 sc_ = (vec2(s1_, s3_) - 0.5) * 0.5;
+                  float ringS_ = smoothstep(0.05, 0.0, abs(length(sf_ - sc_) - (0.04 + sp_ * 0.22))) * (1.0 - sp_) * (1.0 - sp_);
+                  float crown_ = 0.0;
+                  for (int k = 0; k < 4; k++) { float an_ = s1_ * 6.28 + float(k) * 1.5708; crown_ += smoothstep(0.055, 0.0, length(sf_ - (sc_ + vec2(cos(an_), sin(an_)) * sp_ * 0.2))); }
+                  crown_ *= smoothstep(0.75, 0.0, sp_);
+                  float onS_ = step(s3_, 0.18 + 0.4 * uRingI);
+                  outgoingLight += vec3(0.8, 0.9, 1.0) * (ringS_ * 0.4 + crown_ * 0.5) * onS_ * sk_ * 0.5;
+                }
+              }
               vec4 bd_ = texture2D(uBorder, vec2(vWPos.x / uWorld.x, 1.0 - vWPos.z / uWorld.y));
               outgoingLight = mix(outgoingLight, bd_.rgb, bd_.a);
             }

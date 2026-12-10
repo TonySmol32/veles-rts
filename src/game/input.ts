@@ -224,7 +224,7 @@ export class Input {
     this.makeGhost(id, def);
   }
   /** призрак здания: клон готового шаблона (модель + призрачный материал, без окон, света и плоских накладок) */
-  private ghostFor(id: string): THREE.Group | null {
+  ghostFor(id: string): THREE.Group | null {
     let t = this.ghostTpl.get(id);
     if (!t) {
       const grp = makeBuildingModel(id);

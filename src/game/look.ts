@@ -28,8 +28,10 @@ export const lookU = {
   uAoK: { value: 1 },
   /** сила «рисованности» текстур */
   uPaint: { value: 1 },
-  /** мокрота (0…1): после дождя дома, деревья и юниты темнеют и получают влажный блик (rain.ts) */
-  uWet: { value: 0 },
+  /** сила брызг дождя 0…1 (rain.ts): на крышах, стенах и юнитах вспыхивают маленькие полупрозрачные капли. Цвет поверхностей дождь НЕ меняет. */
+  uSplash: { value: 0 },
+  /** время для анимации брызг, сек */
+  uSplT: { value: 0 },
 };
 const blank = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
 blank.needsUpdate = true;
@@ -45,8 +47,9 @@ export function setHeightField(hv: Float32Array, w: number, h: number) {
 }
 
 const GLSL_LOOK = `
-uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange; uniform vec3 uRimCol; uniform vec3 uSunW; uniform vec3 uSunC; uniform float uAoK; uniform float uPaint; uniform float uWet;
+uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange; uniform vec3 uRimCol; uniform vec3 uSunW; uniform vec3 uSunC; uniform float uAoK; uniform float uPaint; uniform float uSplash; uniform float uSplT;
 float lkH_(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+float lkH3_(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float lkN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(lkH_(i), lkH_(i + vec2(1.0, 0.0)), f.x), mix(lkH_(i + vec2(0.0, 1.0)), lkH_(i + vec2(1.0, 1.0)), f.x), f.y); }
 `;
@@ -84,12 +87,22 @@ const RIM_AO = `{
   float rimK_ = mix(0.4, 1.0, rimD_) * mix(1.0, rimD_, smoothstep(0.3, 0.75, Nw_.y));
   vec3 rim_ = uRimCol * (0.5 + 0.4 * Nw_.y * rimD_) + uSunC * (sunSide_ * sunSide_ * 0.2);
   outgoingLight += fr_ * rim_ * (0.3 + 0.7 * diffuseColor.rgb) * mix(0.3, 1.0, up0_) * rimK_;
-  // дождь: мокрые поверхности темнее, насыщеннее и ловят отражение неба
-  if (uWet > 0.001) {
-    float wk_ = uWet * smoothstep(-0.2, 0.5, hy_ + 0.3);
-    outgoingLight *= mix(1.0, 0.68, wk_);
-    float spec_ = pow(clamp(dot(reflect(-Vw_, Nw_), uSunW), 0.0, 1.0), 14.0);
-    outgoingLight += wk_ * ((uRimCol * 1.6 + 0.02) * (0.18 + 0.9 * fr_) * (0.4 + 0.6 * Nw_.y) + uSunC * spec_ * 0.22);
+  // дождь: цвет поверхностей не меняется — только мелкие полупрозрачные брызги капель, вспыхивающие на крышах, стенах и земле у построек
+  if (uSplash > 0.01) {
+    float sdst_ = distance(cameraPosition, vWPos);
+    float sk_ = uSplash * (1.0 - smoothstep(34.0, 80.0, sdst_)) * (0.4 + 0.6 * clamp(Nw_.y, 0.0, 1.0)) * smoothstep(-0.05, 0.25, hy_);
+    if (sk_ > 0.01) {
+      vec3 q_ = vWPos * 3.4, id_ = floor(q_), f_ = fract(q_);
+      float a1_ = lkH3_(id_), a2_ = lkH3_(id_ + 7.31), a3_ = lkH3_(id_ + 15.77);
+      float ph_ = fract(uSplT * (0.9 + 0.7 * a1_) + a2_);
+      vec3 c_ = vec3(0.25) + 0.5 * vec3(a1_, a2_, a3_);
+      float d_ = length(f_ - c_);
+      float rr_ = 0.05 + ph_ * 0.2;
+      float ring_ = smoothstep(0.045, 0.0, abs(d_ - rr_)) * (1.0 - ph_) * (1.0 - ph_);
+      float dot_ = smoothstep(0.1, 0.0, d_) * smoothstep(0.22, 0.0, ph_);
+      float on_ = step(a3_, 0.2 + 0.4 * uSplash);
+      outgoingLight += vec3(0.78, 0.88, 1.0) * (ring_ * 0.5 + dot_ * 0.7) * on_ * sk_ * 0.55;
+    }
   }
 }
 #include <opaque_fragment>`;

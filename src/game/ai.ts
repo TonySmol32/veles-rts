@@ -181,6 +181,7 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
   if (u.zoneT <= 0) { u.zoneT = 0.5; u.zone = g.world.zoneAt(u.x, u.z); }
   if (u.fleeT > 0) u.fleeT -= dt;
   u.lastHit += dt;
+  if (u.flags.hold && u.team === 'player') { u.state = 'idle'; u.path = []; return; } // «замри»: заставки обучения — войска и жители стоят там, где стояли
   if (u.team === 'player') { if (u.kind === 'villager') villagerAI(g, u, dt); else soldierAI(g, u, dt); }
   else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } if (u.flags.scripted) { if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; } else u.state = 'idle'; } else enemyAI(g, u, dt); } // scripted — «постановочные» разбойники обучения: идут по пути и никого не трогают, пока идёт заставка // тотем разбойников только стоит
   else wildAI(g, u, dt);
@@ -242,7 +243,7 @@ function villagerAI(g: Game, u: Unit, dt: number) {
   // Задание «захват земли» не теряется: если поселенца отвлекли (приказ «идти» выполнен, убегал от врага…), он возвращается занимать землю
   if (o.type === 'none' && u.kind === 'villager') {
     const cz = g.zones.find(z => z.capUnit === u);
-    if (cz) { const p = g.zonePoint(cz.def.id); u.order = { type: 'capture', zone: cz.def.id, x: p.x, z: p.z }; u.ws = 'go'; u.path = []; return; }
+    if (cz) { const p = g.captureStand(cz.def.id); u.order = { type: 'capture', zone: cz.def.id, x: p.x, z: p.z, fx: p.fx, fz: p.fz }; u.ws = 'go'; u.path = []; return; }
   }
   switch (o.type) {
     case 'move': { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; if (!m) { u.order = { type: 'none' }; if (!u.job) u.flags.park = { x: u.x, z: u.z }; } return; }
@@ -266,7 +267,9 @@ function villagerAI(g: Game, u: Unit, dt: number) {
       const m = u.path.length ? stepMove(g, u, dt) : false;
       if (m) { u.state = 'walk'; return; }
       if (dist(u.x, u.z, o.x!, o.z!) > 4) { moveTo(g, u, o.x!, o.z!); if (!u.path.length) u.flags.capturing = true; return; }
-      u.flags.capturing = true; u.state = 'work'; return;
+      u.flags.capturing = true; u.state = 'work';
+      if (o.fx !== undefined && o.fz !== undefined) face(u, o.fx, o.fz, dt); // смотрит на идол
+      return;
     }
   }
   if (u.job) { u.flags.park = undefined; u.flags.forageT = 0; u.flags.forageGo = false; workerAI(g, u, dt); return; }

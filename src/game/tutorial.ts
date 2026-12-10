@@ -3,10 +3,12 @@ import type { Game } from './game';
 import type { Unit } from './entities';
 import { BDEFS, type BDef } from './defs';
 import { CS, GW, GH } from './world';
-import { orderMove } from './ai';
+import { orderMove, orderAttack } from './ai';
 import { dist, lerp, clamp, rng } from './util';
 import { makeLadya, makeCamp, makePlank, makeBarrel, makeSack } from './tutorialProps';
 import { sfx } from './sfx';
+import { startTitleMusic } from './music';
+import { DragonShadow } from './dragon';
 
 /* =====================================================================
    Обучающий уровень «Высадка»: сценарий, заставки, подсказки и «режиссёр» боя.
@@ -66,6 +68,8 @@ export class Tutorial {
   private counters: { wood: number; stone: number; food: number } | null = null;
   private smokeSaved: number[][] = [];
   private started = false;
+  private dragon: DragonShadow | null = null;
+  private spotGhost: Record<string, THREE.Object3D> = {};
 
   constructor(g: Game) { this.g = g; }
 
@@ -111,9 +115,12 @@ export class Tutorial {
   private buildShore(r: () => number) {
     const g = this.g, w = g.world, sc = g.scene, xs = this.shoreX;
     const boat = makeLadya();
-    const bx = xs + 1.2, bz = 48;
-    boat.position.set(bx, Math.max(0.05, w.heightAt(bx, bz)) - 0.25, bz);
-    boat.rotation.set(0.04, Math.PI / 2 + 0.22, -0.1); // лежит носом к берегу
+    // ладья стоит на воде, в нескольких шагах от берега, — не сливается с песком и обломками
+    let bx = xs - 6, bz = 47;
+    for (let x = xs; x > 6; x -= 0.5) if (w.heightAt(x, bz) < -0.7) { bx = x - 3.2; break; }
+    const WATER = 0.23;
+    boat.position.set(bx, WATER - 0.56, bz);
+    boat.rotation.set(0.02, Math.PI / 2 + 0.16, -0.05);
     sc.add(boat);
     const ground = (x: number, z: number) => w.heightAt(x, z);
     const onLand = (x: number, z: number) => ground(x, z) > 0.32;
@@ -146,7 +153,7 @@ export class Tutorial {
     }
     if (hmax - hmin > 1.4) return false;
     const x = (cx + fw / 2) * CS, z = (cz + fh / 2) * CS;
-    return dist(x, z, this.campP.x, this.campP.z) > 10 && dist(x, z, this.idolP.x, this.idolP.z) > 7;
+    return dist(x, z, this.campP.x, this.campP.z) > 10 && dist(x, z, this.idolP.x, this.idolP.z) > 6.5;
   }
   /** подбирает по одному месту для лесопилки, фермы и каменоломни на поляне (поле — район 1) */
   private planSpots() {
@@ -163,7 +170,7 @@ export class Tutorial {
       this.plan[id] = best ?? { cx: 40, cz: 20, rot: 0 };
     };
     find('sawmill', [80, 40], (x, z) => { let n = 0; for (const t of trees) if (dist(x, z, t.x, t.z) < 12) n++; return Math.min(n, 14) * 1.2; });
-    find('farm', [76, 70], () => 0);
+    find('farm', [this.idolP.x - 5, this.idolP.z + 9], () => 0); // ферма — рядом с идолом, в центре поляны, а не на отшибе
     find('quarry', [96, 64], (x, z) => (w.nodes.some(n => n.kind === 'stone' && dist(n.x, n.z, x, z) < 11) ? 50 : 0));
   }
   /** Проверка постановки здания для Input.check: в обучении — только на светящееся место */
@@ -180,31 +187,43 @@ export class Tutorial {
   }
 
   /* ===================================================================== визуальные метки ===== */
+  /** мягкое свечение на земле под местом стройки (радиальный градиент вместо жёсткой рамки) */
   private glowTex(): THREE.CanvasTexture {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d')!;
-    const grd = c.createLinearGradient(0, 0, 128, 128); grd.addColorStop(0, 'rgba(255,214,110,.30)'); grd.addColorStop(1, 'rgba(255,170,60,.18)');
+    const grd = c.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grd.addColorStop(0, 'rgba(255,226,140,.55)'); grd.addColorStop(0.55, 'rgba(255,200,90,.28)'); grd.addColorStop(1, 'rgba(255,180,60,0)');
     c.fillStyle = grd; c.fillRect(0, 0, 128, 128);
-    c.shadowColor = 'rgba(255,220,120,1)'; c.shadowBlur = 10; c.strokeStyle = 'rgba(255,240,170,1)'; c.lineWidth = 6; c.strokeRect(4, 4, 120, 120);
-    c.shadowBlur = 0; c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.75)'; c.strokeRect(11, 11, 106, 106);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
   }
   private glow(obj: THREE.Object3D, mats: Glow['mats']): Glow { const o = { obj, mats }; this.glows.push(o); return o; }
   private dropGlow(o: Glow | undefined) { if (!o) return; this.g.scene.remove(o.obj); this.glows = this.glows.filter(x => x !== o); }
+  /** Место стройки: золотой «призрак» самого здания на нужной клетке + мягкое свечение земли и световой столб. */
   private showSpot(id: string) {
     const def = BDEFS[id], s = this.spots[id], g = this.g;
-    const [fw, fh] = def.size, x0 = (s.cx + fw / 2) * CS, z0 = (s.cz + fh / 2) * CS;
-    const geo = new THREE.PlaneGeometry(fw * CS, fh * CS, fw * 2, fh * 2).rotateX(-Math.PI / 2);
+    const [fw, fh] = def.size, x0 = (s.cx + fw / 2) * CS, z0 = (s.cz + fh / 2) * CS, y0 = g.world.heightAt(x0, z0);
+    const grp = new THREE.Group(), mats: Glow['mats'] = [];
+    // призрак здания (та же модель, что при установке, только золотая)
+    const ghost = g.input.ghostFor(id);
+    if (ghost) {
+      const gm = new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xffa928, emissiveIntensity: 0.75, transparent: true, opacity: 0.5, depthWrite: false });
+      ghost.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = gm; m.castShadow = false; m.receiveShadow = false; m.renderOrder = 9; } });
+      ghost.position.set(x0, y0, z0); grp.add(ghost); this.spotGhost[id] = ghost; mats.push({ m: gm, base: 0.52 });
+    }
+    // свечение на земле: плоскость по рельефу, мягкие края
+    const ext = Math.max(fw, fh) * CS * 1.5;
+    const geo = new THREE.PlaneGeometry(ext, ext, 14, 14).rotateX(-Math.PI / 2);
     const p = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) p.setY(i, g.world.heightAt(x0 + p.getX(i), z0 + p.getZ(i)) + 0.16);
-    const mat = new THREE.MeshBasicMaterial({ map: this.glowTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9 });
+    for (let i = 0; i < p.count; i++) p.setY(i, g.world.heightAt(x0 + p.getX(i), z0 + p.getZ(i)) + 0.14);
+    const mat = new THREE.MeshBasicMaterial({ map: this.glowTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 });
     const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x0, 0, z0); mesh.renderOrder = 8; mesh.frustumCulled = false;
-    const grp = new THREE.Group(); grp.add(mesh);
-    const bm = new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.8, 8, 14, 1, true), bm); beam.position.set(x0, g.world.heightAt(x0, z0) + 4, z0); beam.frustumCulled = false; grp.add(beam);
+    grp.add(mesh); mats.push({ m: mat, base: 0.85 });
+    const bm = new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.7, 9, 14, 1, true), bm); beam.position.set(x0, y0 + 4.5, z0); beam.frustumCulled = false; grp.add(beam);
+    mats.push({ m: bm, base: 0.2 });
     g.scene.add(grp);
-    this.spotObj[id] = this.glow(grp, [{ m: mat, base: 0.95 }, { m: bm, base: 0.26 }]);
+    this.spotObj[id] = this.glow(grp, mats);
   }
-  private hideSpot(id: string) { this.dropGlow(this.spotObj[id]); delete this.spotObj[id]; }
+  private hideSpot(id: string) { this.dropGlow(this.spotObj[id]); delete this.spotObj[id]; delete this.spotGhost[id]; }
   private beam(x: number, z: number): Glow {
     const g = this.g, grp = new THREE.Group();
     const bm = new THREE.MeshBasicMaterial({ color: 0xffd36a, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
@@ -262,6 +281,10 @@ export class Tutorial {
   private tick1(i: number, text?: string) { if (this.task?.items[i]) { this.task.items[i].done = true; if (text) this.task.items[i].text = text; } this.g.emit(); }
   private panTo(pts: [number, number][], dur: number) { this.pan = { pts, t: 0, dur }; return this.until(() => !this.pan); }
   private fadeTo(v: number, ms: number) { this.fade = v; this.fadeMs = ms; this.g.emit(); return this.wait(ms / 1000 + 0.05); }
+  /** «Замри»: войска и жители стоят там, где стояли (кроме except). Нужно на время заставок. */
+  private holdUnits(on: boolean, except?: Unit | null) {
+    for (const u of this.g.units) if (!u.dead && u.team === 'player' && u !== except) { u.flags.hold = on; if (on) { u.path = []; u.state = 'idle'; } }
+  }
   private stopAll() { for (const u of this.g.units) if (!u.dead && u.team === 'player' && !this.g.isCapturer(u)) { u.path = []; u.order = { type: 'none' }; u.state = 'idle'; } }
 
   /* ===================================================================== каждый кадр ===== */
@@ -281,6 +304,8 @@ export class Tutorial {
     // мерцание огня лагеря, пульсация светящихся меток
     const t = this.clock;
     for (const o of this.glows) { const k = 0.72 + 0.28 * Math.sin(t * 3.2); for (const m of o.mats) m.m.opacity = m.base * k; }
+    for (const id in this.spotGhost) this.spotGhost[id].visible = g.input.placing?.id !== id; // когда игрок уже держит своё здание — золотой призрак не нужен
+    if (this.dragon) { this.dragon.update(real); if (this.dragon.done) this.dragon = null; }
     this.flames.forEach((f, i) => { f.scale.y = 0.85 + Math.sin(t * 11 + i * 2) * 0.18 + Math.sin(t * 23 + i) * 0.08; f.scale.x = f.scale.z = 0.92 + Math.sin(t * 9 + i) * 0.1; });
     if (this.campLight) this.campLight.intensity = 1.3 + Math.sin(t * 13) * 0.25 + Math.sin(t * 31) * 0.1;
     // удержание захвата до конца схватки
@@ -357,22 +382,22 @@ export class Tutorial {
       'Выделите отряд (ЛКМ или рамкой) и правой кнопкой мыши отправьте к светящемуся столбу. Колесо — масштаб, WASD или края экрана — камера.');
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && dist(u.x, u.z, bp.x, bp.z) < 5.5));
     this.tick1(0); this.dropGlow(mark);
-    // заставка: камера пролетает над поляной
-    this.cine = true; this.stopAll(); g.input.clearSel(); g.input.cancelPlacing();
+    // заставка: войска замерли на месте, камера медленно и прямо плывёт к костру
+    this.cine = true; this.stopAll(); this.holdUnits(true); g.input.clearSel(); g.input.cancelPlacing();
     this.task = null; g.emit();
     await this.wait(0.3);
-    const fc = this.idolP;
-    g.cam.td = 26; g.cam.tp = 0.55;
-    await this.panTo([[bp.x, bp.z], [bp.x + 12, bp.z - 14], [fc.x + 4, fc.z - 22], [fc.x + 22, fc.z - 8], [fc.x + 20, fc.z + 14], [fc.x - 2, fc.z + 17], [fc.x + 4, fc.z + 2]], 15);
-    g.cam.ty = 0.9;
-    await this.wait(0.6);
-    this.focusSpeakers = true;
+    const fire = this.campP;
+    g.cam.td = 26; g.cam.tp = 0.62;
+    await this.wait(1.0);
+    await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 14);
+    await this.wait(0.8);
+    this.focusSpeakers = false; // камера остаётся у костра
     await this.say([{ who: 'druzhinnik', text: 'Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!' }]);
-    this.focusSpeakers = false;
     // барьер у поляны снят
     for (let i = 0; i < GW * GH; i++) if (w.zoneGrid[i] === 1) w.block[i] &= ~4;
     g.cam.ty = 0.55; g.cam.td = 32; g.cam.tp = 0.8; g.centerOn(bp.x - 4, bp.z, false);
-    await this.wait(1.2);
+    await this.wait(1.6);
+    this.holdUnits(false);
     this.cine = false;
 
     /* ---------- 3. Захват участка ---------- */
@@ -383,12 +408,11 @@ export class Tutorial {
     this.tick1(0);
     await this.captureScene();
 
-    /* ---------- 4. Бой ---------- */
-    this.setTask('Победите разбойников', ['Уничтожить шайку разбойников'],
-      'Выделите воинов (ополченцы и дружинник) и правой кнопкой мыши (или «Атака-марш») нападите на разбойников. Остальные жители держатся поодаль.');
+    /* ---------- 4. Бой: воины сами бросаются в схватку (это сцена, а не задание), жизней не видно ---------- */
     this.beginFight();
     await this.until(() => this.bandits.every(b => b.dead));
-    this.fightOn = false; this.tick1(0);
+    this.fightOn = false; this.follow = null;
+    for (const u of g.units) if (u.flags.noBar) u.flags.noBar = false;
     await this.wait(2.5);
     this.holdCapture = false;
     await this.until(() => g.zones[1].owner === 1, 25);
@@ -441,12 +465,37 @@ export class Tutorial {
     const th = g.townhall;
     th.group.visible = true; th.cd = 0; th.smokeAt = this.smokeSaved;
     g.puff(th.x, 1.5, th.z, 'dust', 26); g.shock.add(th.x, th.group.position.y, th.z, 24, 3.2);
-    g.cam.td = 36; g.cam.tp = 0.62; g.cam.ty = 0.5; g.centerOn(th.x, th.z + 2, true);
+    // камера «зависает» высоко над готовым городом и смотрит на него сверху
+    const town = g.buildings.filter(x => !x.dead && (x.done || x === th));
+    let cx = 0, cz = 0; for (const x of town) { cx += x.x; cz += x.z; } cx /= Math.max(1, town.length); cz /= Math.max(1, town.length);
+    const c = g.cam; c.ty = c.yaw = 0.5; c.td = c.dist = 66; c.tp = c.pitch = 1.02; g.centerOn(cx, cz, true);
     await this.wait(0.8); sfx.onBuilt(th);
     await this.fadeTo(0, 2000); await this.wait(1.2);
     this.focusSpeakers = false;
-    await this.say([{ who: 'druzhinnik', text: 'Вот и началась наша история. И история нового Града.\nДа здравствует Велес!' }]);
+    await this.say([
+      { who: 'druzhinnik', text: 'Вот и началась наша история. И история нового Града.' },
+      { who: 'peasant', text: 'Да здравствует Велес!' },
+    ]);
+    await this.wait(0.4);
+    await this.dragonPass(cx, cz);
+    await this.wait(0.8);
+    await this.say([
+      { who: 'peasant', text: 'Ох, чую я, ждёт нас большая беда...' },
+      { who: 'druzhinnik', text: 'Ждёт нас большое приключение!' },
+    ]);
+    // заставка с названием игры: звучит припев главной темы (с 2:23)
+    startTitleMusic();
+    await this.fadeTo(1, 1800);
     this.logo = true; g.emit();
+  }
+
+  /** По земле проходит огромная тень трёхголового змея — словно над землёй пролетел Змей Горыныч. */
+  private async dragonPass(cx: number, cz: number) {
+    const g = this.g, yaw = g.cam.ty, L = 125;
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw), ux = -Math.sin(yaw), uz = -Math.cos(yaw); // экранные «вправо» и «вверх» на земле
+    const dx = rx * 0.92 + ux * 0.38, dz = rz * 0.92 + uz * 0.38;
+    this.dragon = new DragonShadow(g.scene, [cx - dx * L, cz - dz * L], [cx + dx * L, cz + dz * L], 11, 12, 82);
+    await this.until(() => !this.dragon, 40);
   }
 
   /** Один круг «показать место — дождаться постановки — дождаться завершения» (стройку можно отменить — тогда место снова светится). */
@@ -457,7 +506,8 @@ export class Tutorial {
     for (;;) {
       this.spots[id] = this.plan[id]; this.showSpot(id);
       const s = this.spots[id], x = (s.cx + BDEFS[id].size[0] / 2) * CS, z = (s.cz + BDEFS[id].size[1] / 2) * CS;
-      g.centerOn(x, z); g.emit();
+      // камера подлетает к месту стройки: низко и близко, чтобы золотой призрак здания был хорошо виден
+      g.cam.td = 17; g.cam.tp = 0.9; g.centerOn(x, z + 1.5); g.emit();
       await this.until(() => !!exists());
       this.hideSpot(id); delete this.spots[id]; this.highlight = null; g.input.cancelPlacing();
       await this.until(() => { const b = exists(); return !b || b.done; });
@@ -490,12 +540,14 @@ export class Tutorial {
     g.cam.td = 24; g.cam.tp = 0.62;
     // остальные подходят к идолу и стоят рядом
     const others = g.units.filter(u => !u.dead && u.team === 'player' && u !== capper);
-    others.forEach((u, i) => { const a = Math.PI * 0.35 + (i / others.length) * Math.PI * 1.1, r = 3.4 + (i % 2) * 1.2; orderMove(g, u, p.x + Math.cos(a) * r, p.z + Math.sin(a) * r); });
+    // справа от идола (поселенец строит его слева): дуга вокруг, чтобы не толпиться у мастера
+    others.forEach((u, i) => { const a = -0.55 + (i / Math.max(1, others.length - 1) - 0.5) * 2.4, r = 4.2 + (i % 2) * 1.3; u.flags.hold = false; orderMove(g, u, p.x + Math.cos(a) * r, p.z + Math.sin(a) * r); });
     await this.until(() => capper.flags.capturing, 45);
     if (!z.banner) z.banner = g.makeBanner(p.x, p.z, true);
     this.follow = null; g.cam.tx = p.x; g.cam.tz = p.z;
-    await this.until(() => others.every(u => dist(u.x, u.z, p.x, p.z) < 7), 14);
-    await this.wait(3.2);
+    await this.until(() => others.every(u => dist(u.x, u.z, p.x, p.z) < 7.5), 14);
+    this.holdUnits(true, capper); // дальше все стоят на месте: на разбойников не бегут, пока не кончится разговор
+    await this.wait(1.6);
     // шайка из леса
     const a0 = -0.85; let sx = p.x + 24, sz = p.z - 20;
     for (let r = 24; r < 44; r += 2) {
@@ -506,16 +558,16 @@ export class Tutorial {
     for (let i = 0; i < 4; i++) {
       const u = g.spawnUnit('bandit', 'enemy', sx + (i % 2) * 2 - 1, sz + Math.floor(i / 2) * 2 - 1);
       u.maxHp = u.hp = 72; u.order = { type: 'none' }; u.flags.scripted = true; u.home = { x: p.x, z: p.z };
-      const a = a0 + (i - 1.5) * 0.28, rr = 5.6 + (i % 2) * 0.9;
+      const a = a0 + (i - 1.5) * 0.2, rr = 15 + (i % 2) * 1.4; // шайка останавливается далеко от идола и наших
       orderMove(g, u, p.x + Math.cos(a) * rr, p.z + Math.sin(a) * rr, true);
       this.bandits.push(u);
     }
     g.notify('Из леса выбегают вооружённые люди!', 'bad', true);
     this.follow = () => { const b = this.bandits[0]; return b ? { x: (b.x + p.x) / 2, z: (b.z + p.z) / 2 } : null; };
     g.cam.td = 28;
-    await this.until(() => this.bandits.every(b => dist(b.x, b.z, p.x, p.z) < 8.5), 16);
+    await this.until(() => this.bandits.every(b => !b.path.length || dist(b.x, b.z, p.x, p.z) < 15.5), 22);
     this.follow = null; this.stopBandits();
-    g.cam.tx = p.x; g.cam.tz = p.z; g.cam.td = 22;
+    g.cam.tx = lerp(p.x, this.bandits[0].x, 0.4); g.cam.tz = lerp(p.z, this.bandits[0].z, 0.4); g.cam.td = 30;
     this.focusSpeakers = true;
     await this.say([
       { who: 'bandit', text: 'Эй! А ну стоять!' },
@@ -531,14 +583,31 @@ export class Tutorial {
       { who: 'peasant', text: 'Что же теперь будет?!' },
       { who: 'druzhinnik', text: 'Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!' },
     ]);
-    this.focusSpeakers = false; this.cine = false;
-    g.cam.td = 28; g.cam.tp = 0.78; g.centerOn(p.x, p.z);
+    this.focusSpeakers = false; // кино продолжается: сразу за разговором — схватка
+    g.cam.td = 28; g.cam.tp = 0.78; g.centerOn(lerp(p.x, this.bandits[0].x, 0.45), lerp(p.z, this.bandits[0].z, 0.45));
   }
   private stopBandits() { for (const b of this.bandits) { b.path = []; b.order = { type: 'none' }; b.state = 'idle'; } }
   private beginFight() {
     const g = this.g;
     for (const m of this.militia) { m.maxHp = 34; m.hp = Math.min(m.hp, 34); }
-    for (const b of this.bandits) { b.flags.scripted = false; b.order = { type: 'raid', target: g.townhall }; b.home = { x: this.idolP.x, z: this.idolP.z }; }
+    this.holdUnits(false);
+    const mine = [...this.militia, this.druz].filter(u => u && !u.dead);
+    const nearest = (u: Unit, list: Unit[]) => list.filter(x => !x.dead).sort((a, b) => dist(a.x, a.z, u.x, u.z) - dist(b.x, b.z, u.x, u.z))[0] ?? null;
+    // обычная схватка: наши бегут на разбойников, разбойники — на них; жизни над головами скрыты
+    for (const b of this.bandits) {
+      b.flags.scripted = false; b.flags.noBar = true; b.order = { type: 'raid', target: g.townhall }; b.home = { x: this.idolP.x, z: this.idolP.z };
+      const t = nearest(b, mine); if (t) b.target = t;
+    }
+    for (const m of mine) { m.flags.noBar = true; m.selected = false; const t = nearest(m, this.bandits); if (t) orderAttack(g, m, t); }
     this.fightOn = true; this.fightAcc = 0; this.fightStart = this.clock;
+    // камера следит за схваткой
+    this.cine = true; this.task = null; g.emit();
+    g.cam.td = 26; g.cam.tp = 0.74;
+    this.follow = () => {
+      const all = [...this.bandits, ...mine].filter(u => !u.dead);
+      if (!all.length) return null;
+      let x = 0, z = 0; for (const u of all) { x += u.x; z += u.z; }
+      return { x: x / all.length, z: z / all.length };
+    };
   }
 }

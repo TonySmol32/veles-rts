@@ -1020,6 +1020,17 @@ export class Game {
     for (const i of c) { const x = ((i % GW) + 0.5) * CS, z = (((i / GW) | 0) + 0.5) * CS; const dd = dist(x, z, d.cx, d.cz); if (dd < bd && this.cellPassable(i % GW, (i / GW) | 0, false)) { bd = dd; best = i; } }
     return { x: ((best % GW) + 0.5) * CS, z: (((best / GW) | 0) + 0.5) * CS };
   }
+  /** Где поселенец стоит во время захвата. В обучении — слева от идола (чтобы не стоять внутри него); fx/fz — точка самого идола, на неё он смотрит. */
+  captureStand(zi: number) {
+    const p = this.zonePoint(zi);
+    if (!this.tut) return { x: p.x, z: p.z, fx: p.x, fz: p.z };
+    const yaw = this.cam.ty, lx = -Math.cos(yaw), lz = Math.sin(yaw); // «влево» на экране при текущем повороте камеры
+    for (const k of [2.3, 2.0, 2.7, 1.7]) {
+      const x = p.x + lx * k, z = p.z + lz * k;
+      if (!this.blockedFor(x, z, false) && this.world.heightAt(x, z) > 0.3) return { x, z, fx: p.x, fz: p.z };
+    }
+    return { x: p.x, z: p.z, fx: p.x, fz: p.z };
+  }
   startCapture(zi: number) {
     const err = this.captureCheck(zi);
     if (err) { this.notify(err, 'warn'); return false; }
@@ -1028,8 +1039,9 @@ export class Game {
     const u = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u)).sort((a, c) => dist(a.x, a.z, p.x, p.z) - dist(c.x, c.z, p.x, p.z))[0];
     this.addRes('silver', -z.def.cost, undefined, undefined, 'capture');
     z.capUnit = u; z.capT = 0;
-    u.order = { type: 'capture', zone: zi, x: p.x, z: p.z }; u.ws = 'go';
-    orderMove(this, u, p.x, p.z, true);
+    const st = this.captureStand(zi);
+    u.order = { type: 'capture', zone: zi, x: st.x, z: st.z, fx: st.fx, fz: st.fz }; u.ws = 'go';
+    orderMove(this, u, st.x, st.z, true);
     this.notify(`Поселенец отправлен занять «${z.def.name}»`, 'info');
     return true;
   }
@@ -1243,7 +1255,7 @@ export class Game {
       if (z.capUnit) {
         if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify('Поселенец погиб — захват сорван', 'bad'); }
         else if (z.capUnit.flags.capturing) {
-          z.capT += dt / 8;
+          z.capT += dt / (this.tut ? 3 : 8); // в обучении захват втрое быстрее
           if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
         }
       }
@@ -1530,7 +1542,7 @@ export class Game {
         if (step > 0) u.animate(step, mode);
         if (mode !== 'idle') dyn = true;
       }
-      const showBar = u.selected || u.hp < u.maxHp * 0.99;
+      const showBar = !u.flags.noBar && (u.selected || u.hp < u.maxHp * 0.99); // noBar — сюжетная схватка обучения: жизней не видно
       u.bar.visible = showBar && u.group.visible;
       if (showBar && inView) {
         setBar(u.bar, u.hp / u.maxHp);
