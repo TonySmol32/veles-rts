@@ -1174,14 +1174,18 @@ export class World {
       const a = r() * 6.28, rr = 3 + r() * 11;
       const x = 38 + Math.cos(a) * rr * 1.2, z = 24 + Math.sin(a) * rr;
       if (this.heightAt(x, z) < 0.3 || this.zoneAt(x, z) !== 1) continue;
-      const b = makeBush(i % 2 === 0); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.9 + r() * 0.6); b.rotation.y = r() * 6; this.props.add(b); this.deco.push(b);
+      const b = makeBush(i % 2 === 0); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.9 + r() * 0.6); b.rotation.y = r() * 6;
+      if (MAPCFG.tutorial) continue; // обучение: на поляне и побережье кустов нет (сквозь них проходят герои в заставках)
+      this.props.add(b); this.deco.push(b);
       if (i % 2 === 0) this.berrySpots.push({ x, z });
     }
     for (let i = 0; i < 40; i++) {
       const x = r() * W, z = r() * H; if (this.heightAt(x, z) < 0.3 || r() > 0.4) continue;
       const zn = this.zoneAt(x, z); if (zn === 3 || zn === 4 || zn === 7) continue;
       if (dist(x, z, 40, 62) < 10) continue;
-      const b = makeBush(false); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.7 + r() * 0.6); this.props.add(b); this.deco.push(b);
+      const b = makeBush(false); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.7 + r() * 0.6);
+      if (MAPCFG.tutorial && zn <= 1) continue; // обучение: кустов на побережье и на поляне нет (сквозь них проходят герои в заставках)
+      this.props.add(b); this.deco.push(b);
     }
     // грибы
     let mushN = 0; // обучающая карта: на поляне растут ровно два гриба

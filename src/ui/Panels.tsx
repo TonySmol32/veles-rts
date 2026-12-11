@@ -484,7 +484,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
   const d = b.def;
   const free = g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
   const up = { wood: 40 * b.level, stone: 20 * b.level } as Record<Res, number>;
-  const canUp = b.done && b.level < 3;
+  const canUp = b.done && b.level < 3 && !g.tut; // в обучении улучшения зданий недоступны
   const dem = () => { if (b.type === 'townhall') return; g.refund(d.cost, 0.5); g.destroyBuilding(b, true); };
   return (
     <div className="flex gap-3.5 h-full">
