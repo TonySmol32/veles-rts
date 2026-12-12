@@ -9,13 +9,15 @@ import {
 import { oakParts } from './treegen';
 import { SNOW_U, TREE_U, GROUND_U, applySnow } from './fx';
 import { leafState, litterTexture, autumnProgress, autumnTint } from './leaves';
-import { SEASON_TINT, WATER_COLOR, ICE_COLOR, TREE_TINT, ROCK_DECOR, FLOWER_COLORS, GRASS_PROP, terrainTone } from './palette';
+import { SEASON_TINT, WATER_COLOR, ICE_COLOR, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTone } from './palette';
 import { makeKits, softPlant, NVAR, type Species, type TreeKit } from './trees';
 import { settings } from './settings';
 import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z } from './fog';
 import { setHeightField } from './look';
 import { RAIN_U } from './rain';
 import { Flora } from './flora';
+import { PlantMask } from './plantmask';
+import { Trample, bendShader } from './trample';
 import { blob, mergeAll, ramp, pal3, type ColorFn } from './stylize';
 
 export const W = 160, H = 110, CS = 2, GW = 80, GH = 55;
@@ -68,8 +70,9 @@ function grassStable(mat: THREE.Material) {
         #ifdef USE_SHADOWMAP
           worldPosition = wpSave_;
         #endif`);
+    bendShader(shader, 0.4); // пучки пригибаются под юнитами
   };
-  mat.customProgramCacheKey = () => key + '|grassStable';
+  mat.customProgramCacheKey = () => key + '|grassStable|bend';
   mat.needsUpdate = true;
   return mat;
 }
@@ -87,9 +90,17 @@ function snowSink(mat: THREE.Material) {
         float sg_ = smoothstep(sh_ * 0.55, sh_ * 0.55 + 0.35, 1.0 - uSnowG); sg_ = 1.0 - (1.0 - sg_) * (1.0 - sg_);
         transformed *= sg_;
       }
-      #include <project_vertex>`);
+      #include <project_vertex>`).replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
+          vec4 wpSave_ = worldPosition;
+          worldPosition = modelMatrix * (instanceMatrix * vec4(0.0, 0.12, 0.0, 1.0));
+        #endif
+        #include <shadowmap_vertex>
+        #ifdef USE_SHADOWMAP
+          worldPosition = wpSave_;
+        #endif`);
+    bendShader(shader, 0.5); // папоротники тоже пригибаются
   };
-  mat.customProgramCacheKey = () => key + '|snowSink';
+  mat.customProgramCacheKey = () => key + '|snowSink|bend';
   mat.needsUpdate = true;
   return mat;
 }
@@ -130,7 +141,10 @@ export class World {
   ];
   ponds = MAPCFG.tutorial ? [] as { x: number; z: number; r: number }[] : [{ x: 114, z: 99, r: 4.5 }, { x: 129, z: 86, r: 3.6 }, { x: 28, z: 32, r: 4.6 }];
   hSeed = 3;
-  flowersMesh!: THREE.InstancedMesh;
+  /** маски посадки: где можно расти растениям (вода, пляж, вытоптанное, постройки, ресурсы — нельзя) */
+  plant!: PlantMask;
+  /** карта пригибания травы: юниты оставляют в ней след, шейдеры растений его читают */
+  trample!: Trample;
   /** колоски, сизая и багряная трава, рогоз, цветы и грибы (flora.ts) */
   flora!: Flora;
   protGrove = MAPCFG.tutorial ? { x: -60, z: -60, r: 1 } : { x: 114, z: 56, r: 9 };
@@ -149,6 +163,8 @@ export class World {
     this.paintForestFloor();
     this.genNodes();
     this.genDecor();
+    this.trample = new Trample(W, H);
+    this.plant = new PlantMask(this, W, H);
     this.genGrass();
     this.genScatter();
     this.flora = new Flora(this);
@@ -161,7 +177,7 @@ export class World {
 
   /** Статичные меши с единичной матрицей не пересчитывают её каждый кадр. */
   private freezeStatics() {
-    const still: (THREE.Object3D | undefined)[] = [this.terrain, ...this.terrainChunks, ...this.grassChunks.map(c => c.mesh), this.flowersMesh, ...this.scatter.map(c => c.mesh), ...this.rockMeshes, ...this.tMesh, ...this.fMesh, ...this.farChunks];
+    const still: (THREE.Object3D | undefined)[] = [this.terrain, ...this.terrainChunks, ...this.grassChunks.map(c => c.mesh), ...this.scatter.map(c => c.mesh), ...this.rockMeshes, ...this.tMesh, ...this.fMesh, ...this.farChunks];
     for (const o of still) if (o) o.matrixAutoUpdate = false;
   }
 
@@ -1154,21 +1170,7 @@ export class World {
       this.rocks.push({ m, mat: d.matrix.toArray(), col: rc, x, y: h, z, r: 3.4 * s * Math.max(1, d.scale.y / s) });
       m.count++; n++;
     }
-    // цветы и грибы
-    const fl = new THREE.InstancedMesh(sphG(0.11, 0), new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true }), 900);
-    let fn = 0;
-    const palette = FLOWER_COLORS;
-    for (let i = 0; i < 4000 && fn < 900; i++) {
-      const x = r() * W, z = r() * H; const h = this.heightAt(x, z);
-      if (h < 0.3) continue;
-      const zn = this.zoneAt(x, z);
-      const want = zn === 1 ? 0.55 : zn === 0 ? 0.1 : zn === 8 ? 0.12 : 0.03;
-      if (r() > want) continue;
-      d.position.set(x, h + 0.12, z); d.rotation.set(0, 0, 0); d.scale.setScalar(0.6 + r() * 0.6); d.updateMatrix();
-      fl.setMatrixAt(fn, d.matrix); fl.setColorAt(fn, new THREE.Color(palette[Math.floor(r() * palette.length)])); fn++;
-    }
-    fl.count = fn; this.props.add(fl);
-    this.flowersMesh = fl;
+    // цветы и грибы — в flora.ts (раньше здесь были разбросанные цветные шарики: они читались как камушки)
     // кусты ягод
     for (let i = 0; i < 26; i++) {
       const a = r() * 6.28, rr = 3 + r() * 11;
@@ -1189,10 +1191,11 @@ export class World {
     }
     // грибы
     let mushN = 0; // обучающая карта: на поляне растут ровно два гриба
-    for (let i = 0; i < (MAPCFG.tutorial ? 4000 : 70); i++) {
+    for (let i = 0; i < (MAPCFG.tutorial ? 4000 : 220); i++) {
       if (MAPCFG.tutorial && mushN >= 2) break;
       const x = r() * W, z = r() * H; const zn = this.zoneAt(x, z);
       if (this.heightAt(x, z) < 0.3 || ![1, 5, 6].includes(zn) || r() > 0.5) continue;
+      if (!MAPCFG.tutorial && zn !== 6) continue; // обычные грибы теперь растут в flora.ts (у деревьев); здесь остались светящиеся синие в чаще
       if (MAPCFG.tutorial && (zn !== 1 || x < 70 || x > 100 || z < 40 || z > 74 || this.groveAt(x, z) > 0.3 || dist(x, z, 84, 57) < 7)) continue; // не в чаще, не у границы и не у идола
       mushN++;
       const m = new THREE.Group(); const s = 0.5 + r() * 0.8;
@@ -1470,17 +1473,20 @@ export class World {
     const d = new THREE.Object3D(); let n = 0; const cap = 7500; // пучков чуть больше, но каждый — из 9 изогнутых травинок
     // оттенки пучков: у каждого — свой тон (сочный, светло-салатовый, тёмный, сизоватый, жёлто-оливковый…)
     const TONES: [number, number, number][] = [[1, 1, 1], [1.14, 1.06, 0.74], [0.78, 0.92, 0.9], [0.92, 1.04, 1.16], [1.2, 1.0, 0.66], [0.7, 0.82, 0.7], [1.05, 1.12, 0.9], [0.9, 0.98, 0.8]];
-    for (let tries = 0; tries < 100000 && n < cap; tries++) {
-      const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
-      if (h < 0.42) continue;
-      const zn = this.zoneAt(x, z);
+    for (let tries = 0; tries < 260000 && n < cap; tries++) {
+      const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2);
+      // пучки растут скоплениями: крупные пятна покрова × мелкие островки (по шуму), между ними — голая трава
+      const macro = smooth(0.3, 0.62, fbm(x * 0.06 + 3, z * 0.06 + 9, 505, 3)), micro = smooth(0.42, 0.62, fbm(x * 0.4 + 5, z * 0.4 + 1, 507, 2));
+      const dens = 0.05 + 0.95 * micro * (0.3 + 0.7 * macro);
+      if (r() > dens) continue;
+      const h = this.heightAt(x, z), zn = this.zoneAt(x, z);
       if (zn === 3 && r() > 0.08) continue; // в горах зелёных пучков почти нет: там свои сухие травы (flora.ts)
       if (zn === 4 && r() > 0.45) continue;
-      if (dist(x, z, 40, 62) < 8 && r() > 0.12) continue;
+      const fit = this.plant.fit(x, z); // вода, пляж, вытоптанное, постройки, ресурсы, стволы — маски посадки
+      if (fit <= 0 || r() > fit) continue;
       const gv = this.groundVar(x, z);
-      if (gv.bald > 0.45 || gv.shore > 0.42) continue; // на проплешинах и на песке трава не растёт
-      if (gv.tramp > 0.3 && r() < gv.tramp * 0.75) continue; // на вытоптанном — реже
-      const s = 0.5 + r() * 0.5; // мелкие пучки между крупными кустами травы
+      if (r() > 0.25 + 0.75 * this.plant.green(x, z)) continue; // на сухой жёлтой земле — реже
+      const s = 0.42 + r() * 0.42; // мелкие пучки
       d.position.set(x, h - 0.02, z); d.rotation.set((r() - 0.5) * 0.14, r() * 6.28, (r() - 0.5) * 0.14); d.scale.set(s * (0.75 + r() * 0.5), s * (0.7 + r() * 0.75), s * (0.75 + r() * 0.5)); d.updateMatrix();
       const dry = r() < 0.12 ? 0.4 + r() * 0.6 : 0, dark = r() < 0.14 ? 0.7 : 1;
       const tn = TONES[Math.floor(r() * TONES.length)], tj = 0.9 + r() * 0.2;
@@ -1553,7 +1559,7 @@ export class World {
     const t = this.terrainU.uTramp.value; if (t) t.needsUpdate = true;
     this.clearVegetation(cx, cz, rx, rz, pad);
   }
-  /** Убирает пучки травы, папоротники и кустики с вытоптанной площадки (та же форма и тот же шум, что у stampDirt): на дворе у домов травы нет. */
+  /** Убирает пучки травы, цветы, папоротники и кустики (и мягкие тени под ними) с вытоптанной площадки (та же форма и тот же шум, что у stampDirt): на дворе у домов травы нет. */
   clearVegetation(cx: number, cz: number, rx: number, rz: number, pad = 1.15) {
     const R = Math.max(rx, rz) + pad + 2.5;
     const inside = (x: number, z: number) => {
@@ -1561,6 +1567,11 @@ export class World {
       const q = Math.pow(Math.abs(x - cx) / (rx + pad), 3) + Math.pow(Math.abs(z - cz) / (rz + pad), 3) + (fbm(x * 0.45, z * 0.45, 3) - 0.5) * 0.55;
       return q < 1.0;
     };
+    this.sweepAll(inside, cx, cz, R);
+    this.plant.block(cx, cz, Math.min(rx, rz) * 0.8); // сердцевина под зданием — навсегда запретна
+  }
+  /** Выметает всю траву, цветы, папоротники и кусты, чьё основание попадает в область (грубая рамка cx, cz, R). */
+  sweepAll(inside: (x: number, z: number) => boolean, cx: number, cz: number, R: number) {
     const sweep = (m: THREE.InstancedMesh, ccx: number, ccz: number, half: number) => {
       if (Math.abs(ccx - cx) > half + R || Math.abs(ccz - cz) > half + R) return;
       const a = m.instanceMatrix.array as Float32Array; let ch = false;
@@ -1571,8 +1582,61 @@ export class World {
       if (ch) m.instanceMatrix.needsUpdate = true;
     };
     for (const c of this.grassChunks) sweep(c.mesh, c.cx, c.cz, 12 * 1.5);
-    if (this.flora) for (const c of this.flora.chunks) sweep(c.mesh, c.cx, c.cz, 40 * 1.5);
+    this.flora?.sweep(inside, cx, cz, R);
     for (const c of this.scatter) if (c.kind === 'fern' || c.kind === 'shrub') sweep(c.mesh, c.cx, c.cz, 20 * 1.5);
+  }
+  /** Утоптанность земли в точке (0…255): двор у построек, тропы между домами */
+  trampAt(x: number, z: number) {
+    const T = 2, i = Math.floor(x * T), j = Math.floor(z * T);
+    if (i < 0 || j < 0 || i >= W * T || j >= H * T) return 0;
+    return this.trampData[j * W * T + i];
+  }
+  /** Протоптанная тропа вдоль ломаной: strength 0…1 — насколько она вытоптана (на карте утоптанности берётся максимум, так что тропа только крепнет).
+   *  seed даёт тропе «неровное» дыхание: она то шире, то уже, а слабая — прерывистая. Растения под тропой убираются. */
+  stampPath(pts: [number, number][], strength: number, seed: number) {
+    const T = 2, tw = W * T, th = H * T, d = this.trampData, hw = 0.3 + 0.28 * strength;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const pad = hw + 0.5, i0 = Math.max(0, Math.floor((x0 - pad) * T)), i1 = Math.min(tw - 1, Math.ceil((x1 + pad) * T)), j0 = Math.max(0, Math.floor((z0 - pad) * T)), j1 = Math.min(th - 1, Math.ceil((z1 + pad) * T));
+    const amp = Math.round(60 + 150 * strength);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = (i + 0.5) / T, z = (j + 0.5) / T;
+      let best = 1e9, along = 0, acc = 0;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const ax = pts[k][0], az = pts[k][1], bx = pts[k + 1][0], bz = pts[k + 1][1], vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1;
+        const t = clamp(((x - ax) * vx + (z - az) * vz) / l2, 0, 1), dd = Math.hypot(x - (ax + vx * t), z - (az + vz * t));
+        if (dd < best) { best = dd; along = acc + t * Math.sqrt(l2); }
+        acc += Math.sqrt(l2);
+      }
+      if (best > hw + 0.35) continue;
+      // ширина «дышит» вдоль тропы; слабая тропа — прерывистая (пятна вытоптанного)
+      const wv = hw * (0.8 + 0.4 * fbm(along * 0.7 + seed, seed * 0.37, 77, 2)), patchy = strength > 0.8 ? 1 : 0.55 + 0.45 * smooth(0.25, 0.7, fbm(along * 0.9 + seed * 3.1, best * 2.0, 78, 2) + strength * 0.5);
+      const v = Math.round(amp * smooth(wv + 0.3, wv * 0.35, best) * patchy);
+      if (v > d[j * tw + i]) d[j * tw + i] = v;
+    }
+    const t = this.terrainU.uTramp.value; if (t) t.needsUpdate = true;
+    if (strength >= 0.4) { // тропа уже заметна — трава на ней не растёт
+      const w2 = hw + 0.05;
+      const inside = (x: number, z: number) => {
+        for (let k = 0; k < pts.length - 1; k++) {
+          const ax = pts[k][0], az = pts[k][1], vx = pts[k + 1][0] - ax, vz = pts[k + 1][1] - az, l2 = vx * vx + vz * vz || 1;
+          const tt = clamp(((x - ax) * vx + (z - az) * vz) / l2, 0, 1);
+          if (Math.hypot(x - (ax + vx * tt), z - (az + vz * tt)) < w2) return true;
+        }
+        return false;
+      };
+      this.sweepAll(inside, (x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2 + 3);
+    }
+  }
+  /** Юниты пригибают траву: каждый кадр «штампуют» след в карту пригибания, трава сама распрямляется. */
+  trampleUpdate(dt: number, units: { x: number; z: number; rot: number; state: string; dead: boolean; bodyH: number; group: THREE.Object3D }[], camX: number, camZ: number) {
+    for (const u of units) {
+      if (u.dead || !u.group.visible) continue;
+      if (Math.abs(u.x - camX) > 90 || Math.abs(u.z - camZ) > 90) continue;
+      const moving = u.state === 'walk';
+      this.trample.stamp(u.x, u.z, Math.sin(u.rot), Math.cos(u.rot), clamp(0.32 + u.bodyH * 0.2, 0.5, 1.3), moving ? 1 : 0.6);
+    }
+    this.trample.update(dt);
   }
 
   /** Выравнивает террейн под зданием: высоты вершин, которые выше среднего уровня, мягко опускаются к целевой высоте,
@@ -1771,23 +1835,23 @@ export class World {
       });
     };
     const ferns: It[] = [], shrubs: It[] = [], pebbles: It[] = [];
-    for (let tries = 0; tries < 60000 && (ferns.length < 1900 || pebbles.length < 600); tries++) {
+    for (let tries = 0; tries < 120000 && (ferns.length < 1900 || pebbles.length < 400); tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
       if (h < 0.42) continue;
       const zn = this.zoneAt(x, z), g = this.groveAt(x, z), dS = dist(x, z, 40, 62), L = this.landMetric(x, z), q = r();
       const v = Math.floor(r() * 3);
       // папоротники — в подлеске и на опушках
-      if (q < 0.5 && ferns.length < 1900 && dS > 9 && (r() < 0.13 + g * g * 0.87) && zn !== 3 && zn !== 4) {
-        const k = 0.8 + r() * 0.4; ferns.push({ x, y: h - 0.02, z, s: 0.7 + r() * 0.7, rot: r() * 6.28, c: [0.42 * k, 0.62 * k, 0.24 * k], v });
+      if (q < 0.5 && ferns.length < 1900 && dS > 9 && (r() < 0.13 + g * g * 0.87) && zn !== 3 && zn !== 4 && r() < 0.12 + 0.88 * smooth(0.42, 0.6, fbm(x * 0.28 + 2, z * 0.28 + 6, 509, 2)) && r() < this.plant.fit(x, z)) { // папоротники — семейками
+        const k = 0.8 + r() * 0.4; ferns.push({ x, y: h - 0.02, z, s: 0.55 + r() * 0.55, rot: r() * 6.28, c: [0.42 * k, 0.62 * k, 0.24 * k], v });
       } else if (false as boolean && q < 0.75 && dS > 11 && g > 0.08 && g < 0.75 && zn !== 3) { // круглые кустики-«комочки» на земле убраны
         const t = r(), c: [number, number, number] = t < 0.7 ? [0.85, 1.0, 0.7] : t < 0.9 ? [1.05, 0.9, 0.55] : [0.8, 0.7, 0.75]; // зелёные / охристые / сизые
         const k = (0.75 + r() * 0.5) * 0.66; shrubs.push({ x, y: h - 0.04, z, s: 0.7 + r() * 0.9, rot: r() * 6.28, c: [c[0] * k, c[1] * k, c[2] * k], v });
-      } else if (pebbles.length < 600 && ((dS > 6 && dS < 17 && r() < 0.5) || (L < 4.5 && r() < 0.55) || ((zn === 3 || zn === 4) && r() < 0.5) || r() < 0.03) && dS > 5) {
+      } else if (pebbles.length < 400 && ((L < 4.5 && r() < 0.55) || ((zn === 3 || zn === 4) && r() < 0.5)) && dS > 5 && this.plant.free(x, z)) { // галька — только по берегам и в горах (раньше сыпалась и по лугам вокруг стоянки)
         const k = 0.3 + r() * 0.24; pebbles.push({ x, y: h - 0.01, z, s: 0.55 + r() * 1.1, rot: r() * 6.28, c: [k, k * 0.96, k * 0.9], v });
       }
     }
     // горы: россыпи щебня — гуще на осыпях (то же поле, что в шейдере земли)
-    for (let tries = 0; tries < 40000 && pebbles.length < 1250; tries++) {
+    for (let tries = 0; tries < 40000 && pebbles.length < 1050; tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
       const mw1 = h < 0.5 ? 0 : this.mountW(x, z);
       if (mw1 < 0.1 || r() > smooth(0.1, 0.55, mw1)) continue; // на кромке перехода щебня меньше, вглубь гор — больше
@@ -1815,22 +1879,23 @@ export class World {
     ], false)!;
     const clodMat = applySnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }), { lo: 0.3, hi: 0.6, all: 0.2 });
     const flats: It[] = [], clods: It[] = [], gv = this._gv;
-    for (let tries = 0; tries < 110000 && (flats.length < 1400 || clods.length < 420); tries++) {
+    for (let tries = 0; tries < 110000 && (flats.length < 900 || clods.length < 110); tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
       if (h < 0.08) continue;
       this.groundVar(x, z, gv);
-      const pf = gv.shore * (0.2 + 0.55 * gv.gravel) + gv.bald * 0.6 + gv.tramp * 0.025, pc = gv.shore * 0.16 + gv.bald * 0.4 + gv.tramp * 0.02;
-      if (flats.length < 1400 && r() < pf * 0.9) { const k = 0.55 + r() * 0.3; flats.push({ x, y: h - 0.005, z, s: 0.65 + r() * 0.9, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); }
-      else if (clods.length < 420 && r() < pc * 0.6) { const k = 0.8 + r() * 0.4; clods.push({ x, y: h - 0.01, z, s: 0.6 + r() * 0.9, rot: r() * 6.28, c: [k, k, k], v: 0 }); }
+      if (!this.plant.free(x, z)) continue;
+      const pf = gv.shore * (0.2 + 0.55 * gv.gravel) + gv.bald * 0.5, pc = gv.bald * 0.3; // комки грунта — только на голых проплешинах (на лугу они читались как грибы)
+      if (flats.length < 900 && r() < pf * 0.9) { const k = 0.55 + r() * 0.3; flats.push({ x, y: h - 0.005, z, s: 0.65 + r() * 0.9, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); }
+      else if (clods.length < 110 && r() < pc * 0.6) { const k = 0.8 + r() * 0.4; clods.push({ x, y: h - 0.01, z, s: 0.6 + r() * 0.9, rot: r() * 6.28, c: [k, k, k], v: 0 }); }
     }
     // горы: плоские камни и комки грунта между скальными выходами
-    for (let tries = 0, nf = 0, nc = 0; tries < 40000 && (nf < 700 || nc < 350); tries++) {
+    for (let tries = 0, nf = 0, nc = 0; tries < 40000 && (nf < 600 || nc < 90); tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2), h = this.heightAt(x, z);
       const mw2 = h < 0.5 ? 0 : this.mountW(x, z);
       if (mw2 < 0.1 || r() > smooth(0.1, 0.55, mw2)) continue;
       const sn = smooth(0.4, 0.62, fbm(x * 0.1 + 7, z * 0.1 + 2, 223, 3));
-      if (nf < 700 && r() < 0.16 + 0.5 * sn) { const k = 0.27 + r() * 0.15; flats.push({ x, y: h - 0.005, z, s: 0.7 + r() * 1.0, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); nf++; }
-      else if (nc < 350 && r() < 0.14) { const k = 0.7 + r() * 0.4; clods.push({ x, y: h - 0.01, z, s: 0.7 + r() * 1.0, rot: r() * 6.28, c: [k * 0.85, k * 1.3, k * 2.3], v: 0 }); nc++; } // в горах комки грунта серые (цвет модели бурый — гасим множителем)
+      if (nf < 600 && r() < 0.16 + 0.5 * sn) { const k = 0.27 + r() * 0.15; flats.push({ x, y: h - 0.005, z, s: 0.7 + r() * 1.0, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); nf++; }
+      else if (nc < 90 && r() < 0.14) { const k = 0.7 + r() * 0.4; clods.push({ x, y: h - 0.01, z, s: 0.7 + r() * 1.0, rot: r() * 6.28, c: [k * 0.85, k * 1.3, k * 2.3], v: 0 }); nc++; } // в горах комки грунта серые (цвет модели бурый — гасим множителем)
     }
     make('flat', flatGeo, rockMat, flats, 70, false);
     make('clod', clodGeo, clodMat, clods, 70, false);
@@ -1856,6 +1921,7 @@ export class World {
     this.wisps.forEach((w, i) => { w.position.y = 1.2 + Math.sin(t * 1.5 + i) * 0.4; w.position.x += Math.sin(t * 0.5 + i) * 0.003; });
     this.ripples.forEach((r, i) => { const speed = 0.25 + (i % 5) * 0.08; const k = (t * speed + i * 0.47) % 1; const maxScale = 1.3 + (i % 3) * 0.75; r.scale.setScalar(1 + k * maxScale); (r.material as THREE.MeshBasicMaterial).opacity = (0.15 + (i % 4) * 0.03) * (1 - k) * (1 - k); });
     for (const a of this.anim) a(t);
+    this.flora.tick();
   }
 }
 void M;

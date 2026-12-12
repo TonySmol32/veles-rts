@@ -28,7 +28,7 @@ interface UnitSave {
 interface BuildingSave {
   id: number; type: string; cx: number; cz: number; rot: number; done: boolean; progress: number; hp: number; maxHp: number; level: number;
   queue: { kind: string; t: number; total: number }[]; research: { id: string; t: number; total: number } | null;
-  cd: number; growT: number; spot: { x: number; z: number } | null; stallMsg: string; buff: number; ritualT: number; scaffoldT: number; seg: WallSeg | null;
+  cd: number; growT: number; spot: { x: number; z: number } | null; stallMsg: string; buff: number; ritualT: number; scaffoldT: number; seg: WallSeg | null; doneAt?: number;
 }
 export interface SaveData {
   v: number; uid: number;
@@ -103,7 +103,7 @@ export function snapshot(g: Game): SaveData {
   const buildings: BuildingSave[] = g.buildings.filter(b => !b.dead).map(b => ({
     id: b.id, type: b.type, cx: b.cx, cz: b.cz, rot: b.rot, done: b.done, progress: b.progress, hp: b.hp, maxHp: b.maxHp, level: b.level,
     queue: b.queue.map(q => ({ ...q })), research: b.research ? { ...b.research } : null, cd: b.cd, growT: b.growT, spot: b.spot ? { ...b.spot } : null,
-    stallMsg: b.stallMsg, buff: b.buff, ritualT: b.ritualT, scaffoldT: b.scaffoldT, seg: b.seg ? { ...b.seg, cells: b.seg.cells.slice() } : null,
+    stallMsg: b.stallMsg, buff: b.buff, ritualT: b.ritualT, scaffoldT: b.scaffoldT, seg: b.seg ? { ...b.seg, cells: b.seg.cells.slice() } : null, doneAt: b.doneAt,
   }));
   // деревья: только те, что срублены / надрублены; рудные камни — только тронутые
   const trees: [number, number][] = [];
@@ -164,6 +164,7 @@ export function applySave(g: Game, d: SaveData): void {
     maxId = Math.max(maxId, s.id); setUid(s.id);
     const b = s.seg ? g.placeWall(s.type as 'palisade' | 'gate', s.seg, s.done) : g.spawnBuilding(s.type, s.cx, s.cz, s.done, s.rot);
     b.maxHp = s.maxHp; b.hp = s.hp; b.level = s.level; b.queue = s.queue; b.research = s.research;
+    b.doneAt = s.done ? (typeof s.doneAt === 'number' ? s.doneAt : d.time - DAY_LEN * 2) : -1; // возраст здания — для троп между домами
     b.cd = s.cd; b.growT = s.growT; b.spot = s.spot; b.stallMsg = s.stallMsg; b.buff = s.buff; b.ritualT = s.ritualT;
     if (!s.done) {
       b.setProgress(s.progress); b.scaffoldT = s.scaffoldT;

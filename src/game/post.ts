@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lookU } from './look';
 
 /* =====================================================================
    Постобработка («рисованная» мягкость). Конвейер — 1 + 1 + 3 + 3 + 1 проходов вместо EffectComposer:
@@ -92,6 +93,7 @@ const FINAL_FRAG = `
 /** SSAO (полуразрешение): позиция и нормаль восстанавливаются из буфера глубины, 12 выборок по полусфере; в G — линейная глубина для размытия */
 const AO_FRAG = `
   uniform sampler2D tDepth; uniform mat4 uProj; uniform mat4 uProjInv; uniform vec2 uPx; uniform vec3 uKernel[12]; uniform float uRadius, uStrength, uFar; varying vec2 vUv;
+  uniform mat4 uCamW; uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange;
   vec3 vpos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
   float hsh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){
@@ -119,6 +121,11 @@ const AO_FRAG = `
     }
     float ao = 1.0 - uStrength * occ / 12.0;
     ao = mix(ao, 1.0, smoothstep(uFar * 0.55, uFar, vz));
+    // у самой земли AO выключен: трава, цветы, папоротники и грибы — тонкая геометрия в буфере глубины, и SSAO принимал её за «стены» —
+    // чернил землю под пучками и ловил шум в нормалях (тем сильнее, чем дальше камера). Контактную тень у зданий, стволов и камней даёт look.ts.
+    vec3 wp = (uCamW * vec4(P, 1.0)).xyz;
+    float gh = texture2D(uHeightTex, (wp.xz + 0.5) / (uHWorld + 1.0)).r * uHRange.y + uHRange.x;
+    ao = mix(1.0, ao, smoothstep(0.7, 1.7, wp.y - gh));
     gl_FragColor = vec4(clamp(ao, 0.0, 1.0), vz, 0.0, 1.0);
   }`;
 /** размытие AO с учётом глубины (раздельное, 7 отсчётов) */
@@ -163,7 +170,7 @@ export class Post {
       const k = new THREE.Vector3(Math.abs(u) * 2 - 1, Math.abs(v) * 2 - 1, 0.25 + Math.abs(q) * 0.75).normalize();
       const f = i / 12; k.multiplyScalar(0.18 + 0.82 * f * f); kernel.push(k);
     }
-    this.mAO = mk(AO_FRAG, { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uKernel: { value: kernel }, uRadius: { value: 1.4 }, uStrength: { value: 2.1 }, uFar: { value: 150 } });
+    this.mAO = mk(AO_FRAG, { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uKernel: { value: kernel }, uRadius: { value: 1.4 }, uStrength: { value: 2.1 }, uFar: { value: 150 }, uCamW: { value: new THREE.Matrix4() }, uHeightTex: lookU.uHeightTex, uHWorld: lookU.uHWorld, uHRange: lookU.uHRange });
     this.mAOB = mk(AOB_FRAG, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.mFinal = new THREE.ShaderMaterial({
       uniforms: {
@@ -248,7 +255,7 @@ export class Post {
     if (useAO) {
       const cam = this.camera as THREE.PerspectiveCamera, u = this.mAO.uniforms;
       u.tDepth.value = this.sceneRT.depthTexture; u.uProj.value.copy(cam.projectionMatrix); u.uProjInv.value.copy(cam.projectionMatrixInverse);
-      u.uPx.value.set(1 / this.aoA.width, 1 / this.aoA.height); u.uRadius.value = this.aoRadius; u.uStrength.value = this.aoStrength; u.uFar.value = Math.min(160, cam.far);
+      u.uPx.value.set(1 / this.aoA.width, 1 / this.aoA.height); u.uRadius.value = this.aoRadius; u.uStrength.value = this.aoStrength; u.uFar.value = Math.min(160, cam.far); u.uCamW.value.copy(cam.matrixWorld);
       this.pass(this.mAO, this.aoA);
       this.mAOB.uniforms.tSrc.value = this.aoA.texture; this.mAOB.uniforms.uDir.value.set(1 / this.aoA.width, 0); this.pass(this.mAOB, this.aoB);
       this.mAOB.uniforms.tSrc.value = this.aoB.texture; this.mAOB.uniforms.uDir.value.set(0, 1 / this.aoA.height); this.pass(this.mAOB, this.aoA);

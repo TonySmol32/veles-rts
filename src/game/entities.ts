@@ -140,6 +140,8 @@ export class Building {
   cx: number; cz: number; w: number; h: number;
   x: number; z: number;
   done = false; progress = 0; hp: number; maxHp: number; level = 1;
+  /** игровое время достройки (для троп между домами, см. villagepaths.ts); −1 — ещё не достроено */
+  doneAt = -1;
   workers: Unit[] = []; builders: Unit[] = [];
   group = new THREE.Group();
   model!: THREE.Group; scaffold: THREE.Group;

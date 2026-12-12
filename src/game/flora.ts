@@ -1,26 +1,35 @@
 import * as THREE from 'three';
 import { fbm, rng, smooth, lerp } from './util';
-import { SNOW_U } from './fx';
+import { SNOW_U, TREE_U } from './fx';
 import { RAIN_U } from './rain';
 import { softPlant } from './trees';
 import { MAPCFG } from './defs';
+import { bendShader } from './trample';
+import { Insects } from './insects';
+import type { PlantMask } from './plantmask';
+import type { Tree } from './world';
 
 /* =====================================================================
-   НОВАЯ ФЛОРА: колоски, сизая и багряная трава, рогоз, цветы пяти видов и грибы трёх видов.
+   ФЛОРА: сизая трава (шесть видов), колоски, багряная трава, рогоз, цветы пяти видов, грибы трёх видов, мягкие тени, бабочки и пчёлы.
 
-   Всё — InstancedMesh (крупные чанки 80×80 ед., отсечение камерой), по одному материалу на вид:
-   • трава и цветы слегка качаются на ветру (softPlant), тонкие стебли расширяются вдали до ≈1.4 px (как у пучков травы в world.ts);
-   • сезоны: каждый вид «вырастает» и «уходит» своим чередом (у каждого экземпляра свой порог), цвет плавно меняется,
-     цветы — весной и летом, грибы — осенью, под снегом всё скрывается (общий SNOW_U);
-   • в дождь всё темнеет вместе с землёй (RAIN_U.uWet);
-   • расселение — пятнами по шуму и по зонам: цветы — на лугах и полянах, грибы — в рощах и борах, багряная трава — на сухих и каменистых местах,
-     рогоз — у воды; вокруг построек экземпляры выметаются вместе с травой (World.clearVegetation).
+   Принцип — НЕ разбрасывать по земле, а расселять. Всё растёт колониями:
+   • сизая трава — небольшие дерновины-скопления (3–15 пучков) на сочном зелёном покрове; в колонии есть «основной» вид и примеси
+     (низкие подушки, высокие, с колоском, дугой согнутые, раскидистые), у колонии свой оттенок; к краю пучки мельчают;
+   • колоски и багряная трава — на сухих, жёлтых и каменистых местах, тоже колониями;
+   • цветы — поляны (20–40 букетиков) и небольшие островки; на поляне преобладает один вид, по краю — другие; над частью цветов — бабочки и пчёлы;
+   • грибы — семейками у стволов деревьев (ель, берёза, дуб), иногда «ведьминым кругом»; только осенью и в конце лета полностью;
+   • рогоз — на влажном берегу, но не в воде.
+   Где расти — решает PlantMask (plantmask.ts): не в воде и на пляже, не на утоптанной земле и дорожках, не в постройках, не у ресурсов.
+
+   Все растения (кроме грибов и рогоза) сгибаются под проходящими юнитами (trample.ts) и слегка качаются на ветру (softPlant).
+   Под каждым пучком — мягкое пятно тени (одна общая «наклейка» на чанк для трав и одна для цветов).
    ===================================================================== */
 type V = [number, number, number];
 type C = [number, number, number];
 const hexC = (h: string): C => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
 const gray = (v: number): C => [v, v, v];
 const mul = (a: C, k: number): C => [a[0] * k, a[1] * k, a[2] * k];
+const mix = (a: C, b: C, t: number): C => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 /** Что нужно флоре от мира (World подходит как есть). */
 export interface FloraHost {
@@ -30,9 +39,13 @@ export interface FloraHost {
   groveAt(x: number, z: number): number;
   landMetric(x: number, z: number): number;
   groundVar(x: number, z: number): { yel: number; bright: number; dry: number; bald: number; tramp: number; shore: number; gravel: number };
+  plant: PlantMask;
+  trees: Tree[];
 }
 
-export type FloraKind = 'spike' | 'fescue' | 'redtuft' | 'cattail' | 'daisy' | 'poppy' | 'bluebell' | 'buttercup' | 'fireweed' | 'agaric' | 'bolete' | 'chanterelle';
+export type FloraKind =
+  | 'spike' | 'spikeBent' | 'fescueLow' | 'fescueTall' | 'fescueEars' | 'fescueArch' | 'fescueSprawl' | 'fescueMix' | 'redtuft' | 'redArch' | 'cattail'
+  | 'daisy' | 'poppy' | 'bluebell' | 'buttercup' | 'fireweed' | 'agaric' | 'bolete' | 'chanterelle';
 
 /* ---------- конструктор геометрии ---------- */
 function basis(n: V): [V, V, V] {
@@ -128,44 +141,97 @@ function blade(g: GB, ox: number, oz: number, a: number, h: number, lean: number
   const dx = Math.cos(a), dz = Math.sin(a), wd: [number, number] = [-dz, dx];
   g.ribbon([[ox, 0, oz], [ox + dx * lean * 0.35 + wd[0] * bend, h * 0.55, oz + dz * lean * 0.35 + wd[1] * bend], [ox + dx * lean + wd[0] * bend * 2, h * 0.95 - lean * 0.25, oz + dz * lean + wd[1] * bend * 2]], [w, w * 0.8, 0], wd, [cb, cm, ct]);
 }
+/** дуговая травинка: arch 0 — прямая, ~1 — тянется почти горизонтально, >1 — кончик свисает вниз (фонтан) */
+function arcBlade(g: GB, ox: number, oz: number, a: number, h: number, lean: number, w: number, arch: number, cb: C, cm: C, ct: C, bend = 0, N = 3) {
+  const dx = Math.cos(a), dz = Math.sin(a), wd: [number, number] = [-dz, dx], pts: V[] = [], ws: number[] = [], cols: C[] = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, d = lean * Math.pow(t, 1.9), y = Math.max(0.004, h * (t - arch * 0.5 * t * t)), bb = bend * t * t;
+    pts.push([ox + dx * d + wd[0] * bb, y, oz + dz * d + wd[1] * bb]);
+    ws.push(i === N ? 0 : w * Math.pow(1 - t, 0.75));
+    cols.push(t < 0.5 ? mix(cb, cm, t * 2) : mix(cm, ct, (t - 0.5) * 2));
+  }
+  g.ribbon(pts, ws, wd, cols);
+}
 
 /* ---------- виды ---------- */
 const STEM0 = hexC('#2c5216'), STEM1 = hexC('#5b8c32'), LEAF = hexC('#3d7022');
 
-/** колоски: пучок тонких стебельков, на конце каждого — колос (две пересечённые «веретёнца») + несколько узких листьев у земли */
-function spikeGeo() {
-  const r = rng(11), g = new GB(), CB = gray(0.34), CM = gray(0.74);
-  for (let i = 0; i < 9; i++) {
-    const a = r() * 6.283, rad = Math.pow(r(), 0.65) * 0.11, ox = Math.cos(a) * rad, oz = Math.sin(a) * rad, centre = 1 - rad / 0.12;
-    const h = 0.5 + r() * 0.35 + centre * 0.18, lean = 0.04 + r() * 0.16 + (1 - centre) * 0.1, la = a + (r() - 0.5);
-    const lx = Math.cos(la) * lean, lz = Math.sin(la) * lean, wd: [number, number] = [-Math.sin(la), Math.cos(la)];
-    g.ribbon([[ox, 0, oz], [ox + lx * 0.3, h * 0.5, oz + lz * 0.3], [ox + lx, h, oz + lz]], [0.0125, 0.009, 0.006], wd, [CB, CM, CM]);
-    const el = 0.14 + r() * 0.08, ew = 0.026 + r() * 0.01, tx = ox + lx, tz = oz + lz, ex = tx + lx * 0.3, ez = tz + lz * 0.3;
-    for (const ph of [la + Math.PI / 2, la]) {
-      g.ribbon([[tx, h - 0.01, tz], [(tx + ex) / 2, h + el * 0.45, (tz + ez) / 2], [ex, h + el, ez]], [0.002, ew, 0], [Math.cos(ph), Math.sin(ph)], [[1, 0.95, 0.78], [0.96, 0.86, 0.56], [0.82, 0.66, 0.36]]);
+/** колос на конце стебля: веретено (две призмы + крестообразные ленты) вдоль направления tan */
+function ear(g: GB, p: V, tan: V, len: number, rad: number, c0: C, c1: C, c2: C) {
+  const l = Math.hypot(...tan) || 1, t: V = [tan[0] / l, tan[1] / l, tan[2] / l];
+  const m: V = [p[0] + t[0] * len * 0.5, p[1] + t[1] * len * 0.5, p[2] + t[2] * len * 0.5], e: V = [p[0] + t[0] * len, p[1] + t[1] * len, p[2] + t[2] * len];
+  const hl = Math.hypot(t[0], t[2]);
+  const wdA: [number, number] = hl > 0.25 ? [-t[2] / hl, t[0] / hl] : [0, 1];
+  g.ribbon([p, m, e], [rad * 0.25, rad, 0], wdA, [c0, c1, c2]);
+  if (hl < 0.8) g.ribbon([p, m, e], [rad * 0.25, rad, 0], hl > 0.25 ? [t[0] / hl, t[2] / hl] : [1, 0], [c0, c1, c2]);
+  g.prism(p[0], p[1], p[2], m[0], m[1], m[2], rad * 0.35, rad * 0.55, c0, c1, 3);
+  g.prism(m[0], m[1], m[2], e[0], e[1], e[2], rad * 0.55, rad * 0.06, c1, c2, 3);
+}
+
+/** колоски: пучок тонких стебельков, на конце каждого — колос + несколько узких листьев у земли. bent — колосья поникают дугой */
+function spikeGeo(seed: number, n: number, bent: number) {
+  const r = rng(seed), g = new GB(), CB = gray(0.34), CM = gray(0.74);
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.283, rad = Math.pow(r(), 0.65) * 0.1, centre = 1 - rad / 0.11;
+    const h = 0.4 + r() * 0.3 + centre * 0.14, lean = 0.03 + r() * 0.12 + (1 - centre) * 0.08 + bent * (0.06 + r() * 0.12), la = a + (r() - 0.5);
+    const ox = Math.cos(a) * rad, oz = Math.sin(a) * rad, dx = Math.cos(la), dz = Math.sin(la), wd: [number, number] = [-dz, dx];
+    const arch = bent * (0.9 + r() * 0.7), pts: V[] = [], ws: number[] = [], cl: C[] = [];
+    for (let k = 0; k <= 3; k++) {
+      const t = k / 3, d = lean * Math.pow(t, 1.8), y = h * (t - arch * 0.5 * t * t) + 0.001;
+      pts.push([ox + dx * d, y, oz + dz * d]); ws.push(0.011 * (1 - t * 0.6)); cl.push(mix(CB, CM, t));
     }
+    g.ribbon(pts, ws, wd, cl);
+    const p = pts[3], q = pts[2], tan: V = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    const tl = Math.hypot(...tan) || 1, el = 0.12 + r() * 0.07;
+    // колос продолжает стебель (у поникающих — смотрит вбок и вниз)
+    ear(g, [p[0], p[1] - 0.005, p[2]], [tan[0] / tl + dx * bent * 0.8, tan[1] / tl + 0.2 - bent * 0.9, tan[2] / tl + dz * bent * 0.8], el, 0.022 + r() * 0.008, [1, 0.95, 0.78], [0.96, 0.86, 0.56], [0.82, 0.66, 0.36]);
   }
-  for (let i = 0; i < 4; i++) blade(g, (r() - 0.5) * 0.1, (r() - 0.5) * 0.1, r() * 6.283, 0.3 + r() * 0.2, 0.15 + r() * 0.18, 0.014, gray(0.3), gray(0.62), gray(0.9));
+  for (let i = 0; i < 4; i++) arcBlade(g, (r() - 0.5) * 0.1, (r() - 0.5) * 0.1, r() * 6.283, 0.22 + r() * 0.16, 0.12 + r() * 0.16, 0.013, 0.6, gray(0.3), gray(0.62), gray(0.9));
   return g.build(false);
 }
-/** сизая дерновина: много тонких коротких листьев, ложатся дугой */
-function fescueGeo() {
-  const r = rng(12), g = new GB();
-  for (let i = 0; i < 15; i++) {
-    const a = r() * 6.283, o = Math.pow(r(), 0.7), rad = o * 0.05;
-    blade(g, Math.cos(a) * rad, Math.sin(a) * rad, a + (r() - 0.5) * 0.6, (0.3 - o * 0.1) * (0.7 + r() * 0.5), 0.04 + o * 0.2 + r() * 0.05, 0.011 + r() * 0.006, gray(0.3), gray(0.72), gray(1.0), (r() - 0.5) * 0.05);
+
+/** сизая трава: настройки вида */
+interface FescueOpt { seed: number; n: number; h: [number, number]; spread: number; lean: [number, number]; arch: number; w: [number, number]; N?: number; ears?: number; earH?: [number, number]; earBend?: number; short?: number }
+function fescueGeo(o: FescueOpt) {
+  const r = rng(o.seed), g = new GB(), cb = gray(0.3), cm = gray(0.72), ct = gray(1.0);
+  for (let i = 0; i < o.n; i++) {
+    const a = r() * 6.283, f = Math.pow(r(), 0.7), rad = f * o.spread;
+    const h = lerp(o.h[0], o.h[1], (1 - f * 0.6) * (0.5 + 0.5 * r())), lean = lerp(o.lean[0], o.lean[1], f) * (0.7 + 0.6 * r());
+    arcBlade(g, Math.cos(a) * rad, Math.sin(a) * rad, a + (r() - 0.5) * 0.7, h, lean, lerp(o.w[0], o.w[1], r()), o.arch * (0.6 + 0.8 * r()), cb, cm, ct, (r() - 0.5) * 0.06, o.N ?? 3);
+  }
+  for (let i = 0; i < (o.short ?? 0); i++) { // коротенькие листики-«подрост» у земли
+    const a = r() * 6.283, rad = 0.02 + r() * o.spread * 1.2;
+    arcBlade(g, Math.cos(a) * rad, Math.sin(a) * rad, a, 0.08 + r() * 0.07, 0.07 + r() * 0.06, 0.009, 0.8, cb, gray(0.6), gray(0.85));
+  }
+  for (let i = 0; i < (o.ears ?? 0); i++) { // колоски: тонкие стебельки, наверху — светлый метёлочный колос, часто поникший
+    const a = r() * 6.283, rad = r() * o.spread * 0.6, h = lerp(o.earH![0], o.earH![1], r()), bend = (o.earBend ?? 0.4) * (0.5 + r()), lean = 0.04 + r() * 0.1;
+    const ox = Math.cos(a) * rad, oz = Math.sin(a) * rad, dx = Math.cos(a), dz = Math.sin(a), pts: V[] = [], ws: number[] = [], cl: C[] = [];
+    for (let k = 0; k <= 3; k++) { const t = k / 3, d = lean * Math.pow(t, 1.7), y = h * (t - bend * 0.35 * t * t); pts.push([ox + dx * d, y, oz + dz * d]); ws.push(0.0065 * (1 - t * 0.5)); cl.push(mix(gray(0.35), gray(0.85), t)); }
+    g.ribbon(pts, ws, [-dz, dx], cl);
+    const p = pts[3], q = pts[2];
+    ear(g, [p[0], p[1], p[2]], [p[0] - q[0] + dx * bend * 0.5, p[1] - q[1] + 0.06 - bend * 0.35, p[2] - q[2] + dz * bend * 0.5], 0.1 + r() * 0.06, 0.016, [0.9, 0.95, 0.82], [1, 1, 0.88], [0.92, 0.9, 0.7]);
   }
   return g.build(true);
 }
+const fescueLow = () => fescueGeo({ seed: 41, n: 20, h: [0.1, 0.22], spread: 0.07, lean: [0.03, 0.13], arch: 0.7, w: [0.009, 0.014] });
+const fescueTall = () => fescueGeo({ seed: 42, n: 15, h: [0.22, 0.42], spread: 0.045, lean: [0.02, 0.13], arch: 0.35, w: [0.009, 0.013], N: 4 });
+const fescueEars = () => fescueGeo({ seed: 43, n: 12, h: [0.16, 0.32], spread: 0.05, lean: [0.03, 0.14], arch: 0.5, w: [0.009, 0.013], ears: 5, earH: [0.36, 0.56], earBend: 0.6, N: 4 });
+const fescueArch = () => fescueGeo({ seed: 44, n: 13, h: [0.22, 0.4], spread: 0.025, lean: [0.12, 0.36], arch: 1.25, w: [0.009, 0.013], N: 4 });
+const fescueSprawl = () => fescueGeo({ seed: 45, n: 13, h: [0.08, 0.16], spread: 0.1, lean: [0.1, 0.3], arch: 0.55, w: [0.009, 0.014] });
+const fescueMix = () => fescueGeo({ seed: 46, n: 11, h: [0.12, 0.34], spread: 0.06, lean: [0.03, 0.2], arch: 0.6, w: [0.009, 0.015], N: 4, short: 4, ears: 2, earH: [0.34, 0.46], earBend: 0.8 });
+
 /** багряная трава: широкие дугой изогнутые листья (цвет задаёт оттенок экземпляра) */
-function redGeo() {
-  const r = rng(13), g = new GB();
-  for (let i = 0; i < 11; i++) {
-    const a = r() * 6.283, o = Math.pow(r(), 0.7), rad = o * 0.06;
-    blade(g, Math.cos(a) * rad, Math.sin(a) * rad, a + (r() - 0.5) * 0.5, (0.55 - o * 0.2) * (0.7 + r() * 0.5), 0.08 + o * 0.3 + r() * 0.06, 0.02 + r() * 0.012, gray(0.28), gray(0.7), gray(1.0), (r() - 0.5) * 0.08);
+function redGeo(seed: number, n: number, arch: number, lean: [number, number], h: [number, number]) {
+  const r = rng(seed), g = new GB();
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.283, o = Math.pow(r(), 0.7), rad = o * 0.05;
+    arcBlade(g, Math.cos(a) * rad, Math.sin(a) * rad, a + (r() - 0.5) * 0.5, lerp(h[0], h[1], (1 - o * 0.35) * (0.6 + 0.4 * r())), lerp(lean[0], lean[1], o) * (0.7 + 0.6 * r()), 0.017 + r() * 0.011, arch * (0.7 + 0.6 * r()), gray(0.28), gray(0.7), gray(1.0), (r() - 0.5) * 0.08, 4);
   }
   return g.build(true);
 }
+const redtuftGeo = () => redGeo(13, 10, 0.55, [0.06, 0.26], [0.26, 0.42]);
+const redArchGeo = () => redGeo(15, 9, 1.2, [0.14, 0.34], [0.22, 0.36]);
+
 /** рогоз у воды: высокие стебли с тёмно-коричневыми «сосисками» и длинные листья */
 function cattailGeo() {
   const r = rng(14), g = new GB(), SC0 = hexC('#3a5a22'), SC1 = hexC('#6e8a3a'), BR = hexC('#4a2c16'), BR2 = hexC('#2e1a0c');
@@ -216,7 +282,7 @@ function bluebellGeo() {
   return bunch(23, 4, 0.3, (g, ox, oz, r) => {
     const h = 0.34 + r() * 0.16, a = r() * 6.283, lean = 0.1 + r() * 0.1, dx = Math.cos(a), dz = Math.sin(a);
     const at = (t: number): V => [ox + dx * lean * t * t, h * t, oz + dz * lean * t * t];
-    for (let s = 0; s < 3; s++) { const p0 = at(s / 3 + (s === 0 ? 0 : 0.0)), p1 = at((s + 1) / 3); g.prism(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.009 - s * 0.0015, 0.0085 - s * 0.0015, STEM0, STEM1); }
+    for (let s = 0; s < 3; s++) { const p0 = at(s / 3), p1 = at((s + 1) / 3); g.prism(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.009 - s * 0.0015, 0.0085 - s * 0.0015, STEM0, STEM1); }
     blade(g, ox, oz, r() * 6.283, 0.14, 0.18, 0.02, STEM0, LEAF, LEAF);
     for (let k = 0; k < 3; k++) {
       const p = at(0.62 + k * 0.17), sc = 1 - k * 0.15;
@@ -245,43 +311,56 @@ function fireweedGeo() {
   });
 }
 
-/** мухоморы: красная шляпка с белыми пятнами на светлой ножке */
+/* ---------- грибы: крупные, контрастные, с узнаваемым силуэтом ---------- */
+type Prof = { r: number; y: number; c: C };
+/** шляпка по профилю (в долях радиуса R), возвращает функцию высоты верхней поверхности для пятен */
+function capRows(R: number, rows: [number, number, C][]): Prof[] { return rows.map(([rr, yy, c]) => ({ r: rr * R, y: yy * R, c })); }
+
+/** семейка: главный гриб + два поменьше; mk строит один гриб в точке (ox,oz) с масштабом s */
+function family(seed: number, mk: (g: GB, ox: number, oz: number, s: number, lean: [number, number], r: () => number) => void) {
+  const r = rng(seed), g = new GB();
+  mk(g, 0, 0, 1, lean2(r, 0.1), r);
+  mk(g, 0.2 + r() * 0.04, 0.12, 0.62, lean2(r, 0.3), r);
+  mk(g, -0.14, 0.17 + r() * 0.03, 0.4, lean2(r, 0.3), r);
+  return g.build(false);
+}
+/** мухомор: красная шляпка в белых «хлопьях», юбочка-кольцо на белой ножке с клубнем */
 function agaricGeo() {
-  const CAP0 = hexC('#9e1a12'), CAP1 = hexC('#c92a1c'), CAP2 = hexC('#e24a2c'), UND = hexC('#e9dcbc'), ST = hexC('#efe4cc'), ST2 = hexC('#cdbf9c'), SP = hexC('#f7f1e4');
-  const R = 0.17, prof: [number, number][] = [[0, 0.55], [0.33, 0.52], [0.66, 0.43], [0.92, 0.27], [1.0, 0.14], [0.78, 0.08], [0.25, 0.1]];
-  const capY = (rho: number) => { for (let i = 0; i < 3; i++) if (rho <= prof[i + 1][0]) { const t = (rho - prof[i][0]) / (prof[i + 1][0] - prof[i][0]); return lerp(prof[i][1], prof[i + 1][1], t); } return prof[3][1]; };
-  return bunch(31, 3, 0.26, (g, ox, oz, r) => {
-    const s = 0.65 + r() * 0.6, sh = (0.14 + r() * 0.08) * s, lean = lean2(r, 0.14), yb = sh - 0.1 * R * s;
-    g.lathe([{ r: 0.045 * s, y: 0, c: ST2 }, { r: 0.034 * s, y: sh * 0.4, c: ST }, { r: 0.03 * s, y: sh * 0.8, c: ST }, { r: 0.036 * s, y: sh + 0.01, c: ST }], 6, ox, oz, 0, lean);
-    const cl: { r: number; y: number; c: C }[] = prof.map(([rr, yy], i) => ({ r: rr * R * s, y: yy * R * s, c: i < 2 ? CAP0 : i < 4 ? CAP1 : i === 4 ? CAP2 : UND }));
-    g.lathe(cl, 7, ox, oz, yb, lean);
-    for (let k = 0; k < 6; k++) {
-      const a = r() * 6.283, rho = 0.12 + r() * 0.5, y = yb + capY(rho) * R * s + 0.006 * s;
-      g.fan(ox + lean[0] * y + Math.cos(a) * rho * R * s, y, oz + lean[1] * y + Math.sin(a) * rho * R * s, [0, 1, 0], 5, (0.016 + r() * 0.012) * s, 0.002, SP);
+  const CAP0 = hexC('#a8160e'), CAP1 = hexC('#d3261a'), CAP2 = hexC('#ec4a2a'), UND = hexC('#f0e6cc'), ST = hexC('#f3ecd8'), ST2 = hexC('#d2c5a4'), SP = hexC('#fbf6ea'), SK = hexC('#fffaf0');
+  const top: [number, number][] = [[1.0, 0.16], [0.96, 0.3], [0.8, 0.45], [0.52, 0.58], [0.22, 0.66], [0, 0.68]];
+  const capY = (rho: number) => { for (let i = 0; i < top.length - 1; i++) if (rho <= top[i][0] && rho >= top[i + 1][0]) { const t = (top[i][0] - rho) / (top[i][0] - top[i + 1][0] || 1); return lerp(top[i][1], top[i + 1][1], t); } return 0.68; };
+  return family(31, (g, ox, oz, s, lean, r) => {
+    const R = 0.2 * s, sh = (0.2 + r() * 0.04) * s, yb = sh - 0.1 * R;
+    g.lathe([{ r: 0.058 * s, y: 0, c: ST2 }, { r: 0.066 * s, y: 0.035 * s, c: ST }, { r: 0.04 * s, y: 0.09 * s, c: ST }, { r: 0.034 * s, y: sh * 0.65, c: ST }, { r: 0.04 * s, y: sh + 0.01, c: ST }], 6, ox, oz, 0, lean);
+    g.lathe([{ r: 0.036 * s, y: sh * 0.62, c: ST }, { r: 0.085 * s, y: sh * 0.62 - 0.03 * s, c: SK }, { r: 0.08 * s, y: sh * 0.62 - 0.042 * s, c: ST2 }], 7, ox + lean[0] * sh * 0.62, oz + lean[1] * sh * 0.62);
+    g.lathe(capRows(R, [[0, 0.1, UND], [0.55, 0.07, UND], [0.92, 0.09, ST2], [1.0, 0.16, CAP0], [0.96, 0.3, CAP0], [0.8, 0.45, CAP1], [0.52, 0.58, CAP1], [0.22, 0.66, CAP2], [0, 0.68, CAP2]]), 8, ox, oz, yb, lean);
+    for (let k = 0; k < 8; k++) {
+      const a = r() * 6.283, rho = 0.1 + r() * 0.78, y = yb + capY(rho) * R + 0.004 * s, sl = Math.min(2.2, rho * 1.5);
+      g.fan(ox + lean[0] * y + Math.cos(a) * rho * R, y, oz + lean[1] * y + Math.sin(a) * rho * R, [Math.cos(a) * sl, 1, Math.sin(a) * sl], 5, (0.018 + r() * 0.016) * s, 0.003, SP);
     }
   });
 }
-/** боровики: коричневая шляпка-«булка» на толстой ножке */
+/** белый гриб (боровик): толстая бочонковидная ножка и тёплая каштановая «булка» шляпки со светлой кромкой */
 function boleteGeo() {
-  const CAP0 = hexC('#6a3c1c'), CAP1 = hexC('#8c5428'), CAP2 = hexC('#a8743c'), UND = hexC('#d8c98a'), ST = hexC('#dccba0'), ST2 = hexC('#b79a64');
-  const R = 0.17, prof: [number, number][] = [[0, 0.62], [0.4, 0.58], [0.75, 0.46], [0.97, 0.28], [1.0, 0.15], [0.8, 0.1], [0.3, 0.12]];
-  return bunch(32, 3, 0.26, (g, ox, oz, r) => {
-    const s = 0.65 + r() * 0.6, sh = (0.15 + r() * 0.06) * s, lean = lean2(r, 0.1), yb = sh - 0.06 * s;
-    g.lathe([{ r: 0.055 * s, y: 0, c: ST2 }, { r: 0.08 * s, y: sh * 0.3, c: ST }, { r: 0.07 * s, y: sh * 0.7, c: ST }, { r: 0.056 * s, y: sh + 0.01, c: ST }], 6, ox, oz, 0, lean);
-    g.lathe(prof.map(([rr, yy], i) => ({ r: rr * R * s, y: yy * R * s, c: i < 2 ? CAP0 : i < 4 ? CAP1 : i === 4 ? CAP2 : UND })), 7, ox, oz, yb, lean);
+  const CAP0 = hexC('#7c4420'), CAP1 = hexC('#a1622c'), CAP2 = hexC('#b97d3c'), RIM = hexC('#d9b273'), UND = hexC('#e2d28e'), ST = hexC('#eadcb4'), ST2 = hexC('#c2a672');
+  return family(32, (g, ox, oz, s, lean, r) => {
+    const R = 0.215 * s, sh = (0.17 + r() * 0.03) * s, yb = sh - 0.08 * R;
+    g.lathe([{ r: 0.06 * s, y: 0, c: ST2 }, { r: 0.1 * s, y: sh * 0.28, c: ST }, { r: 0.092 * s, y: sh * 0.65, c: ST }, { r: 0.068 * s, y: sh + 0.01, c: ST }], 7, ox, oz, 0, lean);
+    g.lathe(capRows(R, [[0, 0.1, UND], [0.6, 0.08, UND], [0.96, 0.12, RIM], [1.0, 0.2, RIM], [0.95, 0.33, CAP2], [0.78, 0.45, CAP1], [0.5, 0.54, CAP1], [0.2, 0.59, CAP0], [0, 0.6, CAP0]]), 8, ox, oz, yb, lean);
   });
 }
-/** лисички: оранжевые воронки */
+/** лисички: яркие жёлто-оранжевые воронки на упругих ножках (в семье — несколько штук) */
 function chanterelleGeo() {
-  const O0 = hexC('#c97a14'), O1 = hexC('#e5a02a'), O2 = hexC('#f0bb4c');
-  return bunch(33, 5, 0.26, (g, ox, oz, r) => {
-    const s = 0.7 + r() * 0.6, lean = lean2(r, 0.2);
-    g.lathe([{ r: 0.026 * s, y: 0, c: O0 }, { r: 0.034 * s, y: 0.07 * s, c: O1 }, { r: 0.07 * s, y: 0.125 * s, c: O1 }, { r: 0.125 * s, y: 0.17 * s, c: O2 }, { r: 0.115 * s, y: 0.178 * s, c: O2 }, { r: 0.06 * s, y: 0.148 * s, c: O0 }, { r: 0, y: 0.135 * s, c: O0 }], 6, ox, oz, 0, lean);
+  const O0 = hexC('#d98a14'), O1 = hexC('#f0a624'), O2 = hexC('#ffc94a'), IN = hexC('#c97a12');
+  return family(33, (g, ox, oz, s, lean, r) => {
+    const k = (1.15 + r() * 0.2) * s;
+    g.lathe([{ r: 0.024 * k, y: 0, c: O0 }, { r: 0.034 * k, y: 0.07 * k, c: O1 }, { r: 0.066 * k, y: 0.12 * k, c: O1 }, { r: 0.12 * k, y: 0.158 * k, c: O2 }, { r: 0.138 * k, y: 0.178 * k, c: O2 }, { r: 0.108 * k, y: 0.17 * k, c: IN }, { r: 0.05 * k, y: 0.14 * k, c: IN }, { r: 0, y: 0.13 * k, c: IN }], 7, ox, oz, 0, lean);
   });
 }
 
-/* ---------- материал: рост по сезонам, снег, дождь, расширение тонких частей вдали ---------- */
-function floraMat(grow: { value: number }, sway: number, widen: boolean) {
+/* ---------- материалы ---------- */
+/** рост по сезонам, снег, дождь, расширение тонких частей вдали; bend > 0 — стебли пригибаются под юнитами (опорная высота) */
+function floraMat(grow: { value: number }, sway: number, widen: boolean, bend: number) {
   const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
   const mat = sway > 0 ? softPlant(base, false, sway) : base;
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
@@ -296,122 +375,275 @@ function floraMat(grow: { value: number }, sway: number, widen: boolean) {
         float fk_ = smoothstep(fh_ * 0.55, fh_ * 0.55 + 0.35, min(uGrow, 1.0 - uSnowG)); fk_ = 1.0 - (1.0 - fk_) * (1.0 - fk_);
         transformed *= fk_;
       }
-      #include <project_vertex>`);
+      #include <project_vertex>`)
+      // тень берётся один раз в точке основания пучка (как у земли под ним), а не в каждой вершине тонкой травинки:
+      // иначе при отдалении камеры (карта теней растягивается) травинки тоньше текселя «кипят» чёрными пятнами
+      .replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
+          vec4 wpSave_ = worldPosition;
+          worldPosition = modelMatrix * (instanceMatrix * vec4(0.0, 0.12, 0.0, 1.0));
+        #endif
+        #include <shadowmap_vertex>
+        #ifdef USE_SHADOWMAP
+          worldPosition = wpSave_;
+        #endif`);
+    if (bend > 0) bendShader(shader, bend);
   };
-  mat.customProgramCacheKey = () => key + `|flora${widen ? 'W' : 'N'}`;
+  mat.customProgramCacheKey = () => key + `|flora${widen ? 'W' : 'N'}${bend > 0 ? 'B' + bend : ''}`;
   mat.userData.noLook = true; // как у травы: контактная тень «лука» затемнила бы всё низкое целиком
   mat.needsUpdate = true;
   return mat;
 }
 
 /* ---------- сезоны: множитель цвета и «рост» (0 — нет, 1 — полный) для [весна, лето, осень, зима] ---------- */
-const SEASON: Record<FloraKind, { tint: C[]; grow: number[] }> = {
-  spike: { tint: [[0.82, 1.06, 0.78], [1, 1, 1], [1.1, 0.88, 0.7], [0.86, 0.82, 0.78]], grow: [1, 1, 1, 0.8] },
-  fescue: { tint: [[0.9, 1.1, 0.95], [1, 1, 1], [1.08, 0.94, 0.8], [0.9, 0.9, 0.9]], grow: [1, 1, 1, 0.8] },
-  redtuft: { tint: [[0.8, 1.1, 0.7], [1, 1, 1], [1.12, 0.9, 0.8], [0.88, 0.84, 0.82]], grow: [1, 1, 1, 0.8] },
-  cattail: { tint: [[0.9, 1.1, 0.8], [1, 1, 1], [1.1, 0.9, 0.75], [0.9, 0.86, 0.8]], grow: [0.8, 1, 1, 0.7] },
-  daisy: { tint: [[1, 1, 1], [1, 1, 1], [0.9, 0.85, 0.75], [1, 1, 1]], grow: [0.55, 1, 0.38, 0] },
-  poppy: { tint: [[1, 1, 1], [1, 1, 1], [0.85, 0.8, 0.75], [1, 1, 1]], grow: [0.4, 1, 0.3, 0] },
-  bluebell: { tint: [[1, 1, 1], [1, 1, 1], [0.9, 0.85, 0.85], [1, 1, 1]], grow: [0.8, 0.9, 0.3, 0] },
-  buttercup: { tint: [[1, 1, 1], [1, 1, 1], [0.9, 0.9, 0.8], [1, 1, 1]], grow: [0.8, 1, 0.4, 0] },
-  fireweed: { tint: [[1, 1, 1], [1, 1, 1], [0.85, 0.8, 0.8], [1, 1, 1]], grow: [0.2, 0.9, 0.55, 0] },
-  agaric: { tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], grow: [0.25, 0.55, 1, 0] },
-  bolete: { tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], grow: [0.2, 0.5, 1, 0] },
-  chanterelle: { tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], grow: [0.15, 0.6, 1, 0] },
-};
+interface Season { tint: C[]; grow: number[] }
+const S_GRASS: Season = { tint: [[0.9, 1.1, 0.95], [1, 1, 1], [1.08, 0.94, 0.8], [0.9, 0.9, 0.9]], grow: [1, 1, 1, 0.8] };
+const S_SPIKE: Season = { tint: [[0.82, 1.06, 0.78], [1, 1, 1], [1.1, 0.88, 0.7], [0.86, 0.82, 0.78]], grow: [1, 1, 1, 0.8] };
+const S_RED: Season = { tint: [[0.8, 1.1, 0.7], [1, 1, 1], [1.12, 0.9, 0.8], [0.88, 0.84, 0.82]], grow: [1, 1, 1, 0.8] };
+const S_FLOWER = (g: number[], autumn = [0.9, 0.85, 0.75]): Season => ({ tint: [[1, 1, 1], [1, 1, 1], autumn as C, [1, 1, 1]], grow: g });
+const S_MUSH = (g: number[]): Season => ({ tint: [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]], grow: g });
 
-/* ---------- правила расселения ---------- */
-// зоны: 0 стоянка, 1 ягодная поляна, 2 бор, 3 горы, 4 берег, 5 болото, 6 чаща, 7 разбойники, 8 капище
-interface Ctx { x: number; z: number; h: number; zn: number; g: number; r: () => number; gv: ReturnType<FloraHost['groundVar']>; wd: number; sl: number }
-interface Rule {
-  kind: FloraKind; target: number; scale: [number, number]; tints: { c: string; w: number }[]; water?: boolean; maxSlope: number;
-  p: (c: Ctx) => number;
+interface KindDef {
+  geo: () => THREE.BufferGeometry; sway: number; thin: boolean; bend: number; season: Season;
+  scale: [number, number]; shadow?: 'grass' | 'flower'; sr?: number;
 }
-const patch = (x: number, z: number, seed: number, sc: number, lo: number, hi: number) => smooth(lo, hi, fbm(x * sc, z * sc, seed, 3));
-const zw = (a: number[], zn: number) => a[zn] ?? 0;
-const WHITE = [{ c: '#ffffff', w: 1 }];
-const RULES: Rule[] = [
-  { kind: 'spike', target: 820, scale: [0.58, 1.0], maxSlope: 0.8, tints: [{ c: '#d8b050', w: 4.5 }, { c: '#cfc07a', w: 2.5 }, { c: '#9fb050', w: 2.5 }, { c: '#cfd2a8', w: 1 }, { c: '#c0683a', w: 0.7 }],
-    p: c => zw([1, 1, 0.45, 0.3, 0.5, 0.7, 0.35, 0.7, 0.9], c.zn) * (0.2 + 0.8 * patch(c.x, c.z, 301, 0.045, 0.36, 0.62)) * (1 - c.g * 0.55) * (0.7 + 0.6 * c.gv.dry) },
-  { kind: 'fescue', target: 620, scale: [0.9, 1.5], maxSlope: 0.9, tints: [{ c: '#8fb2a6', w: 4 }, { c: '#9db27a', w: 3 }, { c: '#a6a65a', w: 3 }],
-    p: c => zw([0.9, 0.8, 0.6, 0.5, 0.7, 0.5, 0.5, 0.8, 0.8], c.zn) * (0.25 + 0.75 * patch(c.x, c.z, 302, 0.06, 0.42, 0.66)) },
-  { kind: 'redtuft', target: 230, scale: [0.8, 1.3], maxSlope: 0.9, tints: [{ c: '#c4501e', w: 3.5 }, { c: '#8a2030', w: 2.5 }, { c: '#d8782a', w: 2.5 }, { c: '#c9a03a', w: 1.5 }, { c: '#b04058', w: 0.7 }],
-    p: c => zw([0.25, 0.12, 0.35, 0.35, 0.6, 0.3, 0.12, 0.8, 0.45], c.zn) * patch(c.x, c.z, 303, 0.05, 0.46, 0.7) * (0.6 + 0.8 * c.gv.dry) * (1 - c.g * 0.6) },
-  { kind: 'cattail', target: 130, scale: [0.9, 1.4], maxSlope: 0.6, water: true, tints: WHITE, p: c => (c.zn === 5 ? 0.9 : 0.55) * (c.wd < 3 ? 1 : 0.2) },
-  { kind: 'daisy', target: 210, scale: [0.85, 1.3], maxSlope: 0.55, tints: WHITE,
-    p: c => zw([0.9, 1, 0.12, 0, 0.08, 0.2, 0.3, 0.25, 0.7], c.zn) * patch(c.x, c.z, 311, 0.06, 0.5, 0.68) * (1 - c.g * 0.85) * (0.4 + 0.6 * (1 - c.gv.dry)) },
-  { kind: 'poppy', target: 120, scale: [0.6, 0.92], maxSlope: 0.55, tints: WHITE,
-    p: c => zw([0.6, 0.7, 0.05, 0, 0.05, 0.05, 0.1, 0.5, 0.6], c.zn) * patch(c.x, c.z, 312, 0.055, 0.54, 0.72) * (1 - c.g * 0.85) * (0.5 + 0.6 * c.gv.dry) },
-  { kind: 'bluebell', target: 160, scale: [0.85, 1.3], maxSlope: 0.55, tints: WHITE,
-    p: c => zw([0.5, 0.8, 0.35, 0, 0.05, 0.7, 0.8, 0.1, 0.4], c.zn) * patch(c.x, c.z, 313, 0.06, 0.5, 0.68) * (0.3 + 0.7 * Math.min(1, c.g * 2.2)) * (1 - Math.max(0, c.g - 0.75)) },
-  { kind: 'buttercup', target: 230, scale: [0.85, 1.3], maxSlope: 0.55, tints: WHITE,
-    p: c => zw([0.8, 1, 0.2, 0.04, 0.2, 0.5, 0.2, 0.3, 0.6], c.zn) * patch(c.x, c.z, 314, 0.07, 0.46, 0.64) * (1 - c.g * 0.7) },
-  { kind: 'fireweed', target: 95, scale: [0.9, 1.3], maxSlope: 0.7, tints: WHITE,
-    p: c => zw([0.3, 0.4, 0.5, 0.03, 0.12, 0.2, 0.2, 0.6, 0.3], c.zn) * patch(c.x, c.z, 315, 0.05, 0.56, 0.74) * (1 - c.g * 0.6) },
-  { kind: 'agaric', target: 95, scale: [0.8, 1.3], maxSlope: 0.6, tints: WHITE,
-    p: c => zw([0.15, 0.55, 0.45, 0, 0, 0.5, 0.7, 0.1, 0.1], c.zn) * smooth(0.2, 0.65, c.g) * patch(c.x, c.z, 321, 0.08, 0.44, 0.62) },
-  { kind: 'bolete', target: 85, scale: [0.8, 1.3], maxSlope: 0.6, tints: WHITE,
-    p: c => zw([0.1, 0.2, 1, 0.02, 0.03, 0.1, 0.5, 0.2, 0.1], c.zn) * smooth(0.25, 0.75, c.g) * patch(c.x, c.z, 322, 0.08, 0.44, 0.62) },
-  { kind: 'chanterelle', target: 85, scale: [0.8, 1.3], maxSlope: 0.6, tints: WHITE,
-    p: c => zw([0.15, 0.3, 0.6, 0, 0, 0.3, 0.8, 0.1, 0.1], c.zn) * smooth(0.2, 0.7, c.g) * patch(c.x, c.z, 323, 0.08, 0.44, 0.62) },
-];
-
-const GEO: Record<FloraKind, () => THREE.BufferGeometry> = {
-  spike: spikeGeo, fescue: fescueGeo, redtuft: redGeo, cattail: cattailGeo, daisy: daisyGeo, poppy: poppyGeo, bluebell: bluebellGeo,
-  buttercup: buttercupGeo, fireweed: fireweedGeo, agaric: agaricGeo, bolete: boleteGeo, chanterelle: chanterelleGeo,
+/* масштабы: пучки заметно мельче прежних, цветы — в 1.5–2 раза */
+const KINDS: Record<FloraKind, KindDef> = {
+  fescueLow: { geo: fescueLow, sway: 0.02, thin: true, bend: 0.28, season: S_GRASS, scale: [0.8, 1.2], shadow: 'grass', sr: 0.2 },
+  fescueTall: { geo: fescueTall, sway: 0.022, thin: true, bend: 0.42, season: S_GRASS, scale: [0.7, 1.05], shadow: 'grass', sr: 0.17 },
+  fescueEars: { geo: fescueEars, sway: 0.026, thin: true, bend: 0.5, season: S_GRASS, scale: [0.7, 1.0], shadow: 'grass', sr: 0.17 },
+  fescueArch: { geo: fescueArch, sway: 0.022, thin: true, bend: 0.4, season: S_GRASS, scale: [0.65, 1.0], shadow: 'grass', sr: 0.22 },
+  fescueSprawl: { geo: fescueSprawl, sway: 0.016, thin: true, bend: 0.2, season: S_GRASS, scale: [0.8, 1.25], shadow: 'grass', sr: 0.24 },
+  fescueMix: { geo: fescueMix, sway: 0.022, thin: true, bend: 0.38, season: S_GRASS, scale: [0.7, 1.05], shadow: 'grass', sr: 0.19 },
+  spike: { geo: () => spikeGeo(11, 9, 0), sway: 0.03, thin: true, bend: 0.5, season: S_SPIKE, scale: [0.5, 0.85], shadow: 'grass', sr: 0.17 },
+  spikeBent: { geo: () => spikeGeo(12, 8, 0.9), sway: 0.03, thin: true, bend: 0.45, season: S_SPIKE, scale: [0.5, 0.85], shadow: 'grass', sr: 0.2 },
+  redtuft: { geo: redtuftGeo, sway: 0.028, thin: true, bend: 0.38, season: S_RED, scale: [0.62, 1.0], shadow: 'grass', sr: 0.2 },
+  redArch: { geo: redArchGeo, sway: 0.028, thin: true, bend: 0.32, season: S_RED, scale: [0.62, 1.0], shadow: 'grass', sr: 0.26 },
+  cattail: { geo: cattailGeo, sway: 0.02, thin: true, bend: 0, season: { tint: [[0.9, 1.1, 0.8], [1, 1, 1], [1.1, 0.9, 0.75], [0.9, 0.86, 0.8]], grow: [0.8, 1, 1, 0.7] }, scale: [0.9, 1.4] },
+  daisy: { geo: daisyGeo, sway: 0.025, thin: true, bend: 0.3, season: S_FLOWER([0.55, 1, 0.38, 0]), scale: [0.5, 0.76], shadow: 'flower', sr: 0.3 },
+  poppy: { geo: poppyGeo, sway: 0.025, thin: true, bend: 0.3, season: S_FLOWER([0.4, 1, 0.3, 0], [0.85, 0.8, 0.75]), scale: [0.38, 0.55], shadow: 'flower', sr: 0.3 },
+  bluebell: { geo: bluebellGeo, sway: 0.025, thin: true, bend: 0.3, season: S_FLOWER([0.8, 0.9, 0.3, 0], [0.9, 0.85, 0.85]), scale: [0.5, 0.76], shadow: 'flower', sr: 0.3 },
+  buttercup: { geo: buttercupGeo, sway: 0.02, thin: true, bend: 0.22, season: S_FLOWER([0.8, 1, 0.4, 0], [0.9, 0.9, 0.8]), scale: [0.5, 0.76], shadow: 'flower', sr: 0.3 },
+  fireweed: { geo: fireweedGeo, sway: 0.02, thin: true, bend: 0.38, season: S_FLOWER([0.2, 0.9, 0.55, 0], [0.85, 0.8, 0.8]), scale: [0.52, 0.78], shadow: 'flower', sr: 0.28 },
+  agaric: { geo: agaricGeo, sway: 0, thin: false, bend: 0, season: S_MUSH([0.25, 0.55, 1, 0]), scale: [0.95, 1.4] },
+  bolete: { geo: boleteGeo, sway: 0, thin: false, bend: 0, season: S_MUSH([0.2, 0.5, 1, 0]), scale: [0.95, 1.4] },
+  chanterelle: { geo: chanterelleGeo, sway: 0, thin: false, bend: 0, season: S_MUSH([0.15, 0.6, 1, 0]), scale: [0.95, 1.4] },
 };
-const SWAY: Record<FloraKind, number> = { spike: 0.03, fescue: 0.02, redtuft: 0.028, cattail: 0.02, daisy: 0.025, poppy: 0.025, bluebell: 0.025, buttercup: 0.02, fireweed: 0.02, agaric: 0, bolete: 0, chanterelle: 0 };
-const THIN: FloraKind[] = ['spike', 'fescue', 'redtuft', 'cattail', 'daisy', 'poppy', 'bluebell', 'buttercup', 'fireweed'];
+const ALL = Object.keys(KINDS) as FloraKind[];
 
-/** цветы (в обучении их на поляне мало) */
+/* ---------- расселение ---------- */
+// зоны: 0 стоянка, 1 ягодная поляна, 2 бор, 3 горы, 4 берег, 5 болото, 6 чаща, 7 разбойники, 8 капище
+const zw = (a: number[], zn: number) => a[zn] ?? 0;
+const patch = (x: number, z: number, seed: number, sc: number, lo: number, hi: number) => smooth(lo, hi, fbm(x * sc, z * sc, seed, 3));
+const WHITE: C = [1, 1, 1];
+const FESCUE_TINTS: { c: C; w: number }[] = [{ c: hexC('#8fb2a6'), w: 4 }, { c: hexC('#7ea8a4'), w: 2 }, { c: hexC('#9db27a'), w: 3 }, { c: hexC('#b1b886'), w: 1.2 }, { c: hexC('#a6a65a'), w: 1.4 }];
+const SPIKE_TINTS: { c: C; w: number }[] = [{ c: hexC('#d8b050'), w: 4.5 }, { c: hexC('#cfc07a'), w: 2.5 }, { c: hexC('#9fb050'), w: 2.5 }, { c: hexC('#cfd2a8'), w: 1 }, { c: hexC('#c0683a'), w: 0.7 }];
+const RED_TINTS: { c: C; w: number }[] = [{ c: hexC('#c4501e'), w: 3.5 }, { c: hexC('#8a2030'), w: 2.5 }, { c: hexC('#d8782a'), w: 2.5 }, { c: hexC('#c9a03a'), w: 1.5 }, { c: hexC('#b04058'), w: 0.7 }];
+const pickW = <T extends { w: number }>(r: () => number, a: T[]): T => { let t = r() * a.reduce((s, e) => s + e.w, 0); for (const e of a) { if (t < e.w) return e; t -= e.w; } return a[0]; };
+
+/** «характеры» колоний сизой травы: набор видов и веса */
+const FESCUE_CHAR: { k: FloraKind; w: number }[][] = [
+  [{ k: 'fescueLow', w: 3 }, { k: 'fescueMix', w: 2.5 }, { k: 'fescueTall', w: 1.5 }, { k: 'fescueEars', w: 1 }, { k: 'fescueArch', w: 1 }, { k: 'fescueSprawl', w: 1 }], // луговая
+  [{ k: 'fescueTall', w: 3.5 }, { k: 'fescueEars', w: 3 }, { k: 'fescueArch', w: 2 }, { k: 'fescueMix', w: 1.5 }],                                                    // высокая стоячая
+  [{ k: 'fescueLow', w: 5 }, { k: 'fescueSprawl', w: 3.5 }, { k: 'fescueMix', w: 1.5 }],                                                                          // «газонная»
+  [{ k: 'fescueArch', w: 5 }, { k: 'fescueTall', w: 2 }, { k: 'fescueEars', w: 2 }, { k: 'fescueLow', w: 1 }],                                                     // ветреная, полёглая
+];
+/** цветы: веса по зонам (как раньше) */
+const FZONE: Record<string, number[]> = {
+  daisy: [0.9, 1, 0.12, 0, 0.08, 0.2, 0.3, 0.25, 0.7], poppy: [0.6, 0.7, 0.05, 0, 0.05, 0.05, 0.1, 0.5, 0.6], bluebell: [0.5, 0.8, 0.35, 0, 0.05, 0.7, 0.8, 0.1, 0.4],
+  buttercup: [0.8, 1, 0.2, 0.04, 0.2, 0.5, 0.2, 0.3, 0.6], fireweed: [0.3, 0.4, 0.5, 0.03, 0.12, 0.2, 0.2, 0.6, 0.3],
+};
 const FLOWERS: FloraKind[] = ['daisy', 'poppy', 'bluebell', 'buttercup', 'fireweed'];
 
+interface Item { x: number; y: number; z: number; s: number; rot: number; c: C; sy: number }
 interface Chunk { mesh: THREE.InstancedMesh; kind: FloraKind; cx: number; cz: number; n: number; base: Float32Array }
+interface Decal { mesh: THREE.InstancedMesh; group: 'grass' | 'flower'; cx: number; cz: number; n: number }
 
 export class Flora {
   chunks: Chunk[] = [];
+  decals: Decal[] = [];
+  insects: Insects;
   private grow = {} as Record<FloraKind, { value: number }>;
   private q = 1; private on = true;
   private seasonKey = '';
 
   constructor(host: FloraHost) {
     const CK = 80, cols = Math.ceil(160 / CK), rows = Math.ceil(110 / CK), r = rng(5150), d = new THREE.Object3D();
-    for (const rule of RULES) {
-      const kind = rule.kind, grow = this.grow[kind] = { value: 1 };
-      const items: { x: number; y: number; z: number; s: number; rot: number; c: C }[] = [];
-      // обучающая карта: цветов на поляне заметно меньше, а красные (маки) растут редкими небольшими «островками» в разных частях поляны
-      const tut = MAPCFG.tutorial, flowerKind = FLOWERS.includes(kind);
-      const target = tut && flowerKind ? Math.round(rule.target * (kind === 'poppy' ? 0 : 0.28)) : tut && ['agaric', 'bolete', 'chanterelle'].includes(kind) ? 0 : rule.target; // в обучении грибы — только два отдельных (world.ts)
-      if (tut && kind === 'poppy') this.poppyClusters(host, r, items);
-      const tw = rule.tints.reduce((s, t) => s + t.w, 0), tints = rule.tints.map(t => ({ c: hexC(t.c), w: t.w }));
-      for (let tries = 0; tries < 60000 && items.length < target; tries++) {
-        const x = 1 + r() * 158, z = 1 + r() * 108, h = host.heightAt(x, z);
-        if (rule.water ? (h < 0.06 || h > 0.7) : h < 0.42) continue;
-        const wd = rule.water ? host.landMetric(x, z) : 99;
-        if (rule.water && wd > 4.5) continue;
-        const zn = host.zoneAt(x, z), dS = Math.hypot(x - 40, z - 62);
-        if (dS < 8 && r() > 0.1) continue;
-        const g = host.groveAt(x, z);
-        const c: Ctx = { x, z, h, zn, g, r, gv: host.groundVar(x, z), wd, sl: 0 };
-        if (!rule.water && (c.gv.bald > 0.45 || c.gv.shore > 0.42)) continue;
-        if (c.gv.tramp > 0.3 && r() < c.gv.tramp * 0.75) continue;
-        const sl = Math.hypot(host.heightAt(x + 0.7, z) - host.heightAt(x - 0.7, z), host.heightAt(x, z + 0.7) - host.heightAt(x, z - 0.7)) / 1.4;
-        if (sl > rule.maxSlope) continue;
-        if (r() > rule.p(c)) continue;
-        let t = r() * tw, tc = tints[0].c; for (const e of tints) { if (t < e.w) { tc = e.c; break; } t -= e.w; }
-        const j = 0.9 + r() * 0.2, s = lerp(rule.scale[0], rule.scale[1], r());
-        items.push({ x, y: h - 0.02, z, s, rot: r() * 6.283, c: mul(tc, j) });
+    const tut = MAPCFG.tutorial, P = host.plant;
+    const items = {} as Record<FloraKind, Item[]>; for (const k of ALL) items[k] = [];
+    const spots: { x: number; y: number; z: number }[] = [];
+    const slopeAt = (x: number, z: number) => Math.hypot(host.heightAt(x + 0.7, z) - host.heightAt(x - 0.7, z), host.heightAt(x, z + 0.7) - host.heightAt(x, z - 0.7)) / 1.4;
+    const put = (kind: FloraKind, x: number, z: number, s: number, c: C) => {
+      items[kind].push({ x, y: host.heightAt(x, z) - 0.02, z, s, rot: r() * 6.283, c, sy: 0.85 + r() * 0.35 });
+    };
+    const sc = (kind: FloraKind) => lerp(KINDS[kind].scale[0], KINDS[kind].scale[1], r());
+    const jit = (c: C): C => mul(c, 0.92 + r() * 0.16);
+    /** не ближе gap друг к другу (пуассоновский отбор центров колоний) */
+    const spacing = (gap: number) => {
+      const cell = new Map<number, [number, number][]>(), key = (i: number, j: number) => i * 4096 + j;
+      return (x: number, z: number) => {
+        const ci = Math.floor(x / gap), cj = Math.floor(z / gap);
+        for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const p of cell.get(key(i, j)) ?? []) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < gap * gap) return false;
+        const k = key(ci, cj); let a = cell.get(k); if (!a) cell.set(k, a = []); a.push([x, z]); return true;
+      };
+    };
+    /** n точек вокруг центра, плотнее к середине; ft — пригодность места, put — что посадить (d — доля радиуса 0…1) */
+    const around = (cx: number, cz: number, R: number, n: number, ft: (x: number, z: number) => number, maxSl: number, make: (x: number, z: number, d: number) => void) => {
+      for (let i = 0; i < n; i++) {
+        const a = r() * 6.283, dd = R * Math.pow(r(), 0.6), x = cx + Math.cos(a) * dd, z = cz + Math.sin(a) * dd;
+        if (x < 1 || z < 1 || x > 159 || z > 109) continue;
+        if (r() > ft(x, z) || slopeAt(x, z) > maxSl) continue;
+        make(x, z, dd / R);
       }
-      const geo = GEO[kind](), mat = floraMat(grow, SWAY[kind], THIN.includes(kind));
-      const lists: typeof items[] = Array.from({ length: cols * rows }, () => []);
-      for (const it of items) lists[Math.min(rows - 1, Math.floor(it.z / CK)) * cols + Math.min(cols - 1, Math.floor(it.x / CK))].push(it);
+    };
+
+    /* ===== сизая трава: колонии на зелёном покрове ===== */
+    {
+      const free = spacing(2.4); let made = 0;
+      const target = tut ? 150 : 330;
+      for (let tries = 0; tries < 70000 && made < target; tries++) {
+        const x = 1 + r() * 158, z = 1 + r() * 108, zn = host.zoneAt(x, z), g = host.groveAt(x, z);
+        const f = P.fit(x, z); if (f < 0.6) continue;
+        const gr = P.green(x, z);
+        const p = zw([0.9, 0.85, 0.6, 0.15, 0.55, 0.5, 0.5, 0.7, 0.8], zn) * (0.18 + 0.82 * patch(x, z, 302, 0.055, 0.34, 0.62)) * (1 - g * 0.4) * (0.2 + 0.8 * gr) * f;
+        if (r() > p || !free(x, z)) continue;
+        made++;
+        const R = 0.7 + Math.pow(r(), 1.5) * 2.5, n = Math.round(3 + R * R * (1.3 + r() * 1.7)), ch = FESCUE_CHAR[Math.floor(r() * FESCUE_CHAR.length)], tint = pickW(r, FESCUE_TINTS).c, s0 = 0.82 + r() * 0.28;
+        around(x, z, R, n, (px, pz) => P.fit(px, pz) * (0.3 + 0.7 * P.green(px, pz)), 0.9, (px, pz, dd) => {
+          const kind = r() < 0.04 ? 'redtuft' : pickW(r, ch.map(e => ({ k: e.k, w: e.w }))).k;
+          put(kind, px, pz, sc(kind) * s0 * (1 - 0.25 * dd) * (0.85 + r() * 0.25), kind === 'redtuft' ? jit(pickW(r, RED_TINTS).c) : jit(tint));
+        });
+      }
+    }
+    /* ===== колоски (золотистые): на сухих и жёлтых местах, редко на гальке ===== */
+    {
+      const free = spacing(3); let made = 0;
+      for (let tries = 0; tries < 50000 && made < (tut ? 40 : 105); tries++) {
+        const x = 1 + r() * 158, z = 1 + r() * 108, zn = host.zoneAt(x, z), g = host.groveAt(x, z);
+        const f = P.fit(x, z, 0.1, false, true); if (f < 0.3) continue;
+        const gv = host.groundVar(x, z), dryk = Math.max(gv.dry, gv.yel * 0.8);
+        const p = zw([1, 1, 0.45, 0.3, 0.5, 0.7, 0.35, 0.7, 0.9], zn) * patch(x, z, 301, 0.045, 0.38, 0.62) * (1 - g * 0.6) * (0.25 + 0.75 * dryk) * f;
+        if (r() > p || !free(x, z)) continue;
+        made++;
+        const R = 0.6 + Math.pow(r(), 1.4) * 1.9, n = Math.round(3 + R * R * (1.2 + r() * 1.4)), tint = pickW(r, SPIKE_TINTS).c, bentW = r() < 0.4 ? 0.7 : 0.25;
+        around(x, z, R, n, (px, pz) => P.fit(px, pz, 0.1, false, true), 0.9, (px, pz, dd) => {
+          const kind: FloraKind = r() < bentW ? 'spikeBent' : 'spike';
+          put(kind, px, pz, sc(kind) * (1 - 0.2 * dd), jit(tint));
+        });
+      }
+    }
+    /* ===== багряная трава: сухие, каменистые и жаркие места ===== */
+    {
+      const free = spacing(3.4); let made = 0;
+      for (let tries = 0; tries < 50000 && made < (tut ? 14 : 55); tries++) {
+        const x = 1 + r() * 158, z = 1 + r() * 108, zn = host.zoneAt(x, z), g = host.groveAt(x, z);
+        const f = P.fit(x, z, 0.12, false, true); if (f < 0.3) continue;
+        const gv = host.groundVar(x, z);
+        const p = zw([0.25, 0.12, 0.35, 0.6, 0.6, 0.3, 0.12, 0.8, 0.45], zn) * patch(x, z, 303, 0.05, 0.46, 0.7) * (0.3 + 0.9 * gv.dry) * (1 - g * 0.6) * f;
+        if (r() > p || !free(x, z)) continue;
+        made++;
+        const R = 0.6 + Math.pow(r(), 1.4) * 1.5, n = Math.round(3 + R * R * (1 + r() * 1.2)), tint = pickW(r, RED_TINTS).c;
+        around(x, z, R, n, (px, pz) => P.fit(px, pz, 0.12, false, true), 0.95, (px, pz, dd) => {
+          const kind: FloraKind = r() < 0.4 ? 'redArch' : 'redtuft';
+          put(kind, px, pz, sc(kind) * (1 - 0.2 * dd), jit(tint));
+        });
+      }
+    }
+    /* ===== рогоз: на влажном берегу, но не в воде ===== */
+    {
+      let made = 0;
+      for (let tries = 0; tries < 60000 && made < (tut ? 40 : 120); tries++) {
+        const x = 1 + r() * 158, z = 1 + r() * 108, h = host.heightAt(x, z);
+        if (h < 0.17 || h > 0.5) continue;
+        const wd = host.landMetric(x, z); if (wd > 4.2) continue;
+        const zn = host.zoneAt(x, z);
+        if (r() > (zn === 5 ? 0.9 : 0.5) * patch(x, z, 304, 0.08, 0.3, 0.55)) continue;
+        if (!P.free(x, z)) continue; // постройки, ресурсы, стволы, тропы — не здесь
+        if (slopeAt(x, z) > 0.6) continue;
+        const R = 0.5 + r() * 1.1;
+        around(x, z, R, 2 + Math.floor(r() * 4), (px, pz) => { const hh = host.heightAt(px, pz); return hh > 0.17 && hh < 0.5 && P.free(px, pz) ? 1 : 0; }, 0.6, (px, pz) => put('cattail', px, pz, sc('cattail'), WHITE));
+        made++;
+      }
+    }
+
+    /* ===== цветы: поляны и островки ===== */
+    {
+      const flowerP = (k: FloraKind, zn: number) => zw(FZONE[k], zn);
+      const pickFlower = (zn: number, excl?: FloraKind): FloraKind => {
+        const w = FLOWERS.filter(k => k !== excl && !(tut && k === 'poppy')).map(k => ({ k, w: flowerP(k, zn) + 0.03 }));
+        return pickW(r, w).k;
+      };
+      const glades = (count: number, big: boolean) => {
+        const free = spacing(big ? 11 : 5); let made = 0;
+        for (let tries = 0; tries < 60000 && made < count; tries++) {
+          const x = 1 + r() * 158, z = 1 + r() * 108, zn = host.zoneAt(x, z), g = host.groveAt(x, z);
+          if (g > 0.55 || slopeAt(x, z) > 0.45) continue;
+          const f = P.fit(x, z); if (f < 0.7) continue;
+          const zs = Math.max(...FLOWERS.map(k => flowerP(k, zn)));
+          const p = zs * patch(x, z, big ? 310 : 311, 0.05, 0.4, 0.62) * (0.3 + 0.7 * P.green(x, z)) * (1 - g * 0.8) * f;
+          if (r() > p || !free(x, z)) continue;
+          made++;
+          const dom = pickFlower(zn), sec = pickFlower(zn, dom), thr = pickFlower(zn, sec);
+          const R = big ? 2.4 + r() * r() * 3.2 : 0.8 + r() * 1.0, n = big ? Math.min(44, Math.round(R * R * (1.15 + r() * 0.9))) : 3 + Math.floor(r() * 6);
+          const cfg = r() < 0.5 ? 0.6 : 0.8; // доля главного вида в середине
+          around(x, z, R, n, (px, pz) => P.fit(px, pz) * (0.35 + 0.65 * P.green(px, pz)), 0.55, (px, pz, dd) => {
+            const t = r(), kind = dd < 0.62 ? (t < cfg ? dom : t < 0.92 ? sec : thr) : (t < 0.3 ? dom : t < 0.75 ? sec : thr);
+            put(kind, px, pz, sc(kind) * (0.88 + r() * 0.24), WHITE);
+            if (r() < (big ? 0.12 : 0.35)) spots.push({ x: px, y: 0.2 + 0.1 * sc(kind), z: pz });
+          });
+          // у края поляны — пара пучков сизой травы: цветы не растут «в пустоте»
+          if (big) around(x, z, R * 1.15, Math.round(R * 1.2), (px, pz) => P.fit(px, pz) * P.green(px, pz), 0.8, (px, pz) => { const kind: FloraKind = r() < 0.5 ? 'fescueMix' : 'fescueLow'; put(kind, px, pz, sc(kind) * 0.85, jit(FESCUE_TINTS[0].c)); });
+        }
+      };
+      glades(tut ? 0 : 58, true);
+      glades(tut ? 14 : 100, false);
+      if (tut) this.poppyClusters(host, r, items, spots, put);
+    }
+
+    /* ===== грибы: семейки у стволов (ель, берёза, дуб), иногда — «ведьмин круг» ===== */
+    if (!tut) {
+      const cand = host.trees.filter(t => !t.scn && t.amt > 0 && t.sp !== 'dead' && t.zone !== 3 && t.zone !== 4);
+      const want = 78, cap = 190, cnt: Record<string, number> = { agaric: 0, bolete: 0, chanterelle: 0 };
+      let made = 0;
+      for (let tries = 0; tries < 6000 && made < want && cand.length; tries++) {
+        const t = cand[Math.floor(r() * cand.length)], g = host.groveAt(t.x, t.z);
+        if (r() > (0.25 + 0.75 * g) * (0.3 + 0.7 * patch(t.x, t.z, 330, 0.07, 0.36, 0.6))) continue;
+        const mixes: { k: FloraKind; w: number }[] = t.sp === 'elka' ? [{ k: 'bolete', w: 4 }, { k: 'chanterelle', w: 3 }, { k: 'agaric', w: 2 }]
+          : t.sp === 'bereza' ? [{ k: 'agaric', w: 5 }, { k: 'bolete', w: 3 }, { k: 'chanterelle', w: 1 }] : [{ k: 'bolete', w: 4 }, { k: 'chanterelle', w: 2.5 }, { k: 'agaric', w: 1.5 }];
+        const main = pickW(r, mixes).k, second = pickW(r, mixes).k;
+        const ring = main === 'agaric' && r() < 0.18, rr = (0.9 + r() * 1.3) * Math.sqrt(t.s), a0 = r() * 6.283;
+        const R = ring ? rr : 0.35 + r() * 0.55, n = ring ? 7 + Math.floor(r() * 4) : 3 + Math.floor(r() * 4);
+        const cx = ring ? t.x : t.x + Math.cos(a0) * rr, cz = ring ? t.z : t.z + Math.sin(a0) * rr;
+        let placed = 0;
+        for (let i = 0; i < n; i++) {
+          const a = ring ? (i / n) * 6.283 + (r() - 0.5) * 0.25 : r() * 6.283, d = ring ? R * (0.95 + r() * 0.1) : R * Math.sqrt(r());
+          const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+          if (x < 1 || z < 1 || x > 159 || z > 109 || P.fit(x, z, 0, false) <= 0.3 || slopeAt(x, z) > 0.6) continue;
+          const kind = ring || r() < 0.72 ? main : second;
+          if (cnt[kind] >= cap) continue;
+          cnt[kind]++; placed++;
+          put(kind, x, z, sc(kind) * (0.8 + r() * 0.35), WHITE);
+        }
+        if (placed) made++;
+      }
+    }
+
+    /* ---- собираем меши: по виду и чанку 80×80, внутри чанка порядок случаен (разрежение по качеству — равномерное) ---- */
+    const shuffle = <T,>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const chunkOf = (it: { x: number; z: number }) => Math.min(rows - 1, Math.floor(it.z / CK)) * cols + Math.min(cols - 1, Math.floor(it.x / CK));
+    for (const kind of ALL) {
+      const def = KINDS[kind], grow = this.grow[kind] = { value: 1 };
+      if (!items[kind].length) continue;
+      const geo = def.geo(), mat = floraMat(grow, def.sway, def.thin, def.bend);
+      const lists: Item[][] = Array.from({ length: cols * rows }, () => []);
+      for (const it of items[kind]) lists[chunkOf(it)].push(it);
       lists.forEach((l, ci) => {
         if (!l.length) return;
+        shuffle(l);
         const m = new THREE.InstancedMesh(geo, mat, l.length), base = new Float32Array(l.length * 3);
         m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3);
         l.forEach((it, i) => {
           d.position.set(it.x, it.y, it.z); d.rotation.set((r() - 0.5) * 0.12, it.rot, (r() - 0.5) * 0.12);
-          d.scale.set(it.s * (0.85 + r() * 0.3), it.s * (0.8 + r() * 0.45), it.s * (0.85 + r() * 0.3)); d.updateMatrix();
+          d.scale.set(it.s * (0.85 + r() * 0.3), it.s * it.sy, it.s * (0.85 + r() * 0.3)); d.updateMatrix();
           m.setMatrixAt(i, d.matrix); base.set(it.c, i * 3);
         });
         m.castShadow = false; m.receiveShadow = true; m.matrixAutoUpdate = false; m.instanceMatrix.needsUpdate = true;
@@ -420,12 +652,14 @@ export class Flora {
         host.props.add(m); this.chunks.push({ mesh: m, kind, cx, cz, n: l.length, base });
       });
     }
+    /* Пятна-«тени» под пучками (тёмные полупрозрачные плоскости) убраны: на отдалении они склеивались в чёрные кляксы и мерцали (z-fighting с землёй). */
+    this.insects = new Insects(host.props, spots);
     this.updateSeason(1, 0);
   }
 
   /** Обучающая карта: маки — 6 небольших скоплений в разных частях поляны (район 1), в каждом 3–5 пучков в кругу ≈ 2 ед. */
-  private poppyClusters(host: FloraHost, r: () => number, items: { x: number; y: number; z: number; s: number; rot: number; c: C }[]) {
-    const ok = (x: number, z: number) => host.heightAt(x, z) > 0.45 && host.zoneAt(x, z) === 1 && host.groundVar(x, z).bald < 0.4 && host.groundVar(x, z).shore < 0.4;
+  private poppyClusters(host: FloraHost, r: () => number, items: Record<FloraKind, Item[]>, spots: { x: number; y: number; z: number }[], put: (kind: FloraKind, x: number, z: number, s: number, c: C) => void) {
+    const ok = (x: number, z: number) => host.plant.fit(x, z) > 0.5 && host.zoneAt(x, z) === 1;
     const centers: [number, number][] = [];
     for (let tries = 0; tries < 4000 && centers.length < 6; tries++) {
       const x = 62 + r() * 46, z = 30 + r() * 52;
@@ -438,9 +672,24 @@ export class Flora {
       for (let i = 0; i < n; i++) {
         const a = r() * 6.283, d = Math.sqrt(r()) * 2.1, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
         if (!ok(x, z)) continue;
-        const s = lerp(0.7, 1.0, r());
-        items.push({ x, y: host.heightAt(x, z) - 0.02, z, s, rot: r() * 6.283, c: [0.92 + r() * 0.16, 0.92 + r() * 0.16, 0.92 + r() * 0.16] });
+        put('poppy', x, z, lerp(0.42, 0.58, r()), [0.92 + r() * 0.16, 0.92 + r() * 0.16, 0.92 + r() * 0.16]);
+        if (r() < 0.4) spots.push({ x, y: 0.25, z });
       }
+    }
+    void items;
+  }
+
+  /** Выметает растения (и их тени) внутри области: inside(x, z) — попадает ли основание; cx, cz, R — грубая рамка. */
+  sweep(inside: (x: number, z: number) => boolean, cx: number, cz: number, R: number) {
+    const half = 40 * 1.5;
+    for (const c of [...this.chunks, ...this.decals]) {
+      if (Math.abs(c.cx - cx) > half + R || Math.abs(c.cz - cz) > half + R) continue;
+      const m = c.mesh, a = m.instanceMatrix.array as Float32Array; let ch = false;
+      for (let i = 0; i < m.instanceMatrix.count; i++) {
+        const o = i * 16; if (a[o] === 0 && a[o + 5] === 0 && a[o + 10] === 0) continue;
+        if (inside(a[o + 12], a[o + 14])) { a.fill(0, o, o + 16); ch = true; }
+      }
+      if (ch) m.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -449,9 +698,9 @@ export class Flora {
     const b = (a + 1) % 4, key = `${a}|${f.toFixed(2)}`;
     if (key === this.seasonKey) return;
     this.seasonKey = key;
-    for (const k of Object.keys(SEASON) as FloraKind[]) { const S = SEASON[k]; this.grow[k].value = lerp(S.grow[a], S.grow[b], f); }
+    for (const k of ALL) { const S = KINDS[k].season; if (this.grow[k]) this.grow[k].value = lerp(S.grow[a], S.grow[b], f); }
     for (const ch of this.chunks) {
-      const S = SEASON[ch.kind], A = S.tint[a], B = S.tint[b], ic = ch.mesh.instanceColor!, tr = lerp(A[0], B[0], f), tg = lerp(A[1], B[1], f), tb = lerp(A[2], B[2], f);
+      const S = KINDS[ch.kind].season, A = S.tint[a], B = S.tint[b], ic = ch.mesh.instanceColor!, tr = lerp(A[0], B[0], f), tg = lerp(A[1], B[1], f), tb = lerp(A[2], B[2], f);
       for (let i = 0; i < ch.n; i++) ic.setXYZ(i, ch.base[i * 3] * tr, ch.base[i * 3 + 1] * tg, ch.base[i * 3 + 2] * tb);
       ic.needsUpdate = true;
     }
@@ -466,5 +715,15 @@ export class Flora {
       const cnt = Math.floor(ch.n * this.q);
       ch.mesh.count = cnt; ch.mesh.visible = this.on && cnt > 0 && this.grow[ch.kind].value > 0.02;
     }
+    for (const dc of this.decals) {
+      const cnt = Math.floor(dc.n * this.q), gk = dc.group === 'grass' ? 'fescueLow' : 'daisy';
+      dc.mesh.count = cnt; dc.mesh.visible = this.on && cnt > 0 && this.grow[gk].value > 0.02;
+    }
+  }
+  /** каждый кадр: бабочки и пчёлы активны днём, в тепло и без дождя */
+  tick() {
+    const sc = TREE_U.uSunCol.value, light = smooth(0.3, 0.7, Math.max(sc.r, sc.g, sc.b));
+    const warm = Math.min(1, this.grow.daisy.value * 1.4) * (1 - SNOW_U.value);
+    this.insects.setActivity(this.on ? light * warm * (1 - Math.min(1, RAIN_U.uWet.value * 1.5)) : 0);
   }
 }

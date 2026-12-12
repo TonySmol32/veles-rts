@@ -18,6 +18,7 @@ import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
 import { Post } from './post';
+import { VillagePaths } from './villagepaths';
 import { Shockwaves } from './shockwave';
 import { onPost } from './ai';
 import { lookU } from './look';
@@ -77,6 +78,7 @@ export class Game {
   housing = 6; pop = 0; free = 0; working = 0; military = 0; foodUse = 0;
   growT = 0; starveT = 0; coldT = 0;
   units: Unit[] = []; buildings: Building[] = [];
+  villagePaths = new VillagePaths();
   occ = new Int32Array(GW * GH);
   zones: ZoneState[] = [];
   techs = new Set<string>();
@@ -869,7 +871,7 @@ export class Game {
 
   /* ---------- здания: готовность, обновление ---------- */
   onBuilt(b: Building, silent = false) {
-    b.done = true; b.hp = b.maxHp; b.setProgress(1);
+    b.done = true; b.hp = b.maxHp; b.setProgress(1); b.doneAt = this.time;
     b.group.position.y = b.group.position.y; // без изменений
     b.builders.forEach(u => { if (u.order.type === 'build') u.order = { type: 'none' }; u.flags.building = false; });
     b.builders = [];
@@ -1488,6 +1490,8 @@ export class Game {
     if (this.world.updateForestView(cam)) this.shForce = true; // рисуем только деревья в кадре, дальние — упрощённым LOD
     this.world.fog.tick(real);
     this.world.update(this.time);
+    this.world.trampleUpdate(real, this.units, this.cam.x, this.cam.z); // юниты пригибают траву и цветы
+    this.villagePaths.tick(this, real); // тропы между домами проступают со временем
     const now = performance.now() / 1000, season = this.season;
     let dyn = this.projectiles.length > 0;
     for (const b of this.buildings) {
