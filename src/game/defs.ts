@@ -189,3 +189,14 @@ export const TUT_ZONES: ZoneDef[] = [
 ];
 /** подменить районы обучающими (вызывать до создания Game) */
 export function enableTutorialMap(free = false) { MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }
+
+/** Снимок большого мира, каким он был при загрузке модуля. Обстановка обучения подменяет ZONES
+ *  НА МЕСТЕ, поэтому, когда в том же окне потом играют обычное поселение (вход с карты земель
+ *  без перезагрузки страницы), её нужно вернуть — иначе большой мир построится по карте обучения. */
+const BASE_ZONES = ZONES.slice();
+
+/** Обычный большой мир: снимаем настройки обучающего лагеря. */
+export function resetMapConfig() {
+  MAPCFG.tutorial = false; MAPCFG.free = false;
+  ZONES.splice(0, ZONES.length, ...BASE_ZONES);
+}

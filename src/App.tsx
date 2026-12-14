@@ -6,6 +6,7 @@ import { LOAD_KEY, latestSaveId } from './game/saveStore';
 import { hasMapProgress, SID_KEY, VIEW_KEY } from './game/mapState';
 import { NEW_KEY, SKIP_TUT, prepareEnter, resetWorldProgress } from './game/enter';
 import { startGameMusic, startMapMusic } from './game/music';
+import { bootDone } from './boot';
 
 /* Три экрана: главное меню → карта земель Велеса → игра (поселение).
    Меню и карта — лёгкие оболочки: пока они открыты, грузятся только React, меню, карта и её картинка.
@@ -16,7 +17,8 @@ type View = 'menu' | 'map' | 'game';
 export default function App() {
   // «Новая игра» при уже идущей партии перезагружает страницу и помечает это в sessionStorage — тогда меню пропускаем;
   // то же — после «Загрузить игру» из партии (сохранение лежит в sessionStorage, его применит GameApp).
-  // Возврат из поселения на карту тоже идёт через перезагрузку (VIEW_KEY): в памяти не остаётся ничего от прежней партии.
+  // Возврат из поселения на карту переключает экран без перезагрузки (VIEW_KEY остаётся только аварийным путём —
+  // если страница всё-таки перезагрузилась, по нему восстанавливается, что нужно показать карту).
   const [view, setView] = useState<View>(() => {
     try {
       if (sessionStorage.getItem(NEW_KEY) === '1' || sessionStorage.getItem(LOAD_KEY) !== null) return 'game';
@@ -25,9 +27,25 @@ export default function App() {
     return 'menu';
   });
   /* Карта земель звучит главной темой, а не OST поселения. Эффект держим здесь, в App,
-     а не в WorldMap: возврат из поселения идёт через перезагрузку страницы (VIEW_KEY),
-     и после неё тему нужно поднять заново — иначе карта открывается в тишине. */
+     а не в WorldMap: экран меняется снаружи компонента (возврат из поселения и с карты в меню),
+     и после смены тему нужно поднять заново — иначе карта открывается в тишине. */
   useEffect(() => { if (view === 'map') startMapMusic(); }, [view]);
+
+  /* Возврат из поселения на карту приходит сюда, а не перезагрузкой страницы (см. game/nav.ts):
+     карта и её картинки в этой странице уже загружены, а поселение на размонтировании
+     освобождает память (Game.dispose). Заставку nav.ts показывает ДО переключения. */
+  useEffect(() => {
+    window.__velesGo = (v) => { setView(v); return true; };
+    return () => { window.__velesGo = undefined; };
+  }, []);
+  /* Первый нарисованный кадр — заставку из index.html (src/boot.ts) можно убирать.
+     Карту убирает сам WorldMap: у неё своя анимация проявления, и заставка не должна
+     исчезнуть раньше карты. */
+  useEffect(() => {
+    if (view === 'map') return;
+    const id = requestAnimationFrame(() => requestAnimationFrame(bootDone));
+    return () => cancelAnimationFrame(id);
+  }, [view]);
 
   const launchNew = () => {
     if (hasMapProgress() && !window.confirm('Начать новую игру? Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.')) return;

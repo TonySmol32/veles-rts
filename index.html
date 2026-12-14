@@ -7,13 +7,97 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Велес — построй новый мир</title>
+    <!-- Шрифты заставки: тот же адрес, что и @import в index.css — браузер отдаст его из кэша -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Philosopher:wght@400;700&family=Podkova:wght@600;800&display=swap" />
     <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
          чтобы к моменту входа на карту она уже была в кэше. Раньше оба файла начинали качаться только после монтирования React. -->
     <link rel="preload" as="image" href="./map/veles-map-mini.webp" fetchpriority="high" />
     <link rel="preload" as="image" href="./map/veles-map-hd.webp" fetchpriority="low" />
+    <style>
+      /* Заставка загрузки — та же, что «Начинаем приключение…» внутри игры, но живёт прямо в HTML:
+         она видна с первого кадра страницы, ещё до того как распарсился бандл. Поэтому ни белого экрана,
+         ни колесика загрузки браузера. Прячется через window.__velesBoot.done() (см. src/boot.ts). */
+      #veles-boot {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+        background: radial-gradient(ellipse at 50% 40%, #1c1a1f, #05080c 75%);
+        font-family: 'Philosopher', Georgia, serif;
+        opacity: 1; transition: opacity .3s ease;
+      }
+      #veles-boot.vb-out { opacity: 0; pointer-events: none; }
+      #veles-boot .vb-title {
+        font-family: 'Podkova', 'Philosopher', Georgia, serif;
+        font-size: 36px; font-weight: 700; line-height: 1; letter-spacing: .2em;
+        color: #e9e0cb; text-shadow: 0 3px 0 #3b3228; padding-left: .2em;
+      }
+      #veles-boot .vb-bar {
+        width: 224px; height: 8px; border-radius: 2px; overflow: hidden;
+        background: rgba(0, 0, 0, .6); border: 1px solid #15130f;
+      }
+      #veles-boot .vb-bar i {
+        display: block; height: 100%; width: 30%;
+        background: linear-gradient(180deg, #d4413a, #7c1612);
+        transition: width .25s ease;
+      }
+      /* полоса идёт сама, пока не знаем объёма (возврат на карту — это не скачивание) */
+      #veles-boot.vb-indet .vb-bar i { animation: vb-sweep 1.15s cubic-bezier(.45, .05, .35, .95) infinite; }
+      #veles-boot .vb-cap {
+        font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: #b8aa88;
+        padding-left: .3em; text-align: center;
+      }
+      @keyframes vb-sweep { from { transform: translateX(-110%); } to { transform: translateX(370%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #veles-boot.vb-indet .vb-bar i { animation: none; width: 60%; }
+      }
+    </style>
   </head>
   <body>
+    <div id="veles-boot">
+      <div class="vb-title">ВЕЛЕС</div>
+      <div class="vb-bar"><i></i></div>
+      <div class="vb-cap">Загрузка…</div>
+    </div>
     <div id="root"></div>
+    <script>
+      /* API заставки для приложения: hold() — показать (можно прямо перед тяжёлой работой),
+         progress(0..1) — заполнить полосу, done() — спрятать, когда экран уже нарисован. */
+      (function () {
+        var el = document.getElementById('veles-boot');
+        if (!el) return;
+        var bar = el.querySelector('.vb-bar i'), cap = el.querySelector('.vb-cap');
+        var closed = false, tSlow, tGiveUp;
+        function show(text) {
+          clearTimeout(tGiveUp); closed = false;
+          el.classList.remove('vb-out');
+          el.style.display = ''; el.style.opacity = '1';
+          el.classList.add('vb-indet');
+          bar.style.width = '30%';
+          if (text) cap.textContent = text;
+          clearTimeout(tSlow);
+          tSlow = setTimeout(function () { if (!closed) cap.textContent = 'Долго? Проверьте соединение…'; }, 12000);
+          tGiveUp = setTimeout(hide, 25000); // страховка: не держим заставку вечно
+        }
+        function hide() {
+          if (closed) return;
+          closed = true;
+          clearTimeout(tSlow); clearTimeout(tGiveUp);
+          el.classList.add('vb-out');
+          setTimeout(function () { el.style.display = 'none'; }, 320);
+        }
+        window.__velesBoot = {
+          hold: function (text) { show(text); },
+          progress: function (v) {
+            if (closed) return;
+            el.classList.remove('vb-indet');
+            bar.style.width = Math.max(6, Math.min(100, v * 100)).toFixed(1) + '%';
+          },
+          done: hide
+        };
+        el.classList.add('vb-indet');
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

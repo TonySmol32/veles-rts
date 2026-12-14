@@ -9,6 +9,7 @@ import { Treasury } from './worldmap/Treasury';
 import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, ROADS, TEXT, URLS, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
+import { bootDone } from '../boot';
 import './worldmap.css';
 
 /* =====================================================================
@@ -618,6 +619,13 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   /* Страховка: если картинка почему-то не пришла (медленная сеть, кэш, сбой декодирования) — интерфейс всё равно
      открываем, под ним уже лежит мини-копия карты. Раньше экран мог висеть на «Земли Велеса…» бесконечно. */
   useEffect(() => { const id = window.setTimeout(() => setLoaded(true), 1600); return () => window.clearTimeout(id); }, []);
+  /* карта нарисована — убираем заставку загрузки из index.html (см. src/boot.ts):
+     пока игрок ждал, он видел «ВЕЛЕС» и полосу, а не пустой экран с колесиком браузера */
+  useEffect(() => {
+    if (!loaded) return;
+    const id = requestAnimationFrame(() => requestAnimationFrame(bootDone));
+    return () => cancelAnimationFrame(id);
+  }, [loaded]);
   useEffect(() => {
     if (!loaded) return;
     const f = introFocus(readMap());

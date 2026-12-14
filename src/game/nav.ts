@@ -1,20 +1,49 @@
-/* Переходы между игрой и картой мира (всё локально, в браузере). Страница перезагружается, чтобы не оставалось «хвостов» прежней партии. */
+/* Переходы между поселением и картой мира (всё локально, в браузере).
+
+   Раньше здесь стояла перезагрузка страницы (location.reload()): игрок нажимал
+   «Вернуться на карту» — документ перезагружался целиком, и браузер несколько секунд
+   показывал пустой экран со своим колесиком загрузки. На GitHub Pages, где бандл
+   отдаётся заново, это особенно заметно.
+
+   Теперь карта открывается в этой же странице: её код и картинки уже загружены (игрок
+   шёл меню → карта → поселение), а поселение при размонтировании полностью освобождает
+   память — Game.dispose() гасит кадры, слушатели и GPU-ресурсы, так что «хвостов» от
+   прежней партии не остаётся. Настройки мира (defs.resetMapConfig) сбрасываются при
+   входе в следующее поселение, а не перезагрузкой.
+
+   Пока экран переключается, видна заставка загрузки (index.html + src/boot.ts): она
+   рисуется ДО того, как мы начнём разбирать поселение, поэтому ожидание видно и понятно.
+   Перезагрузка осталась аварийным путём — если приёмника перехода в App нет. */
+
 import type { Game } from './game';
 import { autosave, autosaveGuard, writeSave } from './save';
 import { VIEW_KEY, writeMap } from './mapState';
 import { deleteSave } from './saveStore';
+import { bootHold } from '../boot';
 
-function reloadToMap() {
-  autosaveGuard.off = true; // дальше страница закрывается — повторно ничего не пишем
-  try { sessionStorage.setItem(VIEW_KEY, 'map'); } catch { /* ignore */ }
-  location.reload();
+/** защита от двойного клика: переход уже начался */
+let leavingAt = 0;
+
+/** Открыть карту земель. Без перезагрузки; перезагрузка — только если приёмника нет. */
+function goMap(): void {
+  const now = performance.now();
+  if (now - leavingAt < 800) return; // второй клик по кнопке, пока идёт переход
+  leavingAt = now;
+
+  bootHold('Открываем карту земель…');
+  // два кадра: сначала браузер успевает нарисовать заставку, потом уже разбираем поселение
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (window.__velesGo?.('map')) return;
+    try { sessionStorage.setItem(VIEW_KEY, 'map'); } catch { /* ignore */ }
+    location.reload();
+  }));
 }
 
 /** «Вернуться на карту»: поселение сохраняется в своём слоте (постройки, жители, ресурсы — всё как есть) */
 export function returnToMap(g: Game): void {
   if (g.over === 'win') g.over = null; // победа уже записана на карте; иначе автосохранение пропустило бы партию
   if (g.sid && g.started) { autosave(g); writeMap({ current: g.sid }); }
-  reloadToMap();
+  goMap();
 }
 
 /** Конец обучения («Начать приключение» или «Пропустить»): обучающий лагерь становится Первым Градом — его состояние сохраняется, открывается карта.
@@ -23,5 +52,6 @@ export function finishTutorial(g: Game | null): void {
   deleteSave('s1'); deleteSave('s2');
   writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, shown: [], current: 's1' });
   if (g) { g.sid = 's1'; writeSave(g, 's1', true); }
-  reloadToMap();
+  autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
+  goMap();
 }

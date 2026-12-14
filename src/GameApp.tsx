@@ -18,9 +18,10 @@ import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
 import { FpsCounter } from './ui/FpsCounter';
-import { enableTutorialMap } from './game/defs';
+import { enableTutorialMap, resetMapConfig } from './game/defs';
 import { SKIP_TUT_KEY } from './game/tutorial';
 import { returnToMap } from './game/nav';
+import { bootHold } from './boot';
 import { resetWorldProgress } from './game/enter';
 import { SID_KEY, type Sid } from './game/mapState';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
@@ -62,6 +63,8 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
     autosaveGuard.off = true;
     if (!loadId) resetWorldProgress(); // новая игра начинается с обучения, карта мира и оба града — с нуля
     try { if (loadId) { sessionStorage.setItem(LOAD_KEY, loadId); sessionStorage.removeItem(NEW_KEY); } else { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.removeItem(LOAD_KEY); } } catch { /* ignore */ }
+    // страница сейчас перезагрузится — показываем ту же заставку, что и на входе, чтобы не было пустого экрана
+    bootHold(loadId ? 'Загружаем поселение…' : 'Начинаем новую партию…');
     location.reload();
   };
   const onNew = () => {
@@ -164,8 +167,11 @@ export default function GameApp() {
     let g: Game | null = null;
     let failed = false;
     try {
+      // пришли на карту без перезагрузки: снимаем прошлые настройки мира (см. defs.resetMapConfig)
+      autosaveGuard.off = false;
       if (tutorial) { enableTutorialMap(); autosaveGuard.off = true; } // обучение: своя карта и без автосохранений
       else if (boot.free) enableTutorialMap(true); // Первый Град: та же карта, но без сценария — играем дальше
+      else resetMapConfig(); // обычный большой мир: снимаем обстановку обучения, если в этом окне её уже играли
       g = new Game(ref.current!); (window as any).__game = g; g.sid = boot.sid; g.onShown = () => requestAnimationFrame(() => setShown(true));
       if (loadId) { // продолжаем сохранённую партию: мир уже построен — накладываем сохранение поверх
         const data = boot.data;
@@ -190,7 +196,9 @@ export default function GameApp() {
     return () => {
       document.removeEventListener('gesturestart', prevent as any);
       window.removeEventListener('pagehide', auto); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
-      g?.dispose();
+      // возврат на карту размонтирует поселение в том же окне — сбой в разборе GPU-ресурсов
+      // не должен утащить за собой переключение экрана
+      try { g?.dispose(); } catch (e) { console.warn('dispose', e); }
     };
   }, [ready, loadId, tutorial, boot]);
   return (
