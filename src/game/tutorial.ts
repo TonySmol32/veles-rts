@@ -131,8 +131,6 @@ export class Tutorial {
     const th = g.spawnBuilding('townhall', 44, 23, true);
     g.townhall = th;
     this.buildShore(rng(77));
-    // дальше поляны не пройти: вокруг дремучий лес
-    for (let i = 0; i < GW * GH; i++) if (w.landGrid[i] && w.zoneGrid[i] > 1) w.block[i] |= 4;
     // поляна — уже наша (идол Велеса)
     const z = g.zones[1], p = g.zonePoint(1);
     z.owner = 1; z.ownBlend = 1; z.capT = 1;
@@ -142,6 +140,7 @@ export class Tutorial {
     for (let i = 0; i < 2; i++) { const u = g.spawnUnit('militia', 'player', th.x + 1 + i * 2, th.z + 9); u.prof = 'warrior'; }
     const d = g.spawnUnit('druzhinnik', 'player', th.x + 2, th.z + 8, false); d.prof = 'warrior';
     g.recalcCaps();
+    g.openFreeWorld(); // земли за поляной открыты: волки, лагерь разбойников, дичь
   }
   private rename(u: Unit, name: string) { if (u.name === name) return; releaseName(u.name); u.name = name; reserveName(name); }
   /** Убирает деревья на краю границы, откуда выходят наши люди (чтобы выход на поляну был открытым). */

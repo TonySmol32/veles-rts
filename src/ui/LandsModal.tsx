@@ -1,5 +1,5 @@
 import type { Game } from '../game/game';
-import { BDEFS } from '../game/defs';
+import { BDEFS, MAPCFG } from '../game/defs';
 import { Bar, ModalShell, ResIcon } from './common';
 import { Globe2, Flag, Crosshair } from 'lucide-react';
 
@@ -52,7 +52,7 @@ export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {
                 <div className="chip p-1.5">Места<div className="font-bold text-xs">{used}/{d.slots}</div></div>
                 <div className="chip p-1.5">Плодородие<div className="font-bold text-xs">{d.fertility ? `×${d.fertility}` : 'нет'}</div></div>
                 <div className="chip p-1.5">Магия<div className="font-bold text-xs">×{d.magic}</div></div>
-                <div className={`chip p-1.5 ${z.hostile ? 'text-red-300' : ''}`}>Угроза<div className="font-bold text-xs">{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</div></div>
+                <div className={`chip p-1.5 ${z.hostile ? 'text-red-300' : ''}`}>Угроза<div className="font-bold text-xs">{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : !MAPCFG.tutorial && d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</div></div>
               </div>
               <div className="mt-2 space-y-0.5 text-[11px]">
                 {info.trees > 0 && <div className="flex items-center gap-1.5"><ResIcon r="wood" size={13} /> Деревьев: <b>{info.trees}</b> <span className="text-slate-400">(≈{Math.round(info.wood)} дерева)</span></div>}
@@ -60,8 +60,8 @@ export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {
                 {info.ironN > 0 && <div className="flex items-center gap-1.5"><ResIcon r="iron" size={13} /> Железных жил: <b>{info.ironN}</b> <span className="text-slate-400">(≈{Math.round(info.iron)})</span></div>}
                 {d.flowers && <div className="flex items-center gap-1.5"><ResIcon r="honey" size={13} /> Цветущие луга — подходят для пасеки</div>}
                 {d.fertility > 0 && <div className="flex items-center gap-1.5"><ResIcon r="food" size={13} /> Плодородная земля — подходит для ферм</div>}
-                {d.id === 4 && <div className="flex items-center gap-1.5"><ResIcon r="food" size={13} /> Берег залива — подходит для рыбацкой пристани</div>}
-                {d.id === 5 && <div className="flex items-center gap-1.5"><ResIcon r="spirit" size={13} /> Редкие травы, духовная сила ×{d.magic}</div>}
+                {!MAPCFG.tutorial && d.id === 4 && <div className="flex items-center gap-1.5"><ResIcon r="food" size={13} /> Берег залива — подходит для рыбацкой пристани</div>}
+                {!MAPCFG.tutorial && d.id === 5 && <div className="flex items-center gap-1.5"><ResIcon r="spirit" size={13} /> Редкие травы, духовная сила ×{d.magic}</div>}
                 {animals.length > 0 && <div className="flex flex-wrap gap-x-2">Обитатели: {animals.map(k => <b key={k}>{info.animals[k]} {ANIMAL[k]}</b>)}</div>}
               </div>
               {Object.keys(info.blds).length > 0 && (

@@ -22,6 +22,8 @@ export const RAIN_U = {
   uRing: { value: 0 },
 };
 
+/** доля осени, с которой в небе появляются первые снежинки (см. snow.ts: snowfall) */
+const SNOWFALL_FROM = 0.86;
 const N = 9000;
 const VS = /* glsl */`
 attribute vec3 aOff; attribute vec4 aSeed;
@@ -66,6 +68,8 @@ export class Rain {
   /** сила дождя 0…1 (плавно растёт и затихает) и целевая сила */
   intensity = 0; target = 0;
   wet = 0; pud = 0; ring = 0;
+  /** густота струй в воздухе 0…1: за последние ~10 с ливня плавно редеет до нуля, и когда дождь закончился, с неба не падает ничего */
+  drops = 0;
   private timer = 0; private left = 0;
   private mesh: THREE.Mesh;
   private season: () => number;
@@ -99,38 +103,49 @@ export class Rain {
   }
   /** Запустить ливень сразу (для отладки: `__game.rain.start()`). */
   start(sec = 80 + Math.random() * 60) { this.left = sec; this.target = 0.75 + Math.random() * 0.25; }
-  stop() { this.left = 0; this.target = 0; this.timer = 400; }
+  stop() { this.left = 0; this.target = 0; this.drops = 0; this.ring = 0; this.timer = 400; }
   get raining() { return this.target > 0; }
 
   /** Каждый кадр. dtGame — игровое время (0 на паузе), dtReal — реальное; camTarget — точка, на которую смотрит камера. */
   update(dtReal: number, dtGame: number, camTarget: THREE.Vector3, camDist: number, snow: number) {
-    const a = Math.floor(this.season()) % 4;
+    const sf = this.season(), a = Math.floor(sf) % 4, fr = sf - Math.floor(sf);
+    // первый снег: с начала снегопада (конец осени) и всю зиму дождя нет; дождь, который шёл, обрывается сразу
+    const snowing = a === 3 || (a === 2 && fr >= SNOWFALL_FROM) || snow > 0.02;
+    // под конец осени новый ливень уже не начинаем — чтобы он не оборвался через минуту
+    const lateAutumn = a === 2 && fr >= SNOWFALL_FROM - 0.04;
     if (this.target > 0) {
       this.left -= dtGame;
-      if (this.left <= 0 || a === 3 || snow > 0.05) { this.target = 0; this.schedule(); }
-    } else if (a !== 3 && snow < 0.02 && dtGame > 0) {
+      if (this.left <= 0 || snowing) { this.target = 0; this.schedule(); }
+    } else if (!snowing && !lateAutumn && dtGame > 0) {
       this.timer -= dtGame;
       if (this.timer <= 0) this.start();
     }
-    const k = Math.min(1, dtReal * 0.09);
+    // небо и мокрота меняются плавно (затишье), а вот струи в воздухе прекращаются раньше
+    const k = Math.min(1, dtReal * (snowing ? 0.5 : 0.09));
     this.intensity += (this.target - this.intensity) * k;
     if (this.target === 0 && this.intensity < 0.004) this.intensity = 0;
-    // мокрота растёт вместе с дождём, высыхает медленно; лужи копятся дольше и усыхают ещё дольше
     const rain = this.intensity;
     this.wet = rain > 0.02 ? Math.min(1, this.wet + dtReal * 0.05 * rain) : Math.max(0, this.wet - dtReal * 0.011);
     this.pud = rain > 0.05 ? Math.min(1, this.pud + dtReal * 0.018 * rain) : Math.max(0, this.pud - dtReal * 0.0075);
     if (snow > 0.05) { this.wet = Math.max(0, this.wet - dtReal * 0.1); this.pud = Math.max(0, this.pud - dtReal * 0.1); }
-    // круги на лужах и брызги — только пока дождь идёт: как только ливень закончился (target = 0), они пропадают сразу, а не затухают вместе с ним
-    if (this.target > 0) this.ring += (this.intensity - this.ring) * Math.min(1, dtReal * 2.5); else this.ring = 0;
+    // струи: пока дождь идёт — по силе ливня, к концу (последние 10 с) редеют; кончился — за ~1 с исчезают совсем
+    if (this.target > 0) {
+      const want = this.intensity * Math.min(1, Math.max(0, this.left) / 10);
+      this.drops += (want - this.drops) * Math.min(1, dtReal * 1.5);
+    } else this.drops = Math.max(0, this.drops - dtReal * 1.2);
+    if (this.target === 0 && this.drops < 0.02) this.drops = 0;
+    if (this.drops < 0.004) this.drops = 0;
+    // круги на лужах, воде и брызги — только пока идут струи: стоит дождю кончиться, они пропадают сразу
+    if (this.target > 0 && this.drops > 0) this.ring += (this.drops - this.ring) * Math.min(1, dtReal * 2.5); else this.ring = 0;
     if (this.ring < 0.004) this.ring = 0;
     RAIN_U.uRing.value = this.ring;
     RAIN_U.uWet.value = this.wet; RAIN_U.uPud.value = this.pud;
     RAIN_U.uTime.value = (RAIN_U.uTime.value + dtReal) % 3000;
     lookU.uSplash.value = this.ring; lookU.uSplT.value = RAIN_U.uTime.value;
     const U = this.U;
-    this.mesh.visible = this.intensity > 0.01;
+    this.mesh.visible = this.drops > 0;
     if (this.mesh.visible) {
-      U.uTime.value = RAIN_U.uTime.value; U.uI.value = Math.min(0.62, this.intensity * 0.65);
+      U.uTime.value = RAIN_U.uTime.value; U.uI.value = Math.min(0.62, this.drops * 0.65);
       U.uSize.value = Math.min(135, Math.max(46, camDist * 1.35)); U.uHeight.value = 30 + camDist * 0.35;
       U.uCenter.value.set(camTarget.x, Math.max(0, camTarget.y) - 1, camTarget.z);
     }

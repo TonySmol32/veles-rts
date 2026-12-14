@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ZONES, MAPCFG } from './defs';
+import { ZONES, MAPCFG, FREE_SPOTS } from './defs';
 import { clamp, dist, fbm, lerp, rng, smooth } from './util';
 import { add, boxG, cylG, sphG, coneG, M, cm, prismG } from './models';
 import {
@@ -21,6 +21,8 @@ import { Trample, bendShader } from './trample';
 import { blob, mergeAll, ramp, pal3, type ColorFn } from './stylize';
 
 export const W = 160, H = 110, CS = 2, GW = 80, GH = 55;
+/** озёра (пруды): x, z, радиус — шейдеры воды и земли по ним отличают прозрачную озёрную воду от моря; неиспользуемые слоты — далеко за картой */
+export const LAKE_U = { uPonds: { value: [new THREE.Vector3(-999, -999, 0), new THREE.Vector3(-999, -999, 0), new THREE.Vector3(-999, -999, 0)] } };
 /** пикселей на единицу карты в текстуре границ зон */
 const BORDER_PX = 8;
 /** Сколько деревьев растёт (множитель плотности): ≈ вдвое меньше прежнего. */
@@ -437,9 +439,9 @@ export class World {
       const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey(), TU = this.terrainU;
       mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
         prev.call(this, shader, renderer);
-        shader.uniforms.uSnowT = SNOW_U; shader.uniforms.uMacro = TU.uMacro; shader.uniforms.uBorder = TU.uBorder; shader.uniforms.uWorld = TU.uWorld; shader.uniforms.uDirtTex = TU.uDirtTex; shader.uniforms.uRockTex = TU.uRockTex; shader.uniforms.uTramp = TU.uTramp; shader.uniforms.uMacro2 = TU.uMacro2; shader.uniforms.uShoreTex = TU.uShoreTex; shader.uniforms.uPatch = GROUND_U.uPatch; shader.uniforms.uWetT = RAIN_U.uWet; shader.uniforms.uPudT = RAIN_U.uPud; shader.uniforms.uTimeR = RAIN_U.uTime; shader.uniforms.uRingI = RAIN_U.uRing; shader.uniforms.uMacro3 = TU.uMacro3;
+        shader.uniforms.uSnowT = SNOW_U; shader.uniforms.uMacro = TU.uMacro; shader.uniforms.uBorder = TU.uBorder; shader.uniforms.uWorld = TU.uWorld; shader.uniforms.uDirtTex = TU.uDirtTex; shader.uniforms.uRockTex = TU.uRockTex; shader.uniforms.uTramp = TU.uTramp; shader.uniforms.uMacro2 = TU.uMacro2; shader.uniforms.uShoreTex = TU.uShoreTex; shader.uniforms.uPatch = GROUND_U.uPatch; shader.uniforms.uWetT = RAIN_U.uWet; shader.uniforms.uPudT = RAIN_U.uPud; shader.uniforms.uTimeR = RAIN_U.uTime; shader.uniforms.uRingI = RAIN_U.uRing; shader.uniforms.uMacro3 = TU.uMacro3; shader.uniforms.uPondsT = LAKE_U.uPonds;
         shader.vertexShader = 'attribute vec3 aSplat; varying vec3 vSplat;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSplat = aSplat;');
-        shader.fragmentShader = 'uniform float uSnowT; uniform sampler2D uMacro; uniform sampler2D uBorder; uniform vec2 uWorld; uniform sampler2D uDirtTex; uniform sampler2D uRockTex; uniform sampler2D uTramp; uniform sampler2D uMacro2; uniform sampler2D uShoreTex; uniform vec2 uPatch; uniform float uWetT; uniform float uPudT; uniform float uTimeR; uniform float uRingI; uniform sampler2D uMacro3; varying vec3 vSplat;\n' + shader.fragmentShader
+        shader.fragmentShader = 'uniform float uSnowT; uniform sampler2D uMacro; uniform sampler2D uBorder; uniform vec2 uWorld; uniform sampler2D uDirtTex; uniform sampler2D uRockTex; uniform sampler2D uTramp; uniform sampler2D uMacro2; uniform sampler2D uShoreTex; uniform vec2 uPatch; uniform float uWetT; uniform float uPudT; uniform float uTimeR; uniform float uRingI; uniform sampler2D uMacro3; uniform vec3 uPondsT[3]; varying vec3 vSplat;\n' + shader.fragmentShader
           .replace('#include <common>', '#include <common>\nvec3 gB_ = vec3(0.0); float gP_ = 0.0;')
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.05, gP_);')
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + (viewMatrix * vec4(-gB_.x, 0.0, -gB_.y, 0.0)).xyz * gB_.z * 0.6);')
@@ -556,6 +558,20 @@ export class World {
                 gP_ = pm_;
                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.06, 0.07), pm_ * 0.75);
               }
+              // дно озёр: светлый песок с илом и зелёными пятнами водорослей — вода над ним прозрачная
+              {
+                float lkT_ = 0.0;
+                for (int i_ = 0; i_ < 3; i_++) { vec3 q_ = uPondsT[i_]; lkT_ = max(lkT_, 1.0 - smoothstep(q_.z + 4.5, q_.z + 6.5, distance(vWPos.xz, q_.xy))); }
+                float ub_ = smoothstep(0.1, -0.2, vWPos.y) * lkT_;
+                if (ub_ > 0.001) {
+                  float dpb_ = clamp(-vWPos.y / 1.6, 0.0, 1.0);
+                  vec3 sandB_ = vec3(0.5, 0.45, 0.28) * (0.85 + 0.3 * dT_.r);
+                  vec3 bedB_ = mix(sandB_, vec3(0.2, 0.24, 0.13), smoothstep(0.1, 0.85, dpb_) * 0.65);
+                  float algB_ = smoothstep(0.46, 0.66, dT_.g + (dT_.r - 0.5) * 0.35);
+                  bedB_ = mix(bedB_, vec3(0.1, 0.29, 0.11), algB_ * 0.6);
+                  diffuseColor.rgb = mix(diffuseColor.rgb, bedB_, ub_ * 0.92);
+                }
+              }
               // снег: ложится и тает пятнами (у каждой точки свой порог), на голых скалах держится хуже
               float pn_ = clamp((mc_.g - 0.28) * 2.0 + (dT_.r - 0.5) * 0.8, 0.0, 1.0);
               float cov_ = smoothstep(pn_ * 0.7, pn_ * 0.7 + 0.3, uSnowT) * (1.0 - 0.4 * rw_);
@@ -575,20 +591,20 @@ export class World {
                 vec3 sky_ = fogColor * 0.7 + 0.015;
                 outgoingLight = mix(outgoingLight, sky_ * (0.45 + 0.55 * fr_) + ring_ * 0.2, gP_ * (0.22 + 0.5 * fr_ + ring_ * 0.25));
               }
-              // брызги дождя на земле: у каждой клетки сетки своя капля — кольцо и четыре летящие в стороны крошечные капельки, полупрозрачные и недолгие
+              // брызги дождя на земле: редкие, крупные и очень прозрачные — кольцо и четыре летящие в стороны капельки, чтобы не отвлекать от экрана
               {
-                float sk_ = uRingI * (1.0 - smoothstep(30.0, 75.0, distance(cameraPosition, vWPos))) * step(0.4, vWPos.y);
+                float sk_ = uRingI * (1.0 - smoothstep(26.0, 62.0, distance(cameraPosition, vWPos))) * step(0.4, vWPos.y);
                 if (sk_ > 0.01) {
-                  vec2 sq_ = vWPos.xz * 3.0, sid_ = floor(sq_), sf_ = fract(sq_) - 0.5;
+                  vec2 sq_ = vWPos.xz * 1.35, sid_ = floor(sq_), sf_ = fract(sq_) - 0.5;
                   float s1_ = fract(sin(dot(sid_, vec2(12.9898, 78.233))) * 43758.5453), s2_ = fract(sin(dot(sid_, vec2(39.3468, 11.135))) * 24634.6345), s3_ = fract(sin(dot(sid_, vec2(26.651, 91.17))) * 31415.9265);
-                  float sp_ = fract(uTimeR * (0.8 + 0.6 * s1_) + s2_);
-                  vec2 sc_ = (vec2(s1_, s3_) - 0.5) * 0.5;
-                  float ringS_ = smoothstep(0.05, 0.0, abs(length(sf_ - sc_) - (0.04 + sp_ * 0.22))) * (1.0 - sp_) * (1.0 - sp_);
+                  float sp_ = fract(uTimeR * (0.55 + 0.4 * s1_) + s2_);
+                  vec2 sc_ = (vec2(s1_, s3_) - 0.5) * 0.3;
+                  float ringS_ = smoothstep(0.07, 0.0, abs(length(sf_ - sc_) - (0.05 + sp_ * 0.2))) * (1.0 - sp_) * (1.0 - sp_);
                   float crown_ = 0.0;
-                  for (int k = 0; k < 4; k++) { float an_ = s1_ * 6.28 + float(k) * 1.5708; crown_ += smoothstep(0.055, 0.0, length(sf_ - (sc_ + vec2(cos(an_), sin(an_)) * sp_ * 0.2))); }
-                  crown_ *= smoothstep(0.75, 0.0, sp_);
-                  float onS_ = step(s3_, 0.18 + 0.4 * uRingI);
-                  outgoingLight += vec3(0.8, 0.9, 1.0) * (ringS_ * 0.4 + crown_ * 0.5) * onS_ * sk_ * 0.5;
+                  for (int k = 0; k < 4; k++) { float an_ = s1_ * 6.28 + float(k) * 1.5708; crown_ += smoothstep(0.075, 0.0, length(sf_ - (sc_ + vec2(cos(an_), sin(an_)) * sp_ * 0.17))); }
+                  crown_ *= smoothstep(0.7, 0.0, sp_);
+                  float onS_ = step(s3_, 0.05 + 0.11 * uRingI);
+                  outgoingLight += vec3(0.8, 0.9, 1.0) * (ringS_ * 0.4 + crown_ * 0.45) * onS_ * sk_ * 0.26;
                 }
               }
               vec4 bd_ = texture2D(uBorder, vec2(vWPos.x / uWorld.x, 1.0 - vWPos.z / uWorld.y));
@@ -596,7 +612,7 @@ export class World {
             }
             #include <opaque_fragment>`);
       };
-      mat.customProgramCacheKey = () => key + '|terrain7';
+      mat.customProgramCacheKey = () => key + '|terrain8';
       mat.needsUpdate = true;
     }
     /* Чанки земли 20×20 ед.: невидимые камере чанки не рисуются (раньше вся сетка 160×110 — 35 200 треугольников — шла каждый кадр).
@@ -702,10 +718,11 @@ export class World {
     this.waterMat.opacity = lerp(0.82, 0.97, ice);
     this.waterMat.roughness = lerp(0.12, 0.35, ice);
     this.waterU.uAmp.value = 1 - ice * 0.9; // подо льдом прибой не ходит
+    this.lakeLife.visible = ice < 0.5; // подо льдом водорослей и рыбок не видно
     this.updateForestSeason(s);
   }
 
-  waterU = { uSea: { value: null as THREE.Texture | null }, uSeaDom: { value: new THREE.Vector4() }, uWTime: { value: 0 }, uAmp: { value: 1 }, uLevel: { value: 0.02 } };
+  waterU = { uSea: { value: null as THREE.Texture | null }, uSeaDom: { value: new THREE.Vector4() }, uWTime: { value: 0 }, uAmp: { value: 1 }, uLevel: { value: 0.02 }, uRingW: RAIN_U.uRing, uTimeW: RAIN_U.uTime, uPonds: LAKE_U.uPonds };
   buildWater() {
     const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d')!;
     const r = rng(9);
@@ -730,7 +747,7 @@ export class World {
     this.waterMat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
       prevC.call(this, shader, renderer);
       Object.assign(shader.uniforms, U);
-      shader.fragmentShader = 'uniform sampler2D uSea; uniform vec4 uSeaDom; uniform float uWTime, uAmp, uLevel;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      shader.fragmentShader = 'uniform sampler2D uSea; uniform vec4 uSeaDom; uniform float uWTime, uAmp, uLevel, uRingW, uTimeW; uniform vec3 uPonds[3];\n' + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         {
           float th_ = texture2D(uSea, (vWPos.xz - uSeaDom.xy + 0.5) / uSeaDom.zw).r;      // высота дна / суши под этой точкой
           float ph_ = vWPos.x * 0.06 + vWPos.z * 0.045;                                      // фаза зависит от места — урез не ходит ровной полосой
@@ -743,13 +760,123 @@ export class World {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.95, 1.0), foam_ * 0.85);
           diffuseColor.a = mix(diffuseColor.a * 0.2, diffuseColor.a, e_);
           diffuseColor.a = max(diffuseColor.a, foam_ * 0.9);
+          // озеро: чистая прозрачная вода — дно, водоросли и рыбы видны насквозь, у берега вода почти невидима (подо льдом — как обычно)
+          float lk_ = 0.0;
+          for (int i_ = 0; i_ < 3; i_++) { vec3 q_ = uPonds[i_]; lk_ = max(lk_, 1.0 - smoothstep(q_.z + 4.5, q_.z + 6.5, distance(vWPos.xz, q_.xy))); }
+          lk_ *= smoothstep(0.1, 0.8, uAmp);
+          if (lk_ > 0.001) {
+            vec3 lc_ = vec3(0.16, 0.5, 0.5) * (0.8 + 0.25 * fn_);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(lc_, vec3(0.9, 0.95, 1.0), foam_ * 0.7), lk_ * 0.75);
+            float la_ = mix(0.12, 0.4, smoothstep(0.0, 1.7, dp_)) * mix(0.2, 1.0, e_);
+            diffuseColor.a = mix(diffuseColor.a, max(la_, foam_ * 0.8), lk_);
+          }
+          // дождь: круги на воде (море и озёра) — только пока идут струи
+          if (uRingW > 0.01 && dp_ > 0.12) {
+            vec2 rc_ = vWPos.xz * 0.7, rid_ = floor(rc_), rf_ = fract(rc_) - 0.5;
+            float r1_ = fract(sin(dot(rid_, vec2(12.9898, 78.233))) * 43758.5453), r2_ = fract(sin(dot(rid_, vec2(39.3468, 11.135))) * 24634.6345);
+            float rp_ = fract(uTimeW * (0.4 + 0.3 * r1_) + r2_);
+            float rd_ = length(rf_ - (vec2(r1_, r2_) - 0.5) * 0.36);
+            float ron_ = step(r1_, 0.22 + 0.5 * uRingW);
+            float rr_ = smoothstep(0.06, 0.0, abs(rd_ - 0.03 - rp_ * 0.3)) * (1.0 - rp_) * (1.0 - rp_) * ron_;
+            rr_ *= (1.0 - smoothstep(70.0, 190.0, distance(cameraPosition, vWPos))) * smoothstep(0.12, 0.3, dp_) * uRingW;
+            diffuseColor.rgb += vec3(0.55, 0.7, 0.8) * rr_ * 0.5;
+            diffuseColor.a = max(diffuseColor.a, rr_ * 0.55);
+          }
         }`);
     };
-    this.waterMat.customProgramCacheKey = () => key + '|sea1';
+    this.waterMat.customProgramCacheKey = () => key + '|sea2';
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(W + 700, H + 700).rotateX(-Math.PI / 2), this.waterMat); // огромная: край плоскости никогда не попадает в кадр
     this.water.position.set(W / 2, this.waterU.uLevel.value + 0.21, H / 2);
     this.water.receiveShadow = true;
     this.scene.add(this.water);
+    this.buildLakeLife();
+  }
+
+  /** Лагерь разбойников (Первый Град) после гибели тотема: шатры осели, костёр погас, чёрный стяг снят */
+  ruinCamp() {
+    const g = this.specials.bandits; if (!g || g.userData.ruined) return;
+    g.userData.ruined = true;
+    g.traverse(o => { if (o.userData.tent) { o.scale.y = 0.3; o.rotation.z = 0.1; } if (o.userData.campfire) o.visible = false; });
+    const f = (this.specials as any).banditFlag as THREE.Object3D | undefined; if (f) f.visible = false;
+  }
+
+  /* ---------- жизнь в озёрах: водоросли на дне и рыбки ---------- */
+  lakeLife = new THREE.Group();
+  fish: { g: THREE.Group; tail: THREE.Object3D; cx: number; cz: number; r0: number; wob: number; w: number; ph: number; dir: number; dy: number; sp: number }[] = [];
+  buildLakeLife() {
+    this.ponds.slice(0, 3).forEach((p, i) => LAKE_U.uPonds.value[i].set(p.x, p.z, p.r));
+    if (!this.ponds.length) return;
+    const r = rng(404), L = this.lakeLife;
+    // водоросли: пучки тонких колышущихся листьев (раскачка — в вершинном шейдере, один instanced-меш на все озёра)
+    const blades: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 5; k++) {
+      const h = 0.55 + r() * 0.65, g = new THREE.ConeGeometry(0.045 + r() * 0.02, h, 3, 4, true).toNonIndexed();
+      g.translate(0, h / 2, 0);
+      const pos = g.getAttribute('position'), col = new Float32Array(pos.count * 3);
+      for (let v = 0; v < pos.count; v++) { const t = Math.min(1, pos.getY(v) / h); col[v * 3] = 0.05 + 0.2 * t; col[v * 3 + 1] = 0.2 + 0.4 * t; col[v * 3 + 2] = 0.06 + 0.1 * t; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const a = r() * 6.283, lean = (r() - 0.5) * 0.5;
+      g.rotateZ(lean); g.rotateY(a); g.translate((r() - 0.5) * 0.35, 0, (r() - 0.5) * 0.35);
+      blades.push(g);
+    }
+    const clump = mergeGeometries(blades, false)!;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+    const U = this.waterU;
+    mat.onBeforeCompile = (shader: any) => {
+      shader.uniforms.uWTime = U.uWTime;
+      shader.vertexShader = 'uniform float uWTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float ph_ = instanceMatrix[3].x * 1.7 + instanceMatrix[3].z * 2.3; float k_ = position.y * position.y;
+          transformed.x += sin(uWTime * 1.4 + ph_ + position.y * 2.0) * 0.1 * k_; transformed.z += cos(uWTime * 1.1 + ph_ * 1.3 + position.y * 2.0) * 0.08 * k_; }`);
+    };
+    mat.customProgramCacheKey = () => 'lakeAlgae1';
+    const spots: { x: number; z: number; y: number; s: number }[] = [];
+    for (const p of this.ponds) {
+      let n = 0;
+      for (let t = 0; t < 900 && n < 46; t++) {
+        const a = r() * 6.283, rr = Math.sqrt(r()) * (p.r + 1.6), x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr, y = this.heightAt(x, z);
+        if (y > -0.25 || y < -1.7) continue;
+        spots.push({ x, z, y, s: 0.7 + r() * 0.9 }); n++;
+      }
+    }
+    if (spots.length) {
+      const im = new THREE.InstancedMesh(clump, mat, spots.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+      spots.forEach((sp, i) => {
+        m.compose(new THREE.Vector3(sp.x, sp.y - 0.02, sp.z), q.setFromEuler(new THREE.Euler(0, r() * 6.283, 0)), new THREE.Vector3(sp.s, sp.s * (0.8 + r() * 0.5), sp.s));
+        im.setMatrixAt(i, m); im.setColorAt(i, c.setRGB(0.75 + r() * 0.5, 0.85 + r() * 0.35, 0.6 + r() * 0.5));
+      });
+      im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.frustumCulled = false; im.matrixAutoUpdate = false;
+      L.add(im);
+    }
+    // рыбки: ходят кругами по глубокой части озера, чуть ниже поверхности
+    const body = new THREE.SphereGeometry(0.5, 10, 7).scale(0.55, 0.2, 0.15), tailG = new THREE.ConeGeometry(0.11, 0.26, 4).rotateZ(Math.PI / 2).translate(-0.06, 0, 0).scale(1, 1, 0.35);
+    const fin = new THREE.ConeGeometry(0.05, 0.16, 3).translate(0, 0.1, 0);
+    const cols = [0xe8872a, 0xd8d2c0, 0xf0c050, 0x8fa8a0, 0xe8e0d0];
+    for (const p of this.ponds) {
+      const nf = 4 + Math.floor(r() * 3);
+      for (let i = 0; i < nf; i++) {
+        const mt = new THREE.MeshStandardMaterial({ color: cols[Math.floor(r() * cols.length)], roughness: 0.55, metalness: 0.15 });
+        const g = new THREE.Group(), b = new THREE.Mesh(body, mt); g.add(b);
+        g.add(new THREE.Mesh(fin, mt));
+        const tail = new THREE.Group(); tail.position.x = -0.28; tail.add(new THREE.Mesh(tailG, mt)); g.add(tail);
+        g.scale.setScalar(0.7 + r() * 0.7);
+        L.add(g);
+        this.fish.push({ g, tail, cx: p.x, cz: p.z, r0: p.r * (0.25 + r() * 0.5), wob: 0.2 + r() * 0.5, w: (0.18 + r() * 0.22) * (r() < 0.5 ? -1 : 1), ph: r() * 6.283, dir: 1, dy: -0.35 - r() * 0.35, sp: 2 + r() * 2 });
+      }
+    }
+    this.scene.add(L);
+  }
+  private fishPos(f: { cx: number; cz: number; r0: number; wob: number; w: number; ph: number }, t: number): [number, number] {
+    const a = f.ph + t * f.w, rr = f.r0 + f.wob * Math.sin(t * 0.37 + f.ph * 2);
+    return [f.cx + Math.cos(a) * rr, f.cz + Math.sin(a) * rr * 0.85];
+  }
+  updateLakeLife(t: number) {
+    for (const f of this.fish) {
+      const [x, z] = this.fishPos(f, t), [x2, z2] = this.fishPos(f, t + 0.1);
+      f.g.position.set(x, f.dy + Math.sin(t * 0.7 + f.ph) * 0.08, z);
+      f.g.rotation.y = -Math.atan2(z2 - z, x2 - x);
+      f.tail.rotation.y = Math.sin(t * f.sp * 3 + f.ph) * 0.5;
+    }
   }
 
   /* =====================================================================
@@ -1246,10 +1373,12 @@ export class World {
   genSpecials() {
     const P = this.props;
     const at = (o: THREE.Object3D, x: number, z: number, dy = 0) => { o.position.set(x, this.heightAt(x, z) + dy, z); P.add(o); return o; };
-    // логово волков
-    { const g = new THREE.Group(); for (let i = 0; i < 7; i++) { const a = i * 0.9; add(g, rockGeo(i), cm(0x6a6a70), Math.cos(a) * 2.5, 0.6, Math.sin(a) * 2.5 + 1, i, i, 0).scale.set(1.3, 1.1, 1.3); } add(g, boxG(2.4, 1.6, 1.5), cm(0x120e0c), 0, 0.8, -0.2);
+    // логово волков (в Первом Граде — два: в Южной чаще и Волчьем бору)
+    const makeDen = (x: number, z: number) => { const g = new THREE.Group(); for (let i = 0; i < 7; i++) { const a = i * 0.9; add(g, rockGeo(i), cm(0x6a6a70), Math.cos(a) * 2.5, 0.6, Math.sin(a) * 2.5 + 1, i, i, 0).scale.set(1.3, 1.1, 1.3); } add(g, boxG(2.4, 1.6, 1.5), cm(0x120e0c), 0, 0.8, -0.2);
       for (let i = 0; i < 5; i++) add(g, boxG(0.5, 0.08, 0.08), M.white, (i - 2) * 0.5, 0.1, 2.8 + (i % 2), 0, i, 0);
-      add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3); at(g, 92, 86); this.specials.wolfDen = g; }
+      add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3); at(g, x, z); return g; };
+    if (MAPCFG.free) { this.specials.wolfDen = makeDen(FREE_SPOTS.dens[0].x, FREE_SPOTS.dens[0].z); this.specials.wolfDen2 = makeDen(FREE_SPOTS.dens[1].x, FREE_SPOTS.dens[1].z); }
+    else this.specials.wolfDen = makeDen(92, 86);
     // пещера медведя
     { const g = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = i * 1.0; add(g, rockGeo(i + 20), cm(0x77706a), Math.cos(a) * 2.4, 0.8, Math.sin(a) * 2 + 0.6, i, i, 0).scale.set(1.5, 1.4, 1.4); } add(g, boxG(2.0, 1.8, 1.4), cm(0x0e0a08), 0, 0.9, 0); at(g, 94, 16); this.specials.bearCave = g; }
     // священная роща Хозяина Рощи
@@ -1261,17 +1390,17 @@ export class World {
       for (let i = 0; i < 14; i++) { const a = i * 0.9, rr = 2.5 + (i % 4) * 0.9; const m = new THREE.Group(); add(m, cylG(0.06, 0.08, 0.3, 5), M.white, 0, 0.15, 0); add(m, coneG(0.22, 0.2, 6), cm(0x4ad8ff, 0.5, 0x1a98d0, 1.0), 0, 0.38, 0); m.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr); m.scale.setScalar(1.2); g.add(m); }
       at(g, 114, 56); this.specials.grove = g; }
     // лагерь разбойников
-    { const g = new THREE.Group();
-      const tent = (x: number, z: number, ry: number, col: number) => { const t = add(g, prismG(3.2, 2.2, 3.6), cm(col, 0.95), x, 0, z); t.rotation.y = ry; add(g, boxG(1.0, 1.4, 0.08), cm(0x1a1208), x + Math.sin(ry) * 1.8, 0.7, z + Math.cos(ry) * 1.8, 0, ry, 0); };
+    { const g = new THREE.Group(); const CX = MAPCFG.free ? FREE_SPOTS.camp.x : 116, CZ = MAPCFG.free ? FREE_SPOTS.camp.z : 20;
+      const tent = (x: number, z: number, ry: number, col: number) => { const t = add(g, prismG(3.2, 2.2, 3.6), cm(col, 0.95), x, 0, z); t.rotation.y = ry; t.userData.tent = true; add(g, boxG(1.0, 1.4, 0.08), cm(0x1a1208), x + Math.sin(ry) * 1.8, 0.7, z + Math.cos(ry) * 1.8, 0, ry, 0); };
       tent(-3.5, -2, 0.3, 0x6a4a34); tent(3.5, -2.5, -0.4, 0x5a3a2a); tent(0, -5, 0.1, 0x7a2a22);
       for (let i = 0; i < 7; i++) add(g, sphG(0.25, 0), cm(0x777e88), Math.cos(i * 0.9) * 0.6, 0.15, Math.sin(i * 0.9) * 0.6 + 1);
-      add(g, coneG(0.28, 0.7, 5), M.fire, 0, 0.4, 1);
+      add(g, coneG(0.28, 0.7, 5), M.fire, 0, 0.4, 1).userData.campfire = true;
       add(g, cylG(0.08, 0.1, 5, 5), M.dark, 5.2, 2.5, 2.5); const fl = add(g, boxG(1.2, 0.9, 0.05), cm(0x1e1e22), 5.8, 4.4, 2.5); (this.specials as any).banditFlag = fl;
       add(g, boxG(0.3, 0.3, 0.06), M.white, 5.8, 4.4, 2.55);
-      for (let i = 0; i < 12; i++) { const a = 0.4 + i * 0.28; const px = Math.cos(a) * 9, pz = Math.sin(a) * 9 + 1; if (this.heightAt(116 + px, 20 + pz) < 0.3) continue; add(g, cylG(0.2, 0.22, 2.2, 6), M.log, px, 1.1, pz); add(g, coneG(0.2, 0.4, 6), M.log, px, 2.4, pz); }
+      for (let i = 0; i < 12; i++) { const a = 0.4 + i * 0.28; const px = Math.cos(a) * 9, pz = Math.sin(a) * 9 + 1; if (this.heightAt(CX + px, CZ + pz) < 0.3) continue; add(g, cylG(0.2, 0.22, 2.2, 6), M.log, px, 1.1, pz); add(g, coneG(0.2, 0.4, 6), M.log, px, 2.4, pz); }
       for (const [x, z] of [[-1.5, 2.8], [2.2, 3.1]]) add(g, cylG(0.3, 0.3, 0.6, 8), M.wood, x, 0.3, z);
       add(g, boxG(0.8, 0.8, 0.8), M.plank, 1.5, 0.4, 3.5);
-      at(g, 116, 20); this.specials.bandits = g; }
+      at(g, CX, CZ); this.specials.bandits = g; }
     // капище
     { const g = new THREE.Group();
       for (let i = 0; i < 9; i++) { const a = i * 6.28 / 9; const h = 2.4 + (i % 3) * 0.7 - (i === 4 ? 1.5 : 0); add(g, cylG(0.5, 0.58, h, 6), cm(0x8f9890), Math.cos(a) * 7, h / 2, Math.sin(a) * 7); if (i % 2) add(g, boxG(0.22, 0.6, 0.08), M.rune, Math.cos(a) * 6.45, h * 0.6, Math.sin(a) * 6.45, 0, -a + 1.57, 0); }
@@ -1287,7 +1416,7 @@ export class World {
     for (let i = 0; i < 14; i++) { const x = 104 + (i * 7.3) % 36, z = 80 + (i * 5.1) % 24; if (this.zoneAt(x, z) !== 5 || this.heightAt(x, z) < 0.2) continue; const p = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.4, 9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.2, transparent: true, opacity: 0.85 })); p.position.set(x, this.heightAt(x, z) + 0.03, z); P.add(p); }
     // рябь на воде (рыба) — тонкие мелкие кольца, бледные и прозрачные. Кольцо растёт максимум до ≈3.7 своих радиусов, и на всей этой площади
     // дно должно быть заметно глубже уреза (с запасом на накат волны): рябь остаётся на воде и не заходит на берег.
-    if (MAPCFG.tutorial) for (const o of Object.values(this.specials)) o.visible = false; // логова, роща, лагерь и капище основной карты в обучении не нужны
+    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = !!MAPCFG.free && (k === 'wolfDen' || k === 'wolfDen2' || k === 'bandits'); // логова, роща, лагерь и капище основной карты в обучении не нужны; в Первом Граде остаются волчьи логова и лагерь разбойников
     let rn = 0;
     for (let i = 0; i < 2500 && rn < 14; i++) {
       const x = 4 + Math.random() * 60, z = 70 + Math.random() * 38;
@@ -1918,6 +2047,7 @@ export class World {
   update(t: number) {
     this.waterTex.offset.set(t * 0.004, t * 0.003);
     this.waterU.uWTime.value = performance.now() / 1000;
+    if (this.lakeLife.visible) this.updateLakeLife(this.waterU.uWTime.value);
     this.wisps.forEach((w, i) => { w.position.y = 1.2 + Math.sin(t * 1.5 + i) * 0.4; w.position.x += Math.sin(t * 0.5 + i) * 0.003; });
     this.ripples.forEach((r, i) => { const speed = 0.25 + (i % 5) * 0.08; const k = (t * speed + i * 0.47) % 1; const maxScale = 1.3 + (i % 3) * 0.75; r.scale.setScalar(1 + k * maxScale); (r.material as THREE.MeshBasicMaterial).opacity = (0.15 + (i % 4) * 0.03) * (1 - k) * (1 - k); });
     for (const a of this.anim) a(t);

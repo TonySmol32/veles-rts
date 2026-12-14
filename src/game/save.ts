@@ -237,11 +237,12 @@ export function applySave(g: Game, d: SaveData): void {
   // 8. камера и пересчёт всего производного
   Object.assign(g.cam, d.cam);
   g.started = true; g.over = null; g.paused = false; if (d.sid) g.sid = d.sid;
+  if (MAPCFG.free) g.openFreeWorld(); // сохранение из обучения / прежней версии: открыть земли за поляной (повторно не сработает)
   g.recalcCaps(); g.refreshCounts();
   g.updateFog(true);
   for (const z of g.zones) z.hostile = 0;
   for (const u of g.units) if (!u.dead && (u.team === 'enemy' || u.kind === 'bear' || (u.kind === 'leshy' && ['hostile', 'wary'].includes(g.flags.leshy)))) g.zones[u.zone].hostile++;
-  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
+  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === g.banditZone && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
   g.seasonKey = -1; g.shForce = true; g.world.forestDirty = true;
   g.updateInvaders();
   g.notify('Игра загружена', 'good', true);
