@@ -1,5 +1,6 @@
 /* Хранилище сохранений (localStorage) без тяжёлых зависимостей: им пользуется лёгкое главное меню, пока код игры ещё не загружен. */
 import { SEASONS } from './defs';
+import { MAP_KEY, type Sid } from './mapState';
 
 export const SAVE_VERSION = 1;
 export const SLOT_COUNT = 5;
@@ -17,6 +18,8 @@ export interface SaveMeta {
   time: number; day: number; season: number; year: number;
   pop: number; buildings: number; zones: number;
   thumb?: string;
+  /** какому поселению принадлежит партия и как оно названо (подпись в списке) */
+  sid?: Sid | null; label?: string;
 }
 
 
@@ -50,13 +53,14 @@ export function clearAllSaves(): void {
     const rm: string[] = [];
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREFIX)) rm.push(k); }
     rm.forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem(MAP_KEY); // и прогресс на карте мира
   } catch { /* ignore */ }
 }
 
 /** Подписи для списка */
 export function describeMeta(m: SaveMeta) {
   return {
-    title: `День ${m.day} · ${SEASONS[m.season]}, год ${m.year}`,
+    title: `${m.label ? `Град ${m.label} · ` : ''}День ${m.day} · ${SEASONS[m.season]}, год ${m.year}`,
     stats: `Жителей: ${m.pop} · Построек: ${m.buildings} · Земель: ${m.zones}`,
     date: new Date(m.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
   };

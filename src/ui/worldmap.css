@@ -1,0 +1,120 @@
+/* ===== Карта земель Велеса ===== */
+.wm-root {
+  position: absolute; inset: 0; overflow: hidden; background: #060f17; color: #efe6d2;
+  font-family: 'Philosopher', Georgia, serif; user-select: none;
+}
+.wm-sea { position: absolute; inset: 0; background: radial-gradient(ellipse at 20% 50%, #0d2433 0%, #07131d 70%, #04090e 100%); }
+.wm-frame { position: absolute; inset: 0; display: grid; place-items: center; }
+/* картинка вписывается целиком (2752×1536), а все точки и подписи считаются от её ширины --w */
+.wm-stage { --w: min(100vw, calc(100vh * 1.7917)); position: relative; width: var(--w); aspect-ratio: 2752 / 1536; }
+.wm-kb { position: absolute; inset: 0; transform-origin: 38% 50%; animation: wm-kb 60s ease-in-out infinite alternate; }
+@keyframes wm-kb { from { transform: scale(1); } to { transform: scale(1.028) translate(-.3%, .2%); } }
+.wm-img { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 1.6s ease; filter: saturate(1.04) contrast(1.02); }
+.ready .wm-img { opacity: 1; }
+.wm-vig { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 58%, rgba(2, 6, 10, .5) 100%); }
+
+/* --- облачная дымка: три слоя шума дрейфуют с разной скоростью; слабая, карта под ней читается --- */
+.wm-haze { position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 62% 70% at 36% 52%, rgba(0, 0, 0, .35), #000 88%); mask-image: radial-gradient(ellipse 62% 70% at 36% 52%, rgba(0, 0, 0, .35), #000 88%); }
+.wm-hz { position: absolute; left: 0; top: 0; height: 100%; width: calc(100% + var(--tile)); background-repeat: repeat; background-size: var(--tile) var(--tile); will-change: transform; }
+.wm-hz.a { --tile: calc(var(--w) * .72); opacity: .26; animation: wm-hz-l 170s linear infinite; }
+.wm-hz.b { --tile: calc(var(--w) * .46); opacity: .17; background-position: 0 40%; animation: wm-hz-r 120s linear infinite; }
+.wm-hz.c { --tile: calc(var(--w) * 1.15); opacity: .2; background-position: 0 70%; animation: wm-hz-l 260s linear infinite; }
+@keyframes wm-hz-l { from { transform: translateX(0); } to { transform: translateX(calc(var(--tile) * -1)); } }
+@keyframes wm-hz-r { from { transform: translateX(calc(var(--tile) * -1)); } to { transform: translateX(0); } }
+
+/* --- тропы --- */
+.wm-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.wm-road-glow { stroke: rgba(255, 176, 70, .5); stroke-width: 9; filter: blur(3px); }
+.wm-road-line { stroke: #fff0c2; stroke-width: 4; stroke-dasharray: 13 9; filter: drop-shadow(0 1px 1.2px rgba(30, 10, 4, .9)); }
+.wm-mask { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.wm-road.draw .wm-mask { animation: wm-draw 3.4s cubic-bezier(.45, 0, .55, 1) .1s both; }
+@keyframes wm-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.wm-road.draw .wm-road-glow { animation: wm-trail 3.6s ease-out both; }
+@keyframes wm-trail { 0% { stroke-width: 15; opacity: 1; } 100% { stroke-width: 9; opacity: .8; } }
+.wm-ember { animation: wm-ember-fade .5s ease-out 3.3s forwards; filter: drop-shadow(0 0 6px rgba(255, 170, 60, .9)); }
+@keyframes wm-ember-fade { to { opacity: 0; } }
+
+/* --- точки --- */
+.wm-pt { --m: max(30px, calc(var(--w) * .036)); position: absolute; width: 0; height: 0; z-index: 5; }
+.wm-hit { position: absolute; left: calc(var(--m) * -.5); top: calc(var(--m) * -.5); width: var(--m); height: var(--m); padding: 0; border: 0; background: none; cursor: pointer; transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+.wm-hit:hover, .wm-pt.sel .wm-hit { transform: scale(1.14); }
+.wm-hit:focus-visible { outline: 2px solid #f0c050; outline-offset: 4px; border-radius: 6px; }
+.wm-dia { position: absolute; inset: 14%; transform: rotate(45deg); border-radius: 12%; border: max(2px, calc(var(--m) * .07)) solid #f1cf86;
+  box-shadow: 0 0 0 max(1.5px, calc(var(--m) * .045)) rgba(20, 8, 4, .9), 0 3px 10px rgba(0, 0, 0, .7), inset 0 0 8px rgba(0, 0, 0, .5); display: grid; place-items: center; transition: box-shadow .3s, filter .3s; }
+.wm-dia-in { transform: rotate(-45deg); display: grid; place-items: center; width: 100%; height: 100%; }
+.wm-glyph { width: 68%; height: 68%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .7)); }
+.wm-q { font-family: 'Podkova', Georgia, serif; font-size: calc(var(--m) * .5); font-weight: 800; line-height: 1; }
+.wm-pt.settled .wm-dia { background: linear-gradient(145deg, #cc3f33, #6a0f0c); color: #ffe7b0; }
+.wm-pt.open .wm-dia { background: linear-gradient(145deg, #4a3a22, #1a1209); color: #f6d985; border-color: #e8c26a; animation: wm-open 2.4s ease-in-out infinite; }
+.wm-pt.locked .wm-dia { background: linear-gradient(145deg, #3a3a52, #14141f); color: #d6d2f0; border-color: #a7a3c8; }
+.wm-hit:hover .wm-dia, .wm-pt.sel .wm-dia { filter: brightness(1.2); box-shadow: 0 0 0 max(1.5px, calc(var(--m) * .045)) rgba(20, 8, 4, .9), 0 0 18px 3px rgba(255, 196, 90, .65), inset 0 0 8px rgba(0, 0, 0, .4); }
+@keyframes wm-open { 0%, 100% { box-shadow: 0 0 0 max(1.5px, calc(var(--m) * .045)) rgba(20, 8, 4, .9), 0 0 6px 0 rgba(255, 200, 90, .3), 0 3px 10px rgba(0, 0, 0, .7); } 50% { box-shadow: 0 0 0 max(1.5px, calc(var(--m) * .045)) rgba(20, 8, 4, .9), 0 0 18px 4px rgba(255, 200, 90, .75), 0 3px 10px rgba(0, 0, 0, .7); } }
+.wm-ring { position: absolute; inset: 8%; border-radius: 50%; border: 2px solid rgba(255, 210, 120, .7); opacity: 0; pointer-events: none; animation: wm-ring 3.6s ease-out infinite; }
+.wm-ring.r2 { animation-delay: 1.8s; }
+.wm-pt.settled .wm-ring { border-color: rgba(255, 120, 90, .55); animation-duration: 5s; }
+.wm-pt.settled .wm-ring.r2 { animation-delay: 2.5s; }
+.wm-pt.locked .wm-ring { border-color: rgba(180, 176, 235, .5); animation-duration: 5.5s; }
+@keyframes wm-ring { 0% { transform: scale(.7); opacity: .85; } 100% { transform: scale(2.5); opacity: 0; } }
+
+/* подпись-плашка */
+.wm-label { position: absolute; left: 0; top: calc(var(--m) * .66); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .1em; cursor: pointer;
+  padding: .28em 1.15em .3em; white-space: nowrap; font-size: max(12px, calc(var(--w) * .0122)); letter-spacing: .06em; color: #f8e9c4;
+  background: linear-gradient(180deg, rgba(60, 14, 11, .94), rgba(22, 8, 7, .94)); border: 1px solid rgba(232, 194, 106, .7); border-radius: 3px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 220, 150, .2); text-shadow: 0 1px 2px #000;
+  animation: wm-label-in .9s cubic-bezier(.2, .8, .2, 1) both; }
+.wm-label::before, .wm-label::after { content: ''; position: absolute; top: 50%; width: .5em; height: .5em; background: #e8c26a; transform: translateY(-50%) rotate(45deg); box-shadow: 0 0 0 1px #3a0d0a; }
+.wm-label::before { left: -.28em; } .wm-label::after { right: -.28em; }
+.wm-name { font-weight: 700; font-size: 1em; }
+.wm-sub { font-size: .66em; letter-spacing: .16em; text-transform: uppercase; color: #cdb88a; }
+.wm-pt.locked .wm-label { background: linear-gradient(180deg, rgba(36, 36, 56, .94), rgba(14, 14, 24, .94)); border-color: rgba(176, 172, 222, .65); color: #e2def8; }
+.wm-pt.locked .wm-label::before, .wm-pt.locked .wm-label::after { background: #a7a3c8; }
+.wm-pt.open .wm-label { background: linear-gradient(180deg, rgba(48, 36, 18, .94), rgba(20, 14, 7, .94)); }
+@keyframes wm-label-in { from { opacity: 0; transform: translate(-50%, -8px) scale(.94); filter: blur(3px); } to { opacity: 1; transform: translate(-50%, 0); filter: none; } }
+.wm-pt.fresh .wm-label { animation-delay: 1.1s; }
+
+/* появление новой точки: печать «вдавливается» в карту, расходится золотая волна */
+.wm-pt.fresh .wm-hit { animation: wm-stamp 1.5s cubic-bezier(.2, .9, .25, 1) both; }
+@keyframes wm-stamp { 0% { transform: scale(3.2); opacity: 0; filter: blur(8px); } 55% { transform: scale(.88); opacity: 1; filter: blur(0); } 75% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.wm-pt.fresh::after { content: ''; position: absolute; left: calc(var(--m) * -3); top: calc(var(--m) * -3); width: calc(var(--m) * 6); height: calc(var(--m) * 6); border-radius: 50%; pointer-events: none;
+  border: 2px solid rgba(255, 214, 130, .9); box-shadow: 0 0 30px 6px rgba(255, 190, 80, .5), inset 0 0 30px 6px rgba(255, 190, 80, .35); animation: wm-wave 2.1s ease-out .45s both; }
+@keyframes wm-wave { 0% { transform: scale(.08); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+.wm-pt.fresh.locked::after { border-color: rgba(190, 186, 245, .85); box-shadow: 0 0 30px 6px rgba(150, 146, 235, .45), inset 0 0 30px 6px rgba(150, 146, 235, .3); }
+
+/* живая кнопка поверх нарисованной на карте надписи «Назад» */
+.wm-back { position: absolute; left: 0; top: 91.2%; width: 12.6%; height: 7.2%; padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 6; transition: background .2s, box-shadow .2s; }
+.wm-back:hover, .wm-back:focus-visible { background: rgba(232, 194, 106, .13); box-shadow: inset 0 0 0 1px rgba(232, 194, 106, .55), 0 0 14px rgba(232, 194, 106, .25); outline: none; }
+
+.wm-tip { position: absolute; left: 50%; bottom: 2.6%; transform: translateX(-50%); padding: .35em 1.4em; font-size: 15px; letter-spacing: .08em; color: #f3e3bd; text-shadow: 0 1px 3px #000;
+  background: rgba(10, 8, 6, .62); border: 1px solid rgba(232, 194, 106, .32); border-radius: 20px; animation: wm-tip 1.2s ease-out both; pointer-events: none; z-index: 20; }
+@keyframes wm-tip { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* карточка места */
+.wm-cardwrap { position: absolute; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; padding: 0 12px 4.5vh; pointer-events: none; }
+.wm-card { pointer-events: auto; width: min(580px, 100%); background: linear-gradient(180deg, rgba(34, 24, 17, .97), rgba(16, 11, 9, .97)); }
+.wm-kicker { font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: #d9b868; margin-bottom: 8px; }
+.wm-text { margin: 0 0 12px; font-size: 17px; line-height: 1.5; color: #eadfc6; }
+.wm-meta { margin: 0 0 14px; padding: 6px 12px; border-left: 3px solid #a3261f; background: rgba(0, 0, 0, .28); font-size: 14.5px; color: #cdbf9f; font-style: italic; }
+.wm-acts { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.wm-go { background: linear-gradient(180deg, #b3302a, #7c1612); border-color: #000; box-shadow: 0 0 16px rgba(220, 60, 40, .3), inset 0 1px 0 rgba(255, 255, 255, .22); }
+
+/* окно имени */
+.wm-modal-bg { z-index: 60; background: radial-gradient(ellipse at 50% 50%, rgba(5, 8, 12, .5), rgba(2, 4, 7, .82)); }
+.wm-orn { margin: -2px 0 6px; opacity: .85; }
+.wm-lead { margin: 0 0 14px; line-height: 1.5; color: #e5d9bd; }
+.wm-input-row { display: flex; gap: 8px; }
+.wm-input { flex: 1; min-width: 0; height: 52px; padding: 0 16px; font-family: 'Podkova', 'Philosopher', Georgia, serif; font-size: 22px; font-weight: 700; letter-spacing: .03em; color: #fbefd0;
+  background: linear-gradient(180deg, #120d0a, #1d1511); border: 1px solid rgba(232, 194, 106, .55); border-radius: 3px; box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7); outline: none; user-select: text; -webkit-user-select: text; }
+.wm-input:focus { border-color: #f0c050; box-shadow: inset 0 2px 8px rgba(0, 0, 0, .7), 0 0 14px rgba(240, 192, 80, .35); }
+.wm-input::placeholder { color: rgba(220, 200, 160, .4); font-weight: 400; }
+.wm-dice { width: 52px; padding: 0; font-size: 22px; }
+.wm-hint { margin-top: 8px; font-size: 13.5px; color: #a89f8a; }
+.wm-ok { background: linear-gradient(180deg, #b3302a, #7c1612); }
+.wm-ok:disabled { filter: grayscale(.7) brightness(.7); cursor: not-allowed; }
+
+.wm-fade { position: absolute; inset: 0; z-index: 90; background: #05080c; pointer-events: none; opacity: 1; transition: opacity 1.5s ease .2s; }
+.ready .wm-fade { opacity: 0; }
+.leaving .wm-fade { opacity: 1; transition: opacity .6s ease; }
+
+@media (max-width: 700px) { .wm-label { font-size: 11px; } .wm-text { font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) { .wm-kb, .wm-hz { animation: none; } }

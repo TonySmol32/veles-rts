@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, FastForward } from 'lucide-react';
 import type { Game } from '../game/game';
-import { SKIP_TUT_KEY, WHO_TITLE, type Who } from '../game/tutorial';
-import { autosaveGuard } from '../game/save';
+import { WHO_TITLE, type Who } from '../game/tutorial';
+import { finishTutorial } from '../game/nav';
 import { OrnBand, SvgDefs } from './MainMenu';
 import woodcutter from '../assets/woodcutter.webp';
 import woman from '../assets/woman.webp';
@@ -10,15 +10,10 @@ import druzhinnik from '../assets/druzhinnik.webp';
 import bandit from '../assets/bandit.webp';
 import militia from '../assets/militia.jpg';
 
-const NEW_KEY = 'veles-new-game';
 const PORTRAIT: Record<Who, string> = { peasant: woodcutter, lumberjack: woodcutter, militia, druzhinnik, bandit };
 
-/** Страница перезагружается и открывает основную карту с брифингом текущей миссии (обучение пропускается). */
-export function leaveTutorial() {
-  autosaveGuard.off = true;
-  try { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } catch { /* ignore */ }
-  location.reload();
-}
+/** Обучение окончено: лагерь сохраняется как Первый Град, открывается карта мира (там игрок даёт Граду имя). */
+export function leaveTutorial(g: Game | null) { finishTutorial(g); }
 
 /** Список заданий обучения (вместо обычных целей миссии) */
 export function TutorialTask({ g }: { g: Game }) {
@@ -89,7 +84,6 @@ function Dialogue({ g }: { g: Game }) {
 function Finale({ g }: { g: Game }) {
   const [btn, setBtn] = useState(false), [veil, setVeil] = useState(false);
   useEffect(() => { const v = window.setTimeout(() => setVeil(true), 30), a = window.setTimeout(() => setBtn(true), 6500); return () => { window.clearTimeout(v); window.clearTimeout(a); }; }, []);
-  void g;
   return (
     <div className="vm-intro" style={{ zIndex: 90, animation: 'none', cursor: 'default', pointerEvents: 'none', '--col': 'min(94vw, 1180px)', background: 'none' } as React.CSSProperties}>
       <SvgDefs />
@@ -101,7 +95,7 @@ function Finale({ g }: { g: Game }) {
           <div className="vm-title-glow" />
           <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>ВЕЛЕС</span></div>
           <div className="flex justify-center" style={{ margin: 'calc(var(--col) * .004) 0 calc(var(--col) * .03)', position: 'relative', zIndex: 2 }}>
-            <button onClick={leaveTutorial} className="font-title tracking-widest rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95 whitespace-nowrap"
+            <button onClick={() => leaveTutorial(g)} className="font-title tracking-widest rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95 whitespace-nowrap"
               style={{ fontSize: 'clamp(15px, calc(var(--col) * .03), 28px)', padding: '.5em 2em', opacity: btn ? 1 : 0, pointerEvents: btn ? 'auto' : 'none', transform: btn ? 'none' : 'translateY(12px)', transition: 'opacity 1.2s, transform 1.2s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
               Начать приключение
             </button>
@@ -124,7 +118,7 @@ export function TutorialLayer({ g }: { g: Game }) {
       {!t.logo && (
         <button className="absolute left-2 top-[58px] pointer-events-auto flex items-center gap-1.5 text-[11.5px] text-slate-300/80 hover:text-amber-200 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 transition cursor-pointer"
           style={{ zIndex: 85, opacity: t.dlg || t.cine ? 0.85 : 0.6 }}
-          onClick={() => { if (window.confirm('Пропустить обучение и сразу перейти к основной миссии?')) leaveTutorial(); }}>
+          onClick={() => { if (window.confirm('Пропустить обучение и перейти к карте земель Велеса?')) leaveTutorial(null); }}>
           <FastForward size={12} /> Пропустить обучение
         </button>
       )}

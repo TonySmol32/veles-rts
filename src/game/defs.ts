@@ -170,7 +170,8 @@ export function unitTitle(kind: string, prof: ProfId, female: boolean) {
 /* ---------- Обучающая карта ----------
    Мир один и тот же (160×110), но «обучающий» режим подменяет список районов на месте (ZONES — общий массив, его читают все модули)
    и включает MAPCFG.tutorial: берег моря на западе, поле с редкими деревьями в центре и сплошной лес вокруг. */
-export const MAPCFG = { tutorial: false };
+/** tutorial — карта обучения (берег + поляна); free — та же карта, но без сценария обучения: «Первый Град», в котором можно играть дальше */
+export const MAPCFG = { tutorial: false, free: false };
 const tz = (id: number, key: string, name: string, cx: number, cz: number, weight: number, color: [number, number, number], o: Partial<ZoneDef> = {}): ZoneDef => ({
   id, key, name, cx, cz, weight, color, treeDensity: 0.62, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 0, cost: 0, needsClear: false, magic: 1,
   desc: 'Дремучий лес. Пройти здесь пока нельзя.', threat: 'Неизвестно', features: ['Лес'], treeClear: 0, ...o,
@@ -187,4 +188,4 @@ export const TUT_ZONES: ZoneDef[] = [
   tz(8, 'forestSW', 'Прибрежная чаща (юг)', 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
 ];
 /** подменить районы обучающими (вызывать до создания Game) */
-export function enableTutorialMap() { MAPCFG.tutorial = true; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }
+export function enableTutorialMap(free = false) { MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }

@@ -12,6 +12,7 @@ import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fulls
 import { sfx } from '../game/sfx';
 import { Trash2 } from 'lucide-react';
 // только хранилище (без движка): главное меню остаётся лёгким, пока код игры не загружен
+import { hasMapProgress } from '../game/mapState';
 import { listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, slotIds, type SaveMeta } from '../game/saveStore';
 import type { SaveResult } from '../game/save';
 
@@ -390,14 +391,16 @@ export interface MainMenuProps {
   onLoad: (id: string) => void;
   /** сохранить партию в ячейку (есть только в игре) */
   onSave?: (id: string) => SaveResult;
+  /** вернуться на карту мира (есть только в игре, когда поселение привязано к карте) */
+  onMap?: () => void;
   /** игрок выходит — сохранить автосохранение */
   onQuit?: () => void;
   /** весь прогресс удалён, а партия идёт — начать заново */
   onWipe?: () => void;
 }
-export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onQuit, onWipe }: MainMenuProps) {
+export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, onQuit, onWipe }: MainMenuProps) {
   // «Продолжить» в главном меню доступно, когда есть что продолжать (автосохранение или ячейка); в игре — это возврат в партию
-  const canContinue = started || hasSaves();
+  const canContinue = started || hasSaves() || hasMapProgress();
   const [active, setActive] = useState(canContinue ? 0 : 1);
   const [toast, setToast] = useState('');
   const note = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
@@ -426,6 +429,7 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onQuit, o
 
   const items: { label: string; run: () => void; disabled?: boolean }[] = [
     { label: 'Продолжить', run: onContinue, disabled: !canContinue },
+    ...(started && onMap ? [{ label: 'Вернуться на карту', run: onMap }] : []),
     ...(started && onSave ? [{ label: 'Сохранить игру', run: () => setModal('save') }] : []),
     { label: 'Новая игра', run: () => (started ? setModal('newconf') : onNew()) },
     { label: 'Загрузить игру', run: () => setModal('load') },

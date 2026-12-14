@@ -1,6 +1,7 @@
 import type { Game } from './game';
 import { Unit, Building, setUid, getUid, type WallSeg } from './entities';
-import { DAY_LEN, START_RES, type Res } from './defs';
+import { DAY_LEN, START_RES, MAPCFG, type Res } from './defs';
+import { settlementName, type Sid } from './mapState';
 import { restoreEvent } from './story';
 import { releaseName, reserveName } from './names';
 import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, type SaveMeta } from './saveStore';
@@ -32,6 +33,8 @@ interface BuildingSave {
 }
 export interface SaveData {
   v: number; uid: number;
+  /** поселение (карта мира) и тип карты: main — основная, grad1 — обучающая карта без сценария («Первый Град») */
+  sid?: Sid | null; map?: 'main' | 'grad1';
   time: number; speed: number; res: Record<string, number>; techs: string[];
   nums: Record<string, number>;
   stats: any; flags: any; story: any; objectives: boolean[][]; events: { id: string; arg?: number; expire?: number }[];
@@ -81,7 +84,7 @@ function dec(v: any, m: Maps): any {
 /* ---------- снимок игры ---------- */
 function metaOf(g: Game, id: string): SaveMeta {
   return {
-    id, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
+    id, sid: g.sid, label: settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
     pop: g.units.filter(u => !u.dead && u.team === 'player').length,
     buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
     zones: g.zonesOwned(),
@@ -118,7 +121,7 @@ export function snapshot(g: Game): SaveData {
   for (const k of NUM_KEYS) nums[k] = (g as any)[k];
   const c = g.cam;
   return {
-    v: SAVE_VERSION, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
+    v: SAVE_VERSION, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
     stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
     objectives: g.objectives.map(o => o.items.map(i => i.done)),
     events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
@@ -218,8 +221,8 @@ export function applySave(g: Game, d: SaveData): void {
     const want = nm.get(n.id) ?? n.max; n.amt = want;
     n.group.scale.setScalar(1.2 * (0.45 + 0.55 * Math.max(0.25, want / n.max))); n.group.visible = want > 0;
   }
-  const open = !!g.flags.shrineUnlocked;
-  (g.world.specials.barrier as any).visible = !open; g.setShrineBlock(!open);
+  if (!MAPCFG.tutorial) { const open = !!g.flags.shrineUnlocked; (g.world.specials.barrier as any).visible = !open; g.setShrineBlock(!open); }
+  if (MAPCFG.tutorial) for (const u of g.units) for (const k of ['hold', 'immortal', 'minHp', 'noKnock', 'noBar', 'engT', 'scripted']) delete u.flags[k]; // следы сценария обучения
   const ex = g.world.fog.explored; ex.fill(0);
   { let p = 0, v = 0; for (const run of d.fog) { if (v) ex.fill(1, p, p + run); p += run; v ^= 1; } }
 
@@ -233,7 +236,7 @@ export function applySave(g: Game, d: SaveData): void {
 
   // 8. камера и пересчёт всего производного
   Object.assign(g.cam, d.cam);
-  g.started = true; g.over = null; g.paused = false;
+  g.started = true; g.over = null; g.paused = false; if (d.sid) g.sid = d.sid;
   g.recalcCaps(); g.refreshCounts();
   g.updateFog(true);
   for (const z of g.zones) z.hostile = 0;
@@ -278,5 +281,5 @@ export function writeSave(g: Game, id: string, withThumb = true): SaveResult {
 /** Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге */
 export function autosave(g: Game): void {
   if (autosaveGuard.off || !g.started || g.over || g.disposed) return;
-  writeSave(g, AUTO_ID, false);
+  writeSave(g, g.sid ?? AUTO_ID, false); // у поселения свой слот (s1 / s2), у старой партии без карты — прежнее автосохранение
 }

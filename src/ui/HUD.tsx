@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
-import { RES_LIST, SEASONS, type Res } from '../game/defs';
+import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
+import { returnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate } from './common';
 import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake, EyeOff } from 'lucide-react';
@@ -88,7 +89,17 @@ export function SpeedStrip({ g }: { g: Game }) {
   );
 }
 
+/** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
 export function Objectives({ g }: { g: Game }) {
+  if (MAPCFG.tutorial) return (
+    <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
+      <div className="vm-obj-head"><span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Первый Град</span></div>
+      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.</div></div>
+    </div>
+  );
+  return <MissionObjectives g={g} />;
+}
+function MissionObjectives({ g }: { g: Game }) {
   const [open, setOpen] = useState(true);
   const cur = g.objectives[Math.min(g.stageIdx, g.objectives.length - 1)];
   const doneStages = g.objectives.filter((_, i) => i < g.stageIdx);
@@ -239,7 +250,8 @@ export function EndScreen({ g }: { g: Game }) {
           <div className="flex flex-wrap gap-2">{RES_LIST.map(r => <span key={r.id} className="chip px-2 py-1 text-xs flex items-center gap-1"><ResIcon r={r.id} size={14} />{Math.floor(s.produced[r.id] ?? 0)}</span>)}</div>
         </div>
         <div className="flex justify-center gap-3 mt-6">
-          <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>Играть снова</button>
+          {win && g.sid && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => returnToMap(g)}>На карту земель</button>}
+          {(!win || !g.sid) && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>Играть снова</button>}
           {win && <button className="btn !px-6" onClick={() => { g.over = null; g.paused = false; g.emit(); }}>Продолжить играть</button>}
         </div>
       </div>

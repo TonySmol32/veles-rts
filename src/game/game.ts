@@ -1,3 +1,4 @@
+import { markS2Won } from './mapState';
 import * as THREE from 'three';
 import {
   BDEFS, DAY_LEN, MAPCFG, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
@@ -95,6 +96,8 @@ export class Game {
   townhall!: Building;
   /** обучающий уровень (null — обычная партия) */
   tut: Tutorial | null = null;
+  /** какое поселение сейчас играется: 's1' — Первый Град, 's2' — Град с Рощей (null — старая партия без карты мира) */
+  sid: 's1' | 's2' | null = null;
   /** границы районов, поделённые на звенья для частокола / ворот, и занятые звенья */
   walls!: WallGrid; wallSlots = new Map<string, Building>(); offModels?: () => void;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
@@ -116,7 +119,7 @@ export class Game {
 
   constructor(container: HTMLElement) {
     this.container = container;
-    if (MAPCFG.tutorial) this.tut = new Tutorial(this);
+    if (MAPCFG.tutorial && !MAPCFG.free) this.tut = new Tutorial(this);
     installFogPatch();
     // MSAA у холста не нужен, когда картинка идёт через постобработку (сцена рисуется в свой MSAA-буфер, см. post.ts); он нужен только на «Низком»
     this.renderer = new THREE.WebGLRenderer({ antialias: settings.quality === 'low', powerPreference: 'high-performance', stencil: false });
@@ -504,6 +507,7 @@ export class Game {
   buildingById(id: number) { return this.buildings.find(b => b.id === id); }
   spawnWorld() {
     if (this.tut) { this.tut.spawnWorld(); return; }
+    if (MAPCFG.tutorial) { new Tutorial(this).spawnFreeWorld(); return; } // «Первый Град»: карта обучения без сценария
     const th = this.spawnBuilding('townhall', 18, 29, true);
     this.townhall = th;
     for (let i = 0; i < 5; i++) { const u = this.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2), i % 2 === 1); u.flags.born = true; }
@@ -1004,6 +1008,7 @@ export class Game {
     if (z.owner === 1) return 'Уже ваша земля';
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return 'Захват уже идёт';
+    if (MAPCFG.tutorial && !this.tut) return 'Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.';
     if (zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return 'Нет границы с вашими землями';
@@ -1098,7 +1103,7 @@ export class Game {
   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   updateFog(force = false) {
     const f = this.world.fog;
-    if (this.tut) { // в обучении открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
+    if (MAPCFG.tutorial) { // в обучении (и в Первом Граде) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
       const zg = this.world.zoneGrid;
       for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
       f.refresh(force);
@@ -1232,7 +1237,7 @@ export class Game {
     }
     // дичь восстанавливается
     this.respawnT += 1;
-    if (this.respawnT >= 40 && !this.tut) {
+    if (this.respawnT >= 40 && !MAPCFG.tutorial) {
       this.respawnT = 0;
       for (const [zi, want] of [[0, 3], [2, 6], [6, 3]] as [number, number][]) {
         const n = this.units.filter(u => !u.dead && (u.kind === 'deer' || u.kind === 'boar') && u.zone === zi).length;
@@ -1262,7 +1267,10 @@ export class Game {
   }
 
   /* ---------- главный цикл ---------- */
-  finish(r: 'win' | 'lose') { if (this.over) return; this.over = r; this.paused = true; sfx.onFinish(r === 'win'); this.emit(); }
+  finish(r: 'win' | 'lose') {
+    if (this.over) return;
+    if (r === 'win') { if (this.flags.wonShown) return; this.flags.wonShown = true; if (this.sid === 's2') markS2Won(); } // победа объявляется один раз; после «Продолжить играть» экран не возвращается
+    this.over = r; this.paused = true; sfx.onFinish(r === 'win'); this.emit(); }
   step(dt: number) {
     this.time += dt;
     this.econT += dt;

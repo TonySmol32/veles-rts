@@ -1,5 +1,5 @@
 import type { Game } from './game';
-import type { Cost } from './defs';
+import { MAPCFG, type Cost } from './defs';
 import { Unit } from './entities';
 import { orderMove } from './ai';
 import { dist } from './util';
@@ -277,7 +277,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
 
 /* ---------- основной цикл сюжета ---------- */
 export function updateStory(g: Game, dt: number) {
-  if (g.tut) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
+  if (g.tut || MAPCFG.tutorial) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
   const s = (g as any).story as StoryState;
   s.t += dt; s.chk -= dt;
   // просроченные события

@@ -122,6 +122,27 @@ export class Tutorial {
     this.names.militia = this.militia[0].name; this.names.druzhinnik = this.druz.name;
     g.recalcCaps();
   }
+  /** «Первый Град»: та же карта, но без сценария. Видимая градница, берег с ладьёй, стартовый отряд, захваченная поляна.
+   *  Если поселение загружается из сохранения, applySave заменит юнитов и здания; ландшафт, ладья и невидимые стены остаются. */
+  spawnFreeWorld() {
+    const g = this.g, w = g.world;
+    let xs = 26; for (let x = 12; x < 70; x += 0.5) if (w.heightAt(x, 56) > 0.3) { xs = x; break; }
+    this.shoreX = xs;
+    const th = g.spawnBuilding('townhall', 44, 23, true);
+    g.townhall = th;
+    this.buildShore(rng(77));
+    // дальше поляны не пройти: вокруг дремучий лес
+    for (let i = 0; i < GW * GH; i++) if (w.landGrid[i] && w.zoneGrid[i] > 1) w.block[i] |= 4;
+    // поляна — уже наша (идол Велеса)
+    const z = g.zones[1], p = g.zonePoint(1);
+    z.owner = 1; z.ownBlend = 1; z.capT = 1;
+    if (!z.banner) z.banner = g.makeBanner(p.x, p.z, false);
+    g.res = { ...g.res, ...START_RES, wood: 200, food: 90, stone: 40 };
+    for (let i = 0; i < 4; i++) { const u = g.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2), i % 2 === 1); u.flags.born = true; }
+    for (let i = 0; i < 2; i++) { const u = g.spawnUnit('militia', 'player', th.x + 1 + i * 2, th.z + 9); u.prof = 'warrior'; }
+    const d = g.spawnUnit('druzhinnik', 'player', th.x + 2, th.z + 8, false); d.prof = 'warrior';
+    g.recalcCaps();
+  }
   private rename(u: Unit, name: string) { if (u.name === name) return; releaseName(u.name); u.name = name; reserveName(name); }
   /** Убирает деревья на краю границы, откуда выходят наши люди (чтобы выход на поляну был открытым). */
   private clearBorderTrees() {
