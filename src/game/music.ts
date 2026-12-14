@@ -38,6 +38,7 @@ const MENU_TAIL = 2.55;       // тишина в конце файла: на к�
 const TITLE_AT = 143;         // с какой секунды главной темы начинается припев (2:23) — звучит на заставке с названием игры
 const TITLE_FADE_IN = 1.4;
 const TITLE_OST_OUT = 1.8;
+const MAP_FADE_IN = 0.7;      // карта земель: тема поднимается мягко, OST поселения к этому времени уже ушёл
 const MENU_FADE_OUT = 3.2;    // затихание главной темы, когда началась загрузка
 const OST_DELAY = 1.1;        // OST начинает нарастать, когда главная тема уже наполовину стихла
 const OST_FADE_IN = 4.0;      // первое нарастание OST
@@ -53,7 +54,7 @@ const RETRY_MIN = 600;        // пауза перед повторной поп
 const RETRY_MAX = 15000;
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'] as const;
 
-type Mode = 'menu' | 'game' | 'title';
+type Mode = 'menu' | 'game' | 'title' | 'map';
 interface Chan {
   el: HTMLAudioElement;
   gain: GainNode | null;
@@ -347,7 +348,16 @@ function watchdog() {
 
 /** Главная тема → OST. Вызывается, когда началась загрузка игры (из меню нажали «Новая игра» / «Продолжить» / «Загрузить»). */
 export function startGameMusic() {
-  if (!inited || mode === 'game') return;
+  if (!inited) return;
+  /* Сюжетное приглушение (hushMusic) — это пауза на время заставки обучения, а не выключатель.
+     Раньше флаг hushed не сбрасывался никем и жил до перезагрузки страницы: после заставки
+     в первом граде музыка молчала уже во втором. Теперь вход в поселение его снимает. */
+  const wasHushed = hushed;
+  hushed = false;
+  if (mode === 'game') {
+    if (wasHushed) { clearFailures(); tryPlay(); }
+    return;
+  }
   mode = 'game';
   // 1. главная тема плавно затихает (если она вообще успела заиграть)
   ramp(menuCh, 0, MENU_FADE_OUT);
@@ -357,7 +367,35 @@ export function startGameMusic() {
   if (wanted()) startChan(deck(), OST_FADE_IN, menuCh.el.paused ? 0 : OST_DELAY);
 }
 
-/** Музыка плавно затихает до тишины и больше не возвращается (до перезагрузки страницы): сюжетная пауза в обучении. */
+/** Карта земель: главная тема вместо OST. Вызывается из App, когда показана карта, —
+    в том числе после возврата из поселения: там страница перезагружается (VIEW_KEY),
+    модуль музыки стартует с чистого листа, и тему приходится запускать заново. */
+export function startMapMusic(at = MENU_START) {
+  if (!inited) return;
+  hushed = false; // карта после заставки обучения снова звучит
+  if (mode === 'map') {
+    if (menuCh.el.paused) { clearFailures(); tryPlay(); }
+    return;
+  }
+  abortXfade();
+  mode = 'map';
+  // OST поселения плавно уходит, пока карта проявляется
+  for (const ch of osts) {
+    if (ch.el.paused) continue;
+    ramp(ch, 0, TITLE_OST_OUT, { equalPower: true });
+    window.setTimeout(() => { if (mode === 'map') ch.el.pause(); }, (TITLE_OST_OUT + 0.3) * 1000);
+  }
+  const m = menuCh;
+  stopTimer(m);
+  if (!m.el.paused) { setLevel(m, 1); return; } // тема уже звучит — не дёргаем позицию
+  try { m.el.currentTime = at; } catch { /* метаданные ещё не пришли — выставит wireMenu */ }
+  if (wanted()) startChan(m, MAP_FADE_IN);
+  else { clearFailures(); tryPlay(); } // автозапуск запрещён — тему поднимет первый жест на карте
+}
+
+/** Музыка плавно затихает: сюжетная пауза на время заставки обучения. Приглушение снимается
+    само при входе в поселение (startGameMusic) или на карту (startMapMusic) — раньше оно
+    держалось до перезагрузки страницы, и во втором граде было тихо. */
 export function hushMusic(sec = 3) {
   if (!inited) return;
   hushed = true; abortXfade();

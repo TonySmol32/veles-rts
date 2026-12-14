@@ -1,11 +1,11 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { MainMenu } from './ui/MainMenu';
 import { WorldMap } from './ui/WorldMap';
 import { Loading } from './ui/Loading';
 import { LOAD_KEY, latestSaveId } from './game/saveStore';
 import { hasMapProgress, SID_KEY, VIEW_KEY } from './game/mapState';
 import { NEW_KEY, SKIP_TUT, prepareEnter, resetWorldProgress } from './game/enter';
-import { startGameMusic } from './game/music';
+import { startGameMusic, startMapMusic } from './game/music';
 
 /* Три экрана: главное меню → карта земель Велеса → игра (поселение).
    Меню и карта — лёгкие оболочки: пока они открыты, грузятся только React, меню, карта и её картинка.
@@ -24,6 +24,11 @@ export default function App() {
     } catch { /* ignore */ }
     return 'menu';
   });
+  /* Карта земель звучит главной темой, а не OST поселения. Эффект держим здесь, в App,
+     а не в WorldMap: возврат из поселения идёт через перезагрузку страницы (VIEW_KEY),
+     и после неё тему нужно поднять заново — иначе карта открывается в тишине. */
+  useEffect(() => { if (view === 'map') startMapMusic(); }, [view]);
+
   const launchNew = () => {
     if (hasMapProgress() && !window.confirm('Начать новую игру? Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.')) return;
     resetWorldProgress();
