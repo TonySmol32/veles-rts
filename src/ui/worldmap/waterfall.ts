@@ -12,10 +12,16 @@ export function createWaterfall(canvas: HTMLCanvasElement, mask: HTMLImageElemen
   const o = off.getContext('2d')!;
   const foamSp = makeSprite([255, 255, 255], 48), spraySp = makeSprite([236, 244, 250], 64);
 
-  const streaks = Array.from({ length: 120 }, (_, i) => ({
-    x: rand(0.1, 1.02) * cw, w: rand(0.5, 1.9) * S * 0.5, sp: rand(0.5, 1.25), off: Math.random(), len: rand(0.1, 0.38) * ch,
-    a: rand(0.22, 0.62), dark: i % 4 === 0, sway: rand(0, 6.28),
-  }));
+  /* Градиент каждой струи строим один раз, а не 120 штук на каждый кадр (раньше это была заметная часть
+     нагрузки: 7200 объектов в секунду). Струя рисуется в сдвинутой системе координат, градиент — от 0 до -len. */
+  const streaks = Array.from({ length: 120 }, (_, i) => {
+    const x = rand(0.1, 1.02) * cw, w = rand(0.5, 1.9) * S * 0.5, sp = rand(0.5, 1.25), off = Math.random(), len = rand(0.1, 0.38) * ch;
+    const a = rand(0.22, 0.62), dark = i % 4 === 0, sway = rand(0, 6.28);
+    const col = dark ? '58,92,138' : '255,255,255';
+    const grad = o.createLinearGradient(0, -len, 0, 0);
+    grad.addColorStop(0, `rgba(${col},0)`); grad.addColorStop(1, `rgba(${col},${(dark ? a * 0.7 : a).toFixed(3)})`);
+    return { x, w, sp, off, len, a, dark, sway, grad };
+  });
   const foam = Array.from({ length: 46 }, () => ({ x: rand(0.1, 1.02) * cw, y: rand(0.075, 0.15) * ch, s: rand(8, 22) * S * 0.5, ph: rand(0, 6.28), sp: rand(1.2, 3) }));
   const bands = [{ w: 0.2, sp: 0.07, a: 0.12 }, { w: 0.12, sp: -0.05, a: 0.1 }, { w: 0.3, sp: 0.035, a: 0.07 }];
   type Spray = { x: number; y: number; vx: number; vy: number; life: number; max: number; s: number; a: number };
@@ -28,11 +34,8 @@ export function createWaterfall(canvas: HTMLCanvasElement, mask: HTMLImageElemen
       const p = (t * s.sp * 0.5 + s.off) % 1;                       // цикл падения 0..1
       const y = Math.pow(p, 1.3) * (ch * 1.1 + s.len) - s.len + ch * 0.06; // чем ниже, тем быстрее
       const x = s.x + Math.sin(t * 0.9 + s.sway) * S * 0.25;
-      const col = s.dark ? '58,92,138' : '255,255,255';
-      const g = o.createLinearGradient(0, y - s.len, 0, y);
-      g.addColorStop(0, `rgba(${col},0)`); g.addColorStop(1, `rgba(${col},${(s.dark ? s.a * 0.7 : s.a).toFixed(3)})`);
-      o.strokeStyle = g; o.lineWidth = s.w;
-      o.beginPath(); o.moveTo(x, y - s.len); o.lineTo(x, y); o.stroke();
+      o.save(); o.translate(x, y); o.strokeStyle = s.grad; o.lineWidth = s.w;
+      o.beginPath(); o.moveTo(0, -s.len); o.lineTo(0, 0); o.stroke(); o.restore();
     }
     o.globalCompositeOperation = 'lighter';
     for (const b of bands) { // полосы света скользят по потоку

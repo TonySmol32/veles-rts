@@ -15,9 +15,10 @@
 /* мир: система координат 1400×781 (как в POINTS/ROADS). Масштабируется камерой через transform.
    --v-* — радиусы «просветов» в завесе тумана: растут плавно, когда открывается очередное место */
 .wm-world { position: absolute; left: 0; top: 0; width: 1400px; height: 781px; transform-origin: 0 0; --ms: 1; background-size: 100% 100%;
+  will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden;
   transition: --v-p1 3.2s cubic-bezier(.25, .7, .2, 1), --v-p2 3.2s cubic-bezier(.25, .7, .2, 1), --v-p3 3.2s cubic-bezier(.25, .7, .2, 1), --v-mt 3.2s cubic-bezier(.25, .7, .2, 1), --v-wf 3.2s cubic-bezier(.25, .7, .2, 1); }
-.wm-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; opacity: 0; transition: opacity 1.8s ease; image-rendering: auto; }
-.ready .wm-img { opacity: 1; }
+.wm-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; opacity: 0; transition: opacity 1.2s ease; image-rendering: auto; }
+.wm-img.on { opacity: 1; }
 .wm-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 
 /* --- вода: рябь и блики видны только там, где на картинке вода (маска построена по пикселям) --- */
@@ -45,7 +46,7 @@
    и в разные стороны, «дышат» и медленно разбухают — получается клубящийся дым, а не скользящая плёнка. --- */
 .wm-mist { position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; opacity: 0; animation: wm-mist-in 3s ease 1.2s forwards; }
 @keyframes wm-mist-in { to { opacity: 1; } }
-.wm-bil { position: absolute; inset: -4%; --o: .5; transform-origin: 55% 60%; will-change: transform, opacity; }
+.wm-bil { position: absolute; inset: -4%; --o: .5; transform-origin: 55% 60%; }
 .wm-mz { position: absolute; left: 0; top: 0; width: calc(100% + var(--tile)); height: calc(100% + var(--tile)); background-repeat: repeat; background-size: var(--tile) var(--tile); }
 @keyframes wm-bil-s { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.09) translate(-1.2%, -1.6%); } }
 @keyframes wm-bil-o { from { opacity: calc(var(--o) * .5); } to { opacity: var(--o); } }
@@ -111,7 +112,8 @@
 @keyframes wm-pool-in { from { filter: brightness(0); } to { filter: none; } }
 
 /* --- точки --- */
-.wm-pt { --m: 56px; position: absolute; width: 0; height: 0; z-index: 5; }
+.wm-pts { position: absolute; inset: 0; pointer-events: none; }
+.wm-pt { --m: 56px; position: absolute; width: 0; height: 0; z-index: 5; pointer-events: auto; }
 .wm-pt.landmark { --m: 44px; }
 .wm-pt-in { position: absolute; left: 0; top: 0; transform: scale(var(--ms)); transform-origin: 0 0; }
 .wm-hit { position: absolute; left: calc(var(--m) * -.5); top: calc(var(--m) * -.5); width: var(--m); height: var(--m); padding: 0; border: 0; background: none; cursor: pointer; transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
@@ -194,7 +196,7 @@
 .wm-back { left: 22px; bottom: 22px; }
 .wm-zoom { right: 22px; top: 22px; display: flex; flex-direction: column; gap: 8px; transition: opacity .3s; }
 .wm-zoom .wm-btn { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: 24px; line-height: 1; font-family: 'Podkova', serif; }
-.wm-nav { left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 6px; background: rgba(8, 14, 20, .62); border: 1px solid rgba(232, 194, 106, .25); backdrop-filter: blur(6px); max-width: calc(100vw - 440px); flex-wrap: wrap; justify-content: center; }
+.wm-nav { left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 6px; background: rgba(8, 14, 20, .82); border: 1px solid rgba(232, 194, 106, .25); max-width: calc(100vw - 440px); flex-wrap: wrap; justify-content: center; }
 .wm-nav .wm-btn { padding: 6px 14px; font-size: 15px; }
 .wm-nav .wm-btn i { width: 9px; height: 9px; transform: rotate(45deg); background: #cc3f33; box-shadow: 0 0 8px #ff7a50; display: inline-block; flex: none; }
 .wm-nav .wm-btn.open i { background: #f1cf86; box-shadow: 0 0 8px #ffd070; }

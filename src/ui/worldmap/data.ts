@@ -10,6 +10,8 @@ export const IMG_W = 3358, IMG_H = 1874;
 const asset = (f: string) => new URL(`map/${f}`, document.baseURI).href;
 export const URLS = {
   hd: asset('veles-map-hd.webp'),
+  /** запасная картинка, если HD не декодировалась (слабые устройства/старые браузеры) */
+  mid: asset('veles-map.webp'),
   mini: asset('veles-map-mini.webp'),
   water: asset('water-mask.png'),
   fogBottom: asset('fog-bottom.png'),

@@ -145,6 +145,17 @@ interface Api {
   jumpTo: (wx: number, wy: number) => void;
 }
 interface FxPts { water: [number, number][]; forest: [number, number][]; smokeB: [number, number][]; smokeT: [number, number][] }
+type Tex = { bottom: string[]; top: string[]; veil: string[]; rip: string[] };
+
+/** выполнить тяжёлую работу в простое — чтобы генерация текстур и разбор масок не превращались в один длинный кадр */
+const whenIdle = (fn: () => void, timeout = 800) => {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  return ric ? ric(fn, { timeout }) : window.setTimeout(fn, 32);
+};
+const cancelWhenIdle = (id: number) => {
+  const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+  if (cic) cic(id); else window.clearTimeout(id);
+};
 
 /** места для эффектов, найденные по самим маскам и картинке: вода, зелёные леса, дым и облака */
 async function samplePlaces(): Promise<FxPts> {
@@ -172,11 +183,13 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const [map, setMap] = useState<MapState>(() => readMap());
   const stats = useMemo(() => readWorldStats(), []);
   const [loaded, setLoaded] = useState(false);
+  const [imgReady, setImgReady] = useState(false);
+  const [imgSrc, setImgSrc] = useState(URLS.hd);
   const [playing, setPlaying] = useState<Reveal | null>(null);
   const [sel, setSel] = useState<PlaceId | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [tex, setTex] = useState<{ bottom: string[]; top: string[]; veil: string[]; rip: string[] } | null>(null);
+  const [tex, setTex] = useState<Tex | null>(null);
   const timer = useRef<number | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -185,6 +198,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const fallRef = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const miniRectRef = useRef<HTMLDivElement>(null);
+  const ptsRef = useRef<HTMLDivElement>(null);
   const par1 = useRef<HTMLDivElement>(null);
   const par2 = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
@@ -238,25 +252,58 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
   const veil = Object.fromEntries(POINT_LIST.map(p => [`--v-${p.id}`, `${shown(p.id) ? CLEAR_R[p.id] : 0}px`]));
 
-  /* текстуры дымки рисуем сразу после первого кадра, чтобы не задерживать показ карты */
+  /* Текстуры дымки рисуем не одним куском (это был один длинный кадр на ~0.3–1 с, из-за него карта «висла» при входе),
+     а по одной в простое браузера: каждая плитка — отдельная порция работы. Пока их нет, слои просто не показаны.
+     Размер облачных плиток 128 px вместо 256: на экране они всё равно размыты и растянуты, а работы вчетверо меньше. */
   useEffect(() => {
-    const id = window.setTimeout(() => setTex({
-      bottom: [makeCloudTile(7, [218, 209, 200], [122, 114, 110], 256, 1.1), makeCloudTile(31, [206, 198, 190], [112, 106, 104]), makeCloudTile(97, [226, 218, 210], [134, 126, 122], 256, 0.9)],
-      top: [makeCloudTile(13, [244, 246, 250], [158, 168, 184], 256, 1.05), makeCloudTile(59, [236, 240, 246], [150, 160, 178])],
-      veil: [makeCloudTile(23, [208, 220, 232], [120, 138, 160], 256, 1.1), makeCloudTile(71, [196, 210, 224], [110, 128, 150])],
-      rip: [makeRippleTile(5), makeRippleTile(19)],
-    }), 30);
-    return () => window.clearTimeout(id);
+    let dead = false, handle = 0;
+    const jobs: [keyof Tex, () => string][] = [
+      ['rip', () => makeRippleTile(5)],
+      ['rip', () => makeRippleTile(19)],
+      ['bottom', () => makeCloudTile(7, [218, 209, 200], [122, 114, 110], 128, 1.1)],
+      ['bottom', () => makeCloudTile(31, [206, 198, 190], [112, 106, 104], 128)],
+      ['bottom', () => makeCloudTile(97, [226, 218, 210], [134, 126, 122], 128, 0.9)],
+      ['top', () => makeCloudTile(13, [244, 246, 250], [158, 168, 184], 128, 1.05)],
+      ['top', () => makeCloudTile(59, [236, 240, 246], [150, 160, 178], 128)],
+      ['veil', () => makeCloudTile(23, [208, 220, 232], [120, 138, 160], 128, 1.1)],
+      ['veil', () => makeCloudTile(71, [196, 210, 224], [110, 128, 150], 128)],
+    ];
+    let i = 0;
+    const step = () => {
+      if (dead || i >= jobs.length) return;
+      const [key, make] = jobs[i++];
+      const url = make();
+      if (dead) return;
+      setTex(prev => {
+        const cur: Tex = prev ?? { bottom: [], top: [], veil: [], rip: [] };
+        return { ...cur, [key]: [...cur[key], url] };
+      });
+      handle = whenIdle(step);
+    };
+    handle = whenIdle(step, 500);
+    return () => { dead = true; cancelWhenIdle(handle); };
   }, []);
   const maskStyle = useMemo(() => ({ WebkitMaskImage: `url(${URLS.water})`, maskImage: `url(${URLS.water})` }), []);
 
   /* ---------- камера, ввод и холст эффектов ---------- */
   useEffect(() => {
-    const root = rootRef.current!, world = worldRef.current!, canvas = canvasRef.current!, ctx = canvas.getContext('2d')!;
+    const root = rootRef.current!, world = worldRef.current!, canvas = canvasRef.current!, pts = ptsRef.current;
+    /* контекст может не создаться (нет памяти / слишком большой холст). Раньше на этом падал весь кадр:
+       карта оставалась чёрной. Теперь эффекты просто отключаются, а карта, камера и точки работают. */
+    const ctx = canvas.getContext('2d');
     const c: Cam = { tx: 0, ty: 0, k: 1, kt: 1, vx: 0, vy: 0, ax: 0, ay: 0, wx: 0, wy: 0, zoomActive: false, flight: null, cover: 1, kMin: 1, kMax: 3 };
     let vw = 1, vh = 1, inited = false, raf = 0, last = performance.now(), lastK = -1;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
-    const PAR = [{ el: par1.current!, tile: 900, par: 1.35, sx: 16, sy: 4 }, { el: par2.current!, tile: 1500, par: 1.9, sx: -24, sy: 6 }];
+    /* плотность частиц: на маленьких экранах нет смысла рисовать столько же искр, бликов и светляков —
+       их всё равно не видно по отдельности, а кадр они грузят заметно */
+    let q = 1;
+    /* холст эффектов — это мягкие пятна и искры: 1.5 физического пикселя на CSS-пиксель достаточно.
+       Раньше на retina он был 2× и каждый кадр заливался блендом 'lighter' по 8+ млн пикселей — отсюда тормоза и артефакты. */
+    const maxDpr = () => Math.min(1.5, window.devicePixelRatio || 1);
+    let dpr = maxDpr();
+    const PAR = [
+      { el: par1.current, tile: 900, par: 1.35, sx: 16, sy: 4 },
+      { el: par2.current, tile: 1500, par: 1.9, sx: -24, sy: 6 },
+    ].filter((L): L is { el: HTMLDivElement; tile: number; par: number; sx: number; sy: number } => !!L.el);
 
     const clampK = (k: number) => Math.min(c.kMax, Math.max(c.kMin, k));
     const clampPos = () => {
@@ -265,7 +312,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       if (c.ty > 0) { c.ty = 0; c.vy = 0; } else if (c.ty < minY) { c.ty = minY; c.vy = 0; }
     };
     const resize = () => {
-      vw = root.clientWidth; vh = root.clientHeight; dpr = Math.min(2, window.devicePixelRatio || 1);
+      vw = root.clientWidth; vh = root.clientHeight; dpr = maxDpr();
+      q = vw * vh >= 1_100_000 ? 1 : 0.6;
       canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
       c.cover = Math.max(vw / W, vh / H); c.kMin = c.cover;
       /* Предел приближения по разрешению картинки: nativeK — масштаб, при котором один пиксель картинки (3358 px на 1400 единиц мира)
@@ -399,6 +447,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     let fall: ((t: number, dt: number) => void) | null = null;
 
     const drawBird = (x: number, y: number, s: number, f: number) => {
+      if (!ctx) return;
       ctx.beginPath();
       ctx.moveTo(x - s, y + f * s * 0.7);
       ctx.quadraticCurveTo(x - s * 0.45, y - s * 0.35 - f * s * 0.2, x, y);
@@ -408,14 +457,21 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     const smooth01 = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
     const drawFx = (t: number, dt: number) => {
+      if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, vw, vh);
       const zf = c.k / c.cover, pts = fxPts.current, st = statesRef.current;
       const X = (wx: number) => c.tx + wx * c.k, Y = (wy: number) => c.ty + wy * c.k;
+      const nFlies = Math.round(flies.length * q), nGlints = Math.round(glints.length * q), nBokeh = Math.round(bokeh.length * q);
 
       // клубы дыма и облаков: плывут над нарисованным дымом, обходят значки мест
       ctx.globalCompositeOperation = 'source-over';
       if (pts) {
-        for (let n = 0; n < 2 && puffs.length < 54; n++) { const top = puffs.filter(p => p.top).length < 16 && Math.random() < 0.4; spawnPuff(pts, top, puffs.length < 40); }
+        for (let n = 0; n < 2 && puffs.length < 54; n++) {
+          // счётчик «верхних» клубов без создания массива на каждый кадр
+          let tops = 0; for (const q of puffs) if (q.top) tops++;
+          const top = tops < 16 && Math.random() < 0.4;
+          spawnPuff(pts, top, puffs.length < 40);
+        }
         for (let i = puffs.length - 1; i >= 0; i--) {
           const p = puffs[i]; p.life += dt;
           if (p.life >= p.max) { puffs.splice(i, 1); continue; }
@@ -434,7 +490,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       if (pts) {
         // светляки в лесах
         const fz = Math.pow(zf, 0.6);
-        for (let n = 0; n < flies.length && pts.forest.length; n++) {
+        for (let n = 0; n < nFlies && pts.forest.length; n++) {
           const f = flies[n], base = pts.forest[f.i % pts.forest.length];
           const sx = X(base[0] + Math.sin(t * f.sp + f.ph) * f.r), sy = Y(base[1] + Math.cos(t * f.sp * 0.8 + f.ph * 1.3) * f.r * 0.7);
           if (sx < -30 || sx > vw + 30 || sy < -30 || sy > vh + 30) continue;
@@ -443,7 +499,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           ctx.drawImage(sp.gold, sx - s / 2, sy - s / 2, s, s);
         }
         // блики на воде
-        for (let n = 0; n < glints.length && pts.water.length; n++) {
+        for (let n = 0; n < nGlints && pts.water.length; n++) {
           const g = glints[n], w = pts.water[n % pts.water.length];
           const tw = Math.pow(Math.max(0, Math.sin(t * g.sp + g.ph)), 5);
           if (tw < 0.04) continue;
@@ -461,7 +517,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       for (const p of POINT_LIST) {
         const s0 = st[p.id]; if (!s0) continue;
         acc[p.id] += (s0 === 'settled' ? 9 : s0 === 'open' ? 4 : s0 === 'locked' ? 3.5 : 2) * dt;
-        while (acc[p.id] >= 1 && embers.length < 300) {
+        while (acc[p.id] >= 1 && embers.length < 300 * q) {
           acc[p.id] -= 1;
           embers.push({ x: p.x + rand(-6, 6), y: p.y + rand(-4, 6), vx: rand(-4, 4), vy: -rand(14, 36), life: 0, max: rand(2.2, 4.6), s: rand(6, 13), kind: s0, ph: rand(0, 6.28) });
         }
@@ -478,7 +534,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       }
 
       // крупные «боке»-пылинки на переднем плане — глубина и эффект приближения
-      for (const b of bokeh) {
+      for (let bi = 0; bi < nBokeh; bi++) {
+        const b = bokeh[bi];
         const x = mod(b.u * (vw + 400) + c.tx * 1.6 + t * b.sp, vw + 400) - 200, y = mod(b.v * (vh + 400) + c.ty * 1.6 + Math.sin(t * 0.2 + b.ph) * 30, vh + 400) - 200;
         const s = b.s * (0.85 + 0.15 * Math.sin(t * 0.7 + b.ph));
         ctx.globalAlpha = b.a * (0.7 + 0.3 * Math.sin(t * 0.5 + b.ph * 2));
@@ -530,7 +587,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       clampPos();
 
       world.style.transform = `translate3d(${c.tx.toFixed(2)}px,${c.ty.toFixed(2)}px,0) scale(${c.k.toFixed(4)})`;
-      if (c.k !== lastK) { lastK = c.k; world.style.setProperty('--ms', (Math.pow(c.k / c.cover, 0.5) / c.k).toFixed(4)); }
+      if (c.k !== lastK) { lastK = c.k; pts?.style.setProperty('--ms', (Math.pow(c.k / c.cover, 0.5) / c.k).toFixed(4)); }
       rect.style.left = `${(-c.tx / (W * c.k)) * 100}%`; rect.style.top = `${(-c.ty / (H * c.k)) * 100}%`;
       rect.style.width = `${(vw / (W * c.k)) * 100}%`; rect.style.height = `${(vh / (H * c.k)) * 100}%`;
       for (const L of PAR) L.el.style.transform = `translate3d(${mod(c.tx * L.par + t * L.sx, L.tile).toFixed(1)}px,${mod(c.ty * L.par + t * L.sy, L.tile).toFixed(1)}px,0)`;
@@ -539,11 +596,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     raf = requestAnimationFrame(frame);
 
     let dead = false;
-    samplePlaces().then(r => { if (!dead) fxPts.current = r; }).catch(() => { /* эффекты необязательны */ });
+    /* разбор масок — это чтение миллионов пикселей; делаем его в простое, уже после того как карта показана */
+    const sampleHandle = whenIdle(() => {
+      samplePlaces().then(r => { if (!dead) fxPts.current = r; }).catch(() => { /* эффекты необязательны */ });
+    }, 1500);
     loadImg(URLS.fall).then(m => { if (!dead && fallRef.current) fall = createWaterfall(fallRef.current, m); }).catch(() => { /* без водопада карта тоже живёт */ });
 
     return () => {
-      dead = true; cancelAnimationFrame(raf);
+      dead = true; cancelAnimationFrame(raf); cancelWhenIdle(sampleHandle);
       window.removeEventListener('resize', resize); window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp);
       root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp);
@@ -552,7 +612,12 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   }, []);
 
   /* вступление: камера «подлетает» ближе к землям */
-  useEffect(() => { if (imgRef.current?.complete && imgRef.current.naturalWidth) setLoaded(true); }, []);
+  useEffect(() => {
+    if (imgRef.current?.complete && imgRef.current.naturalWidth) { setImgReady(true); setLoaded(true); }
+  }, []);
+  /* Страховка: если картинка почему-то не пришла (медленная сеть, кэш, сбой декодирования) — интерфейс всё равно
+     открываем, под ним уже лежит мини-копия карты. Раньше экран мог висеть на «Земли Велеса…» бесконечно. */
+  useEffect(() => { const id = window.setTimeout(() => setLoaded(true), 1600); return () => window.clearTimeout(id); }, []);
   useEffect(() => {
     if (!loaded) return;
     const f = introFocus(readMap());
@@ -599,12 +664,20 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     >
       <SvgDefs />
       <div ref={worldRef} className="wm-world" style={{ backgroundImage: `url(${URLS.mini})`, ...veil }}>
-        <img ref={imgRef} className="wm-img" src={URLS.hd} alt="Карта земель Велеса" draggable={false} decoding="async" onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} />
+        {/* три ступени: HD → средняя → мини; если HD не декодировалась (слабый телефон/старый браузер), карта всё равно будет */}
+        <img ref={imgRef} className={`wm-img ${imgReady ? 'on' : ''}`} src={imgSrc} alt="Карта земель Велеса" draggable={false} decoding="async"
+          onLoad={e => {
+            /* показываем только после декодирования: иначе браузер декодирует 6 Мп прямо во время проявления
+               и карта дёргается на первые полсекунды */
+            const im = e.currentTarget, done = () => { setImgReady(true); setLoaded(true); };
+            if (im.decode) im.decode().then(done).catch(done); else done();
+          }}
+          onError={() => { setImgReady(false); setImgSrc(s => s === URLS.hd ? URLS.mid : s === URLS.mid ? URLS.mini : s); }} />
 
         {/* вода: дыхание света + два слоя ряби, только по маске воды */}
         <div className="wm-water breath" style={maskStyle} />
-        {tex && <div className="wm-water ripA" style={maskStyle}><div className="wm-rip r1" style={{ backgroundImage: `url(${tex.rip[0]})` }} /></div>}
-        {tex && <div className="wm-water ripB" style={maskStyle}><div className="wm-rip r2" style={{ backgroundImage: `url(${tex.rip[1]})` }} /></div>}
+        {tex?.rip[0] && <div className="wm-water ripA" style={maskStyle}><div className="wm-rip r1" style={{ backgroundImage: `url(${tex.rip[0]})` }} /></div>}
+        {tex?.rip[1] && <div className="wm-water ripB" style={maskStyle}><div className="wm-rip r2" style={{ backgroundImage: `url(${tex.rip[1]})` }} /></div>}
 
         {/* падающая вода водопада */}
         <canvas ref={fallRef} className="wm-fall" style={{ left: FALL.x, top: FALL.y, width: FALL.w, height: FALL.h }} />
@@ -623,7 +696,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         {/* завеса тумана над неоткрытыми землями: «просветы» растут вокруг открытых мест */}
         <div className="wm-veil" aria-hidden>
           <div className="wm-veil-shade" />
-          {tex && <div className="wm-veil-haze"><div className="wm-hz a" style={{ backgroundImage: `url(${tex.veil[0]})` }} /><div className="wm-hz b" style={{ backgroundImage: `url(${tex.veil[1]})` }} /></div>}
+          {tex?.veil[0] && <div className="wm-veil-haze"><div className="wm-hz a" style={{ backgroundImage: `url(${tex.veil[0]})` }} />{tex.veil[1] && <div className="wm-hz b" style={{ backgroundImage: `url(${tex.veil[1]})` }} />}</div>}
         </div>
 
         {/* тропы */}
@@ -634,15 +707,18 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           {roads.map(id => <Road key={id} id={id} drawing={fresh(id)} />)}
         </svg>
 
-        {visible.map(pl => <div key={pl.id} className={`wm-pool ${pl.state}`} style={{ left: POINTS[pl.id].x, top: POINTS[pl.id].y }} />)}
-        {visible.map(pl => <Marker key={pl.id} p={POINTS[pl.id]} place={pl} fresh={fresh(pl.id)} selected={sel === pl.id} onClick={() => select(pl.id)} />)}
+        {/* --ms (обратный масштаб значков) живёт на этой обёртке: при зуме пересчитываются стили пяти точек,
+            а не всего мира с дымкой, завесой и масками — именно это давало рывки при приближении */}
+        <div ref={ptsRef} className="wm-pts">
+          {visible.map(pl => <div key={pl.id} className={`wm-pool ${pl.state}`} style={{ left: POINTS[pl.id].x, top: POINTS[pl.id].y }} />)}
+          {visible.map(pl => <Marker key={pl.id} p={POINTS[pl.id]} place={pl} fresh={fresh(pl.id)} selected={sel === pl.id} onClick={() => select(pl.id)} />)}
+        </div>
       </div>
 
       {/* экранные слои */}
       <canvas ref={canvasRef} className="wm-fx" />
-      {tex && <div ref={par1} className="wm-par n1" style={{ backgroundImage: `url(${tex.top[1]})`, backgroundSize: '900px 900px', opacity: 0.11 }} />}
-      {tex && <div ref={par2} className="wm-par n1" style={{ backgroundImage: `url(${tex.bottom[2]})`, backgroundSize: '1500px 1500px', opacity: 0.08 }} />}
-      {!tex && <><div ref={par1} className="wm-par" /><div ref={par2} className="wm-par" /></>}
+      <div ref={par1} className="wm-par n1" style={{ backgroundImage: tex?.top[1] ? `url(${tex.top[1]})` : undefined, backgroundSize: '900px 900px', opacity: 0.11 }} />
+      <div ref={par2} className="wm-par n1" style={{ backgroundImage: tex?.bottom[2] ? `url(${tex.bottom[2]})` : undefined, backgroundSize: '1500px 1500px', opacity: 0.08 }} />
       <div className="wm-sun" />
       <div className="wm-rays" />
       <div className="wm-grade" />

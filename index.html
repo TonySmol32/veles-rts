@@ -7,6 +7,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Велес — построй новый мир</title>
+    <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
+         чтобы к моменту входа на карту она уже была в кэше. Раньше оба файла начинали качаться только после монтирования React. -->
+    <link rel="preload" as="image" href="./map/veles-map-mini.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./map/veles-map-hd.webp" fetchpriority="low" />
   </head>
   <body>
     <div id="root"></div>
