@@ -20,6 +20,8 @@ export interface SaveMeta {
   thumb?: string;
   /** какому поселению принадлежит партия и как оно названо (подпись в списке) */
   sid?: Sid | null; label?: string;
+  /** запасы, вместимость складов, прирост в минуту и число воинов — для общей статистики Велеса на карте мира */
+  res?: Record<string, number>; cap?: Record<string, number>; rate?: Record<string, number>; army?: number;
 }
 
 

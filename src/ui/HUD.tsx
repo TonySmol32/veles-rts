@@ -94,7 +94,7 @@ export function Objectives({ g }: { g: Game }) {
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
       <div className="vm-obj-head"><span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Первый Град</span></div>
-      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">Растите поселение: стройте избы и мастерские, копите запасы. Земли за поляной открыты: загляните в «Земли» (🌍) — захватывайте леса, истребите волчьи стаи и разрушьте тотем в лагере разбойников на северо-востоке. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.</div></div>
+      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.</div></div>
     </div>
   );
   return <MissionObjectives g={g} />;

@@ -10,7 +10,8 @@ export const VIEW_KEY = 'veles-view';
 export const SID_KEY = 'veles-sid';
 
 /** Этапы, которые открываются на карте по очереди, каждый раз с анимацией (проигранные запоминаются в shown) */
-export type Reveal = 'p1' | 'r12' | 'p2' | 'r23' | 'p3';
+/** p1/p2/p3 — места, r12/r23 — тропы между ними, mt (Белый Хребет) и wf (Гремучий Порог) — достопримечательности, которые открываются по ходу истории */
+export type Reveal = 'p1' | 'r12' | 'p2' | 'mt' | 'r23' | 'p3' | 'wf';
 
 export interface MapState {
   v: 1;
@@ -56,7 +57,7 @@ export const settlementName = (sid: Sid | null | undefined): string | null => {
 export function availableReveals(m: MapState): Reveal[] {
   const out: Reveal[] = [];
   if (m.tutorialDone) out.push('p1');
-  if (m.s1Name) out.push('r12', 'p2');
-  if (m.s2Won && m.s2Name) out.push('r23', 'p3');
+  if (m.s1Name) out.push('r12', 'p2', 'mt');
+  if (m.s2Won && m.s2Name) out.push('r23', 'p3', 'wf');
   return out;
 }

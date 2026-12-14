@@ -82,12 +82,15 @@ function dec(v: any, m: Maps): any {
 }
 
 /* ---------- снимок игры ---------- */
+const bag = (src: Record<string, number>, digits: number) => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(digits) : 0]));
 function metaOf(g: Game, id: string): SaveMeta {
   return {
     id, sid: g.sid, label: settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
     pop: g.units.filter(u => !u.dead && u.team === 'player').length,
     buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
     zones: g.zonesOwned(),
+    res: bag(g.res, 0), cap: bag(g.cap, 0), rate: bag(g.rate, 1),
+    army: g.units.filter(u => !u.dead && u.isSoldier).length,
   };
 }
 
@@ -237,12 +240,11 @@ export function applySave(g: Game, d: SaveData): void {
   // 8. камера и пересчёт всего производного
   Object.assign(g.cam, d.cam);
   g.started = true; g.over = null; g.paused = false; if (d.sid) g.sid = d.sid;
-  if (MAPCFG.free) g.openFreeWorld(); // сохранение из обучения / прежней версии: открыть земли за поляной (повторно не сработает)
   g.recalcCaps(); g.refreshCounts();
   g.updateFog(true);
   for (const z of g.zones) z.hostile = 0;
   for (const u of g.units) if (!u.dead && (u.team === 'enemy' || u.kind === 'bear' || (u.kind === 'leshy' && ['hostile', 'wary'].includes(g.flags.leshy)))) g.zones[u.zone].hostile++;
-  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === g.banditZone && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
+  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
   g.seasonKey = -1; g.shForce = true; g.world.forestDirty = true;
   g.updateInvaders();
   g.notify('Игра загружена', 'good', true);

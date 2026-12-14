@@ -92,16 +92,16 @@ const RIM_AO = `{
     float sdst_ = distance(cameraPosition, vWPos);
     float sk_ = uSplash * (1.0 - smoothstep(34.0, 80.0, sdst_)) * (0.4 + 0.6 * clamp(Nw_.y, 0.0, 1.0)) * smoothstep(-0.05, 0.25, hy_);
     if (sk_ > 0.01) {
-      vec3 q_ = vWPos * 1.9, id_ = floor(q_), f_ = fract(q_);
+      vec3 q_ = vWPos * 3.4, id_ = floor(q_), f_ = fract(q_);
       float a1_ = lkH3_(id_), a2_ = lkH3_(id_ + 7.31), a3_ = lkH3_(id_ + 15.77);
       float ph_ = fract(uSplT * (0.9 + 0.7 * a1_) + a2_);
       vec3 c_ = vec3(0.25) + 0.5 * vec3(a1_, a2_, a3_);
       float d_ = length(f_ - c_);
-      float rr_ = 0.06 + ph_ * 0.24;
-      float ring_ = smoothstep(0.06, 0.0, abs(d_ - rr_)) * (1.0 - ph_) * (1.0 - ph_);
-      float dot_ = smoothstep(0.14, 0.0, d_) * smoothstep(0.22, 0.0, ph_);
-      float on_ = step(a3_, 0.05 + 0.12 * uSplash);
-      outgoingLight += vec3(0.78, 0.88, 1.0) * (ring_ * 0.5 + dot_ * 0.7) * on_ * sk_ * 0.3;
+      float rr_ = 0.05 + ph_ * 0.2;
+      float ring_ = smoothstep(0.045, 0.0, abs(d_ - rr_)) * (1.0 - ph_) * (1.0 - ph_);
+      float dot_ = smoothstep(0.1, 0.0, d_) * smoothstep(0.22, 0.0, ph_);
+      float on_ = step(a3_, 0.2 + 0.4 * uSplash);
+      outgoingLight += vec3(0.78, 0.88, 1.0) * (ring_ * 0.5 + dot_ * 0.7) * on_ * sk_ * 0.55;
     }
   }
 }

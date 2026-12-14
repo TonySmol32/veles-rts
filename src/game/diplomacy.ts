@@ -110,7 +110,7 @@ export function talkLeshy(g: Game) { offerLeshy(g); }
 
 /* ---------- Разбойники ---------- */
 export function banditsKnown(g: Game) { return !!(g.flags.seen_bandit || g.flags.seen_banditarcher || g.flags.seen_ataman || g.flags.raidSent); }
-export function banditsGone(g: Game) { return !!g.flags.banditsDefeated || g.zones[g.banditZone].owner === 1; }
+export function banditsGone(g: Game) { return !!g.flags.banditsDefeated || g.zones[7].owner === 1; }
 export const BRIBES = [
   { id: 'b1', name: 'Малый откуп', silver: 40, dur: 180, desc: 'Набегов не будет 3 минуты' },
   { id: 'b2', name: 'Большой откуп', silver: 100, dur: 480, desc: 'Набегов не будет 8 минут' },

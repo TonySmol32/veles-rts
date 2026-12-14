@@ -2,7 +2,7 @@ import { ensureBuildingModel } from '../game/buildings';
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import type { Building, Unit } from '../game/entities';
-import { BDEFS, BUILD_ORDER, CAT_NAME, NEED_TEXT, PROFS, TECHS, TRADE_PRICES, UDEFS, ZONES, MAPCFG, RES_LIST, type BCat, type ProfId, type Res } from '../game/defs';
+import { BDEFS, BUILD_ORDER, CAT_NAME, NEED_TEXT, PROFS, TECHS, TRADE_PRICES, UDEFS, ZONES, RES_LIST, type BCat, type ProfId, type Res } from '../game/defs';
 import { offerLeshy } from '../game/story';
 import { orderMove } from '../game/ai';
 import { sfx } from '../game/sfx';
@@ -460,7 +460,7 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
             <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-slate-400">
               <span>Разведано <b className="text-slate-100">{Math.round(z.explored * 100)}%</b></span>
               <span>Места <b className="text-slate-100">{used}/{d.slots}</b></span>
-              <span className={z.hostile ? 'text-red-300' : ''}>Угроза: <b className={z.hostile ? '' : 'text-slate-100'}>{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : !MAPCFG.tutorial && d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</b></span>
+              <span className={z.hostile ? 'text-red-300' : ''}>Угроза: <b className={z.hostile ? '' : 'text-slate-100'}>{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</b></span>
             </div>
           </>
         ) : <div className="text-xs text-slate-400">Отправьте юнитов на разведку (ПКМ по карте), чтобы узнать, что здесь.</div>}

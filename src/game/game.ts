@@ -1,7 +1,7 @@
 import { markS2Won } from './mapState';
 import * as THREE from 'three';
 import {
-  BDEFS, DAY_LEN, FREE_SPOTS, MAPCFG, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  BDEFS, DAY_LEN, MAPCFG, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
@@ -541,48 +541,6 @@ export class Game {
     (this.world.specials.barrier as THREE.Object3D).visible = true;
     this.setShrineBlock(true);
   }
-  /** Первый Град: открывает земли за поляной — волчьи логова, лагерь разбойников с тотемом и дичь в лесах.
-   *  Вызывается при создании свежего Первого Града и при загрузке старого сохранения (из обучения), где этого ещё нет; повторно ничего не делает. */
-  openFreeWorld() {
-    if (!MAPCFG.free) return;
-    const w = this.world;
-    // районы 0 и 1 (берег и поляна) — разведаны с самого начала, как и раньше
-    for (let i = 0; i < GW * GH; i++) if (w.zoneGrid[i] <= 1) w.fog.explored[i] = 1;
-    if (this.flags.banditTotemDown) w.ruinCamp();
-    if (this.flags.freeOpen) return;
-    this.flags.freeOpen = true;
-    const r = rng(2024);
-    const clearTrees = (cx: number, cz: number, rad: number) => { for (const t of w.trees) if (!t.scn && t.amt > 0 && dist(t.x, t.z, cx, cz) < rad) { t.amt = 0; w.updateTree(t, this.seasonF % 4); } };
-    const spawned: Unit[] = [];
-    const around = (kind: string, n: number, cx: number, cz: number, rad: number, zone: number, team: Team) => {
-      for (let i = 0; i < n; i++) {
-        for (let k = 0; k < 30; k++) {
-          const a = r() * 6.28, rr = r() * rad, x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
-          if (w.heightAt(x, z) < 0.3 || w.zoneAt(x, z) !== zone) continue;
-          const u = this.spawnUnit(kind, team, x, z); u.home = { x: cx, z: cz }; spawned.push(u); break;
-        }
-      }
-    };
-    // дичь: олени и кабаны в лесах на севере, востоке и по берегу
-    around('deer', 4, 66, 18, 14, 2, 'wild'); around('boar', 2, 62, 10, 8, 2, 'wild');
-    around('deer', 4, 138, 56, 14, 4, 'wild'); around('boar', 2, 142, 50, 8, 4, 'wild');
-    around('deer', 3, 34, 14, 10, 7, 'wild'); around('deer', 3, 34, 98, 10, 8, 'wild');
-    // волчьи стаи у логов
-    const [d1, d2] = FREE_SPOTS.dens;
-    clearTrees(d1.x, d1.z, 5); clearTrees(d2.x, d2.z, 5);
-    around('wolf', 4, d1.x, d1.z, 5, 3, 'enemy'); around('wolf', 3, d2.x, d2.z, 5, 6, 'enemy');
-    // лагерь разбойников: поляна под шатры, шайка и тотем у входа (пока он цел, лагерь не захватить)
-    const C = FREE_SPOTS.camp, bz = this.banditZone;
-    clearTrees(C.x, C.z, 11.5);
-    around('bandit', 4, C.x, C.z, 5, bz, 'enemy'); around('banditarcher', 2, C.x, C.z, 4, bz, 'enemy'); around('ataman', 1, C.x + 1, C.z - 1, 1, bz, 'enemy');
-    for (const [dx, dz] of [[-4.5, 5.5], [5.5, 6], [-6.5, 0.5], [0, 7]]) {
-      const x = C.x + dx, z = C.z + dz;
-      if (w.heightAt(x, z) < 0.3 || w.zoneAt(x, z) !== bz) continue;
-      const t = this.spawnUnit('totem', 'enemy', x, z); t.home = { x, z }; t.rot = -0.7; spawned.push(t); break;
-    }
-    for (const u of spawned) if (u.team === 'enemy') u.order = { type: 'guard' };
-    this.notify('Земли за поляной открыты: в лесах рыщут волки, а на северо-востоке стоит лагерь разбойников. Откройте «Земли» (🌍) и расширяйте владения.', 'info');
-  }
   setShrineBlock(on: boolean) {
     for (let cz = 0; cz < GH; cz++) for (let cx = 0; cx < GW; cx++) {
       const x = (cx + 0.5) * CS, z = (cz + 0.5) * CS;
@@ -791,7 +749,7 @@ export class Game {
     }
     this.stats.kills[u.kind] = (this.stats.kills[u.kind] ?? 0) + 1;
     if (u.kind === 'totem') { // тотем разбойников рухнул: путь к захвату лагеря открыт
-      this.flags.banditTotemDown = true; if (MAPCFG.free) this.world.ruinCamp(); // в Первом Граде вместе с тотемом рушится и сам лагерь: шатры оседают, костёр гаснет
+      this.flags.banditTotemDown = true;
       this.puff(u.x, u.y + 2.2, u.z, 'dust', 26); this.puff(u.x, u.y + 3.5, u.z, 'spark', 12);
       this.shock.add(u.x, u.y, u.z, 20, 3.2);
       this.notify('Тотем разбойников разрушён! Путь к лагерю открыт.', 'good', false, { x: u.x, z: u.z });
@@ -1050,22 +1008,20 @@ export class Game {
     if (z.owner === 1) return 'Уже ваша земля';
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return 'Захват уже идёт';
-    if (MAPCFG.tutorial && !MAPCFG.free && !this.tut) return 'Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.';
-    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
+    if (MAPCFG.tutorial && !this.tut) return 'Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.';
+    if (zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return 'Нет границы с вашими землями';
     if (z.explored < 0.12) return 'Район не разведан — отправьте юнитов';
-    if (zi === this.banditZone && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
+    if (zi === 7 && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
     if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
     if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
-    if (!MAPCFG.tutorial && zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
+    if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
     if (this.res.silver < z.def.cost) return `Нужно серебра: ${z.def.cost}`;
     if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return 'Нужен свободный крестьянин (поселенец)';
     return null;
   }
   /** тотем разбойников ещё стоит */
-  /** номер района лагеря разбойников: на основной карте 7, в Первом Граде — Северо-восточный бор */
-  get banditZone() { return MAPCFG.tutorial ? 5 : 7; }
   banditTotemAlive() { return this.units.some(u => u.kind === 'totem' && !u.dead); }
   zonePoint(zi: number) {
     const d = ZONES[zi];
@@ -1147,7 +1103,7 @@ export class Game {
   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   updateFog(force = false) {
     const f = this.world.fog;
-    if (MAPCFG.tutorial && !MAPCFG.free) { // в обучении открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
+    if (MAPCFG.tutorial) { // в обучении (и в Первом Граде) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
       const zg = this.world.zoneGrid;
       for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
       f.refresh(force);
@@ -1170,7 +1126,7 @@ export class Game {
     // доли разведки
     const cnt = ZONES.map(() => 0);
     for (let i = 0; i < GW * GH; i++) if (f.explored[i]) cnt[this.world.zoneGrid[i]]++;
-    this.zones.forEach((z, i) => { z.explored = Math.min(1, cnt[i] / Math.max(1, this.world.zoneCells[i].length)); });
+    this.zones.forEach((z, i) => { z.explored = cnt[i] / Math.max(1, this.world.zoneCells[i].length); });
     // видимость нейтральных/вражеских юнитов
     for (const u of this.units) {
       if (u.team === 'player') { u.group.visible = !u.flags.inTower; continue; } // часовой на посту скрыт внутри башни
@@ -1425,7 +1381,7 @@ export class Game {
     const ci = Math.floor(z / CS) * GW + Math.floor(x / CS);
     if (!this.world.landGrid[ci] || this.world.heightAt(x, z) < 0.4) return false;
     const zi = this.world.zoneGrid[ci], zs = this.zones[zi];
-    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return false; // запечатанное капище
+    if (zi === 8 && !this.flags.shrineUnlocked) return false; // запечатанное капище
     return zs.owner !== 1 && zs.explored > 0 && !this.blockedFor(x, z, true);
   }
   /** Точка появления группы у (cx, cz) в радиусе r. Если там нельзя (земля ваша или неразведана) — ближайшая допустимая точка карты
@@ -1559,7 +1515,7 @@ export class Game {
       if (crops && b.model.userData.cropSeason !== season) { b.model.userData.cropSeason = season; for (const m of crops) toneColor([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][season], m.color); }
     }
     for (const z of this.zones) {
-      if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === this.banditZone && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
+      if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
       if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
     for (const u of this.units) {
