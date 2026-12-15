@@ -7,10 +7,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Велес — построй новый мир</title>
-    <!-- Шрифты заставки: тот же адрес, что и @import в index.css — браузер отдаст его из кэша -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Philosopher:wght@400;700&family=Podkova:wght@600;800&display=swap" />
+    <!-- Шрифты (Inter, Philosopher, Podkova) лежат в самой сборке — см. src/fonts.ts. Внешних запросов к Google Fonts нет,
+         поэтому нет и «перескока» запасного шрифта на настоящий: заставка ниже ждёт их и показывает текст уже готовым. -->
     <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
          чтобы к моменту входа на карту она уже была в кэше. Раньше оба файла начинали качаться только после монтирования React. -->
     <link rel="preload" as="image" href="./map/veles-map-mini.webp" fetchpriority="high" />
@@ -27,9 +25,12 @@
         opacity: 1; transition: opacity .3s ease;
       }
       #veles-boot.vb-out { opacity: 0; pointer-events: none; }
+      /* пока шрифты не готовы, надписи скрыты (фон и полоса видны): иначе «ВЕЛЕС» сначала рисуется Georgia, а потом меняется на Podkova */
+      #veles-boot .vb-title, #veles-boot .vb-cap { opacity: 0; transition: opacity .2s ease; }
+      #veles-boot.vb-fonts .vb-title, #veles-boot.vb-fonts .vb-cap { opacity: 1; }
       #veles-boot .vb-title {
         font-family: 'Podkova', 'Philosopher', Georgia, serif;
-        font-size: 36px; font-weight: 700; line-height: 1; letter-spacing: .2em;
+        font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: .2em;
         color: #e9e0cb; text-shadow: 0 3px 0 #3b3228; padding-left: .2em;
       }
       #veles-boot .vb-bar {
@@ -96,6 +97,21 @@
           done: hide
         };
         el.classList.add('vb-indet');
+
+        /* Надписи заставки показываем, когда нужные начертания уже загружены (или через 1.5 с — страховка).
+           В боевой сборке @font-face известны к этому моменту (CSS подключён в <head> выше); в режиме разработки
+           они появляются чуть позже, поэтому, пока список начертаний пуст, спрашиваем снова. */
+        var shown = false;
+        function reveal() { if (shown) return; shown = true; el.classList.add('vb-fonts'); }
+        setTimeout(reveal, 1500);
+        (function ask(n) {
+          if (shown) return;
+          var f = document.fonts;
+          if (!f || !f.load) { reveal(); return; }
+          Promise.all([f.load("800 36px Podkova", "ВЕЛЕС"), f.load("400 12px Philosopher", "Загрузка")]).then(function (r) {
+            if (r[0].length && r[1].length) reveal(); else if (n < 40) setTimeout(function () { ask(n + 1); }, 50); else reveal();
+          }, reveal);
+        })(0);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

@@ -2,6 +2,7 @@
 @property --v-p1 { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --v-p2 { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --v-p3 { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --v-p4 { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --v-mt { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --v-wf { syntax: '<length>'; inherits: true; initial-value: 0px; }
 
@@ -16,7 +17,7 @@
    --v-* — радиусы «просветов» в завесе тумана: растут плавно, когда открывается очередное место */
 .wm-world { position: absolute; left: 0; top: 0; width: 1400px; height: 781px; transform-origin: 0 0; --ms: 1; background-size: 100% 100%;
   will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  transition: --v-p1 3.2s cubic-bezier(.25, .7, .2, 1), --v-p2 3.2s cubic-bezier(.25, .7, .2, 1), --v-p3 3.2s cubic-bezier(.25, .7, .2, 1), --v-mt 3.2s cubic-bezier(.25, .7, .2, 1), --v-wf 3.2s cubic-bezier(.25, .7, .2, 1); }
+  transition: --v-p1 3.2s cubic-bezier(.25, .7, .2, 1), --v-p2 3.2s cubic-bezier(.25, .7, .2, 1), --v-p3 3.2s cubic-bezier(.25, .7, .2, 1), --v-p4 3.2s cubic-bezier(.25, .7, .2, 1), --v-mt 3.2s cubic-bezier(.25, .7, .2, 1), --v-wf 3.2s cubic-bezier(.25, .7, .2, 1); }
 .wm-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; opacity: 0; transition: opacity 1.2s ease; image-rendering: auto; }
 .wm-img.on { opacity: 1; }
 .wm-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
@@ -71,6 +72,7 @@
     radial-gradient(circle calc(var(--v-p1) + 1px) at 414px 366px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-p2) + 1px) at 650px 458px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-p3) + 1px) at 872px 566px, transparent 50%, #000 100%),
+    radial-gradient(circle calc(var(--v-p4) + 1px) at 772px 356px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-mt) + 1px) at 1150px 118px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-wf) + 1px) at 1362px 398px, transparent 50%, #000 100%);
   mask-image:
@@ -78,6 +80,7 @@
     radial-gradient(circle calc(var(--v-p1) + 1px) at 414px 366px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-p2) + 1px) at 650px 458px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-p3) + 1px) at 872px 566px, transparent 50%, #000 100%),
+    radial-gradient(circle calc(var(--v-p4) + 1px) at 772px 356px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-mt) + 1px) at 1150px 118px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-wf) + 1px) at 1362px 398px, transparent 50%, #000 100%);
   -webkit-mask-composite: source-in; mask-composite: intersect; }
@@ -365,3 +368,99 @@
   .wm-reptable { grid-template-columns: 1.2fr repeat(5, .8fr); font-size: 12px; gap: 3px 6px; }
   .wm-sendrow { grid-template-columns: 90px 1fr 60px; }
 }
+
+
+/* ===================================================================
+   ПРОИЗВОДИТЕЛЬНОСТЬ КАРТЫ
+   Карта — это десятки одновременно живых слоёв (дымка, туман, рябь, блики, свет, тропы, значки). Любой из них по отдельности лёгок,
+   но вместе они съедают бюджет кадра, и на слабых или нагретых видеокартах карта начинает «ступать». Что сделано:
+   • «Регулятор качества» в WorldMap.tsx: если кадры стабильно долгие, слои отключаются по ступеням (.fx1, .fx2) и возвращаются, когда стало легко;
+   • пока поверх карты открыто окно, анимации под ним на паузе (.frozen), а холст эффектов не рисуется;
+   • то, что раньше перерисовывалось на CPU каждый кадр (box-shadow в @keyframes, drop-shadow у бегущих штрихов тропы, размытие под окнами),
+     заменено анимацией прозрачности — её считает видеокарта, без перерисовки.
+   =================================================================== */
+.wm-root.frozen .wm-world, .wm-root.frozen .wm-world *, .wm-root.frozen .wm-par, .wm-root.frozen .wm-sun, .wm-root.frozen .wm-rays { animation-play-state: paused !important; }
+.wm-modal-bg, .wm-modal-bg .vm-modal { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.wm-tre-head { backdrop-filter: none; }
+.wm-road-line { filter: none; animation: wm-march 1.4s steps(14) infinite; }
+.wm-pt .wm-dia { animation: none !important; }
+.wm-dia::after { content: ''; position: absolute; inset: -3px; border-radius: inherit; pointer-events: none; opacity: .25; animation: wm-glow 3s ease-in-out infinite alternate; }
+.wm-pt.settled .wm-dia::after { box-shadow: 0 0 24px 6px rgba(255, 120, 70, .8); }
+.wm-pt.open .wm-dia::after { box-shadow: 0 0 26px 7px rgba(255, 200, 90, .9); animation-duration: 2.4s; }
+.wm-pt.locked .wm-dia::after { box-shadow: 0 0 22px 5px rgba(170, 150, 255, .7); animation-duration: 4s; }
+.wm-pt.known .wm-dia::after { box-shadow: 0 0 20px 5px rgba(130, 220, 240, .65); animation-duration: 4s; }
+@keyframes wm-glow { from { opacity: .2; } to { opacity: 1; } }
+.fx1 .wm-sun, .fx1 .wm-rays, .fx1 .wm-shadows, .fx1 .wm-par, .fx1 .wm-water.breath { display: none; }
+.fx1 .wm-pool { animation: none; }
+.fx2 .wm-mist, .fx2 .wm-veil-haze, .fx2 .wm-water.ripA, .fx2 .wm-water.ripB { display: none; }
+.fx2 .wm-pool { mix-blend-mode: normal; opacity: .5; }
+.fx2 .wm-road-glow2, .fx2 .wm-ring, .fx2 .wm-dia::after { animation: none; }
+
+/* ===================================================================
+   ОКНО ГРАДА (вместо карточки + отдельных «Дел града»)
+   =================================================================== */
+.wv { width: min(920px, 100%); max-height: min(92vh, 780px); }
+.wv-hero { position: relative; display: flex; align-items: center; gap: 18px; padding: 14px 18px 14px 26px; border-bottom: 2px solid #15130f;
+  background: radial-gradient(ellipse 60% 140% at 12% 0%, rgba(255, 150, 100, .26), transparent 65%), linear-gradient(180deg, rgba(143, 29, 24, .96), rgba(84, 12, 10, .96)); }
+.wv-crest { flex: none; width: 50px; height: 50px; margin: 4px 8px 4px 0; display: grid; place-items: center; border-radius: 6px; transform: rotate(45deg); color: #ffe7b0;
+  border: 3px solid #f1cf86; background: linear-gradient(145deg, #cc3f33, #6a0f0c); box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 0 18px rgba(255, 120, 70, .5), inset 0 0 8px rgba(0, 0, 0, .5); }
+.wv-crest svg { transform: rotate(-45deg); }
+.wv-title { flex: 1; min-width: 0; }
+.wv-kicker { display: block; font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: #f0d9a0; text-shadow: 0 1px 2px #000; }
+.wv-title h2 { margin: 2px 0 0; font-family: 'Podkova', Georgia, serif; font-weight: 800; font-size: 30px; line-height: 1.12; color: #f8e9c4; letter-spacing: .02em; text-shadow: 0 2px 4px #000; overflow-wrap: anywhere; }
+.wv-cal { flex: none; padding: 5px 13px; font-size: 14.5px; color: #f1e2bd; border: 1px solid rgba(232, 194, 106, .5); border-radius: 14px; background: rgba(0, 0, 0, .3); white-space: nowrap; }
+.wv-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+.wv-left { padding: 18px 22px 18px 26px; border-right: 1px solid rgba(232, 194, 106, .18); }
+.wv-right { padding: 18px 26px 18px 22px; background: rgba(0, 0, 0, .15); }
+.wv-lore { margin: 0 0 14px; font-size: 16.5px; line-height: 1.55; color: #eadfc6; }
+.wv-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.wv-tiles > div { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(232, 194, 106, .2); border-radius: 3px; min-width: 0; }
+.wv-tiles span { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #bda97c; }
+.wv-tiles b { font-family: 'Podkova', Georgia, serif; font-size: 24px; line-height: 1.15; color: #fff3d2; }
+.wv-tiles i { font-style: normal; font-size: 12px; line-height: 1.25; color: #9c8f70; overflow-wrap: anywhere; }
+.wv-hint { margin-bottom: 4px; padding: 8px 12px; font-size: 13.5px; color: #f1cf86; border-left: 3px solid #cc3f33; background: rgba(0, 0, 0, .3); }
+.wv-foot { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 26px 16px; border-top: 2px solid #15130f; background: rgba(0, 0, 0, .25); }
+.wv-grow { flex: 1; }
+.wv-act { display: inline-flex; align-items: center; gap: 9px; }
+.wv-act:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.5); }
+.wv-enter { min-width: 230px; font-size: 17px; }
+@media (max-width: 760px) {
+  .wv-hero { padding: 10px 12px 10px 16px; gap: 12px; } .wv-title h2 { font-size: 22px; } .wv-cal { display: none; }
+  .wv-body { grid-template-columns: 1fr; } .wv-left { padding: 14px 16px; border-right: 0; border-bottom: 1px solid rgba(232, 194, 106, .18); } .wv-right { padding: 14px 16px; }
+  .wv-foot { padding: 10px 14px 12px; } .wv-enter { min-width: 0; flex: 1 1 100%; } .wv-act { flex: 1 1 auto; justify-content: center; }
+}
+
+/* ===================================================================
+   ПЕРЕДАЧА МЕЖДУ ГРАДАМИ: окно, вкладки, режим на карте
+   =================================================================== */
+.wm-send-route { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.wm-xroute-end { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 12px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(232, 194, 106, .25); border-radius: 3px; }
+.wm-xroute-end span { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #bda97c; }
+.wm-xroute-end b { font-size: 19px; color: #f8e9c4; overflow-wrap: anywhere; }
+.wm-xroute-end .wm-input { height: 38px; font-size: 17px; width: 100%; }
+.wm-swap { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; color: #f1cf86; border: 1px solid rgba(232, 194, 106, .6); background: linear-gradient(180deg, #4a494f, #2c2b31); }
+.wm-swap:hover:not(:disabled) { filter: brightness(1.25); }
+.wm-swap:disabled { opacity: .35; cursor: default; }
+.wm-tabs { display: flex; gap: 6px; margin-top: 14px; border-bottom: 1px solid rgba(232, 194, 106, .3); }
+.wm-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; font: inherit; font-weight: 700; font-size: 16px; color: #cfc6b0; cursor: pointer; background: rgba(0, 0, 0, .25); border: 1px solid rgba(232, 194, 106, .2); border-bottom: 0; border-radius: 4px 4px 0 0; }
+.wm-tab:hover { color: #fff4e0; }
+.wm-tab.on { color: #fff4e0; border-color: rgba(232, 194, 106, .55); background: linear-gradient(180deg, rgba(143, 29, 24, .9), rgba(93, 14, 11, .9)); }
+.wm-tab em { font-style: normal; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: rgba(232, 194, 106, .2); color: #ffe9b0; }
+.wm-move-ico { display: flex; gap: 4px; min-width: 56px; align-items: flex-start; color: #e8c26a; }
+.wm-xfer { width: 100%; justify-content: center; gap: 6px; padding: 7px 12px; font-size: 14.5px; white-space: nowrap; }
+.wm-xfer.on { background: linear-gradient(180deg, #3a7a46, #1d4a28); border-color: #a8e8b0; }
+.wm-xbanner { left: 50%; top: 74px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(740px, calc(100vw - 24px)); padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(34, 24, 16, .96), rgba(14, 10, 8, .97)); border: 1px solid rgba(168, 232, 176, .65); border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .6); animation: wm-xb-in .3s ease both; }
+@keyframes wm-xb-in { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.wm-xb-ico { display: flex; gap: 2px; color: #f1cf86; flex: none; }
+.wm-xb-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14.5px; line-height: 1.35; color: #e5d9bd; }
+.wm-xb-txt b { font-size: 16px; color: #f8e9c4; }
+.wm-xb-txt em { font-style: normal; color: #ffd49a; }
+.wm-xbanner kbd { font: 11px 'Philosopher', serif; margin-left: 4px; padding: 1px 5px; border: 1px solid rgba(232, 194, 106, .5); border-radius: 3px; }
+.xfer-on .wm-pt.xf-dim { opacity: .35; filter: grayscale(.6); }
+.xfer-on .wm-pt.xf-dst .wm-dia { border-color: #a8e8b0; }
+.xfer-on .wm-pt.xf-dst .wm-dia::after { box-shadow: 0 0 26px 8px rgba(140, 230, 150, .9); animation-duration: 1s; }
+.xfer-on .wm-pt.xf-dst .wm-ring { border-color: rgba(140, 230, 150, .95); animation-duration: 1.7s; }
+.xfer-on .wm-pt.xf-from .wm-dia { border-color: #ffe7a8; }
+.xfer-on .wm-pt.xf-from .wm-label { border-color: #ffe7a8; }
+@media (max-width: 760px) { .wm-xbanner { top: 62px; gap: 8px; padding: 8px 10px; } .wm-xb-ico { display: none; } .wm-xb-txt { font-size: 12.5px; } .wm-send-route { grid-template-columns: 1fr; } .wm-swap { justify-self: center; transform: rotate(90deg); } }

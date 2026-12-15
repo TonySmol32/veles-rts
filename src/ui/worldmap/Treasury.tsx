@@ -75,7 +75,7 @@ export function Treasury({ stats, names, hide }: { stats: WorldStats; names: Rec
             </>
           )}
           <div className="wm-tre-soon">
-            <span><Handshake size={14} />Обмен между регионами<em>скоро</em></span>
+            <span title="Кнопка «Передача» внизу слева: выберите на карте, откуда и куда отправить припасы и воинов"><Handshake size={14} />Обмен между градами<em>кнопка «Передача»</em></span>
             <span><Globe2 size={14} />Политика и союзы<em>скоро</em></span>
           </div>
         </div>

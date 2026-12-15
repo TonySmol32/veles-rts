@@ -8,6 +8,8 @@ import { NEW_KEY, SKIP_TUT, prepareEnter, resetWorldProgress } from './game/ente
 import { startGameMusic, startMapMusic } from './game/music';
 import { bootDone } from './boot';
 import { imagesReady } from './game/imageWarmup';
+import { fontsReady } from './fonts';
+import { confirmDialog } from './ui/dialog';
 
 /* Три экрана: главное меню → карта земель Велеса → игра (поселение).
    Меню и карта — лёгкие оболочки: пока они открыты, грузятся только React, меню, карта и её картинка.
@@ -48,18 +50,26 @@ export default function App() {
   useEffect(() => {
     if (view === 'map') return;
     let on = true;
-    void imagesReady().then(() => {
+    // заставку снимаем, только когда готовы и картинки, и шрифты: меню сразу рисуется настоящими шрифтами, без «перескока»
+    void Promise.all([imagesReady(), fontsReady()]).then(() => {
       if (!on) return;
       requestAnimationFrame(() => requestAnimationFrame(bootDone));
     });
     return () => { on = false; };
   }, [view]);
 
-  const launchNew = () => {
-    if (hasMapProgress() && !window.confirm('Начать новую игру? Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.')) return;
+  const doNew = () => {
     resetWorldProgress();
     try { sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT); sessionStorage.removeItem(SID_KEY); } catch { /* ignore */ }
     startGameMusic(); setView('game'); // загрузка началась: главная тема затихает, стартует OST
+  };
+  const launchNew = () => {
+    if (!hasMapProgress()) { doNew(); return; }
+    // игровое окно вместо системного window.confirm
+    void confirmDialog({
+      title: 'Новая игра', danger: true, yes: 'Начать заново',
+      text: 'Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.',
+    }).then(ok => { if (ok) doNew(); });
   };
   const launchLoad = (id: string) => { try { sessionStorage.setItem(LOAD_KEY, id); } catch { /* ignore */ } startGameMusic(); setView('game'); };
   const enter = (sid: 's1' | 's2') => { prepareEnter(sid); startGameMusic(); setView('game'); };

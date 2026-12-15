@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import bg from '../assets/menu-bg.webp';
-import '@fontsource/podkova/cyrillic-800.css';
-import '@fontsource/podkova/latin-800.css';
-import '@fontsource/philosopher/cyrillic-400.css';
-import '@fontsource/philosopher/cyrillic-700.css';
-import '@fontsource/philosopher/latin-400.css';
-import '@fontsource/philosopher/latin-700.css';
 import './menu.css';
+import { isDialogOpen } from './dialog';
 import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality } from '../game/settings';
 import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
 import { sfx } from '../game/sfx';
@@ -66,7 +61,7 @@ export function OrnBand({ cls, mini }: { cls: string; mini?: boolean }) {
   );
 }
 
-function BtnIcon() {
+export function BtnIcon() {
   return (
     <svg viewBox="0 0 40 40">
       <path d="M20 2 L38 20 L20 38 L2 20Z" fill="none" stroke="#ead9b4" strokeWidth="2" />
@@ -440,6 +435,7 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (isDialogOpen()) return; // поверх меню открыто игровое окно подтверждения — клавиши его
       if (e.key === 'Escape' && e.repeat) return; // зажатый Esc не должен «проваливаться» через несколько окон подряд
       if (modal) { if (e.key === 'Escape') setModal(null); return; }
       const step = (dir: 1 | -1) => setActive(a => { for (let k = 1; k <= items.length; k++) { const j = (a + dir * k + items.length * 2) % items.length; if (!items[j].disabled) return j; } return a; });

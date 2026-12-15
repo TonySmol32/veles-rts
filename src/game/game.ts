@@ -1136,6 +1136,8 @@ export class Game {
     this.cam.tx = x; this.cam.tz = z;
     if (instant) { this.cam.x = x; this.cam.z = z; }
   }
+  /** мгновенно поставить камеру в её целевое положение (без плавного подъезда) */
+  snapCamera() { const c = this.cam; c.x = c.tx; c.z = c.tz; c.dist = c.td; c.yaw = c.ty; c.pitch = c.tp; }
   updateCamera(dt: number) {
     const c = this.cam;
     const k = Math.min(1, dt * 9);
@@ -1463,6 +1465,10 @@ export class Game {
     const real = Math.min(0.1, this.clock.getDelta());
     // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
     if (this.hideScene) return;
+    /* Пока экран загрузки не снят, камера не должна никуда «ехать»: к первому показанному кадру она стоит ровно на своей цели
+       (иначе после входа в град вид плавно съезжал от стартовой точки / от недосчитанного положения из сохранения — «камера летит вверх»),
+       а мышь считается «не показывавшейся», пока игрок сам её не двинет (см. Input.mouse.seen). */
+    if (!this.shown) { this.snapCamera(); this.input.mouse.seen = false; this.input.mouse.inside = false; }
     this.input.update(real);
     this.tut?.tick(real);
     if (!this.paused && !this.over) {

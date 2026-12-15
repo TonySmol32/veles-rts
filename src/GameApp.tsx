@@ -28,6 +28,7 @@ import { warmupImages } from './game/imageWarmup';
 import { resetWorldProgress } from './game/enter';
 import { SID_KEY, type Sid } from './game/mapState';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
+import { isDialogOpen } from './ui/dialog';
 
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
@@ -79,7 +80,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
      иначе открыть меню. Когда меню уже открыто, Esc обрабатывает само меню (закрыть окно настроек / продолжить игру). */
   const escRef = useRef<(e: KeyboardEvent) => void>(() => {});
   escRef.current = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.repeat || (menu && !g.mapPrompt)) return;
+    if (e.key !== 'Escape' || e.repeat || (menu && !g.mapPrompt) || isDialogOpen()) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (g.mapPrompt) { e.preventDefault(); e.stopImmediatePropagation(); g.mapPrompt = false; g.emit(); return; } // окно «Вернуться на карту?»

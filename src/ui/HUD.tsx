@@ -240,7 +240,7 @@ export function EndScreen({ g }: { g: Game }) {
         <div className="text-center">
           <div className="text-5xl mb-1">{win ? '🏆' : '💀'}</div>
           <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? 'Миссия выполнена!' : 'Поселение погибло'}</h2>
-          <p className="text-sm text-slate-300 mt-2 max-w-[560px] mx-auto">{win ? 'Новая земля стала домом. Разбойники разбиты, древнее капище открыло тайну, а над деревней поднялся дым мирных очагов. Князь будет доволен.' : 'Огни погасли, и лес вернул себе эти земли. Но каждая неудача — урок для следующих переселенцев.'}</p>
+          <p className="text-sm text-slate-300 mt-2 max-w-[560px] mx-auto">{win ? 'Новая земля стала домом. Разбойники разбиты, древнее капище открыло тайну, а боги указали путь к Белому Хребту. Над деревней поднялся дым мирных очагов — Князь будет доволен.' : 'Огни погасли, и лес вернул себе эти земли. Но каждая неудача — урок для следующих переселенцев.'}</p>
         </div>
         <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 mt-5">
           {rows.map(([k, v]) => <div key={k} className="flex justify-between text-sm border-b border-white/10 pb-1"><span className="text-slate-300">{k}</span><b className="text-amber-200">{v}</b></div>)}

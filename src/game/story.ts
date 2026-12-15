@@ -255,10 +255,10 @@ function shrineOpenEvent(g: Game): GameEvent {
 function shrineEvent(g: Game): GameEvent {
   return {
         id: 'shrine', title: 'Древнее капище', icon: '🏺', kind: 'mystic',
-        text: 'Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей.',
+        text: 'Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей. Над поляной звучат голоса богов: они говорят о Белом Хребте — снежных пиках, где рождаются все воды Велеса. «Придёт час — и вы дойдёте туда». Этот край будет отмечен на карте земель.',
         options: [
-          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); } },
-          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify('Руна предков принята. Духи благосклонны.', 'good'); } },
+          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); g.notify('Боги поведали о Белом Хребте — он появится на карте земель.', 'good'); } },
+          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify('Руна предков принята. Духи благосклонны.', 'good'); g.notify('Боги поведали о Белом Хребте — он появится на карте земель.', 'good'); } },
         ],
       };
 }

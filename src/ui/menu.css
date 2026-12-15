@@ -244,3 +244,22 @@
 .vm-obj .hint { margin-top: 5px; padding-left: 7px; border-left: 2px solid rgba(232, 194, 106, .5); font-style: italic; color: #a89f8a; font-size: 11px; }
 .vm-obj .sep { margin-top: 7px; padding-top: 5px; border-top: 1px dashed rgba(255, 255, 255, .12); }
 .vm-obj .vt { font-size: 10px; font-weight: 700; color: #b8aa88; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 2px; }
+
+/* ===== игровые окна подтверждения (ui/dialog.tsx): вместо window.confirm ===== */
+.gd-host { position: fixed; inset: 0; z-index: 500; font-family: 'Philosopher', Georgia, serif; color: #efe6d2; user-select: none; -webkit-user-select: none; }
+.gd-host .vm-modal-bg { position: absolute; z-index: 1; background: radial-gradient(ellipse at 50% 50%, rgba(5, 8, 12, .5), rgba(2, 4, 7, .82)); }
+.gd-modal { width: min(470px, 100%); }
+.gd-row { display: flex; gap: 16px; align-items: flex-start; }
+.gd-ico { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; color: #f1cf86;
+  background: radial-gradient(circle at 50% 35%, rgba(232, 194, 106, .22), rgba(0, 0, 0, .4)); border: 1px solid rgba(232, 194, 106, .55); box-shadow: inset 0 0 12px rgba(0, 0, 0, .55), 0 0 14px rgba(232, 194, 106, .15); }
+.gd-ico.danger { color: #ff9a86; border-color: rgba(255, 138, 106, .6); background: radial-gradient(circle at 50% 35%, rgba(212, 65, 58, .3), rgba(0, 0, 0, .4)); box-shadow: inset 0 0 12px rgba(0, 0, 0, .55), 0 0 14px rgba(212, 65, 58, .25); }
+.gd-text { flex: 1; min-width: 0; font-size: 17px; line-height: 1.5; color: #e9e0cb; padding-top: 2px; }
+.gd-sep { height: 1px; margin: 16px 0 14px; background: linear-gradient(90deg, transparent, rgba(232, 194, 106, .45), transparent); }
+.gd-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.gd-btns .vm-cbtn:focus-visible { outline: 2px solid #f1cf86; outline-offset: 2px; }
+
+/* кнопка «На карту мира» в окне «Земли» (внутри игры; повторяет кнопку главного меню) */
+.lands-map { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; font-family: 'Philosopher', Georgia, serif; }
+.lands-map .vm-btn { width: 300px; flex: none; animation: none; }
+.lands-map-note { font-size: 12.5px; line-height: 1.35; color: #a89f8a; max-width: 380px; }
+@media (max-width: 640px) { .lands-map { flex-direction: column; align-items: stretch; } .lands-map .vm-btn { width: 100%; } }

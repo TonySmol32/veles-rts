@@ -4,6 +4,7 @@ import type { Game } from '../game/game';
 import { WHO_TITLE, type Who } from '../game/tutorial';
 import { finishTutorial } from '../game/nav';
 import { OrnBand, SvgDefs } from './MainMenu';
+import { confirmDialog } from './dialog';
 /* Портреты из src/assets (общий список — game/portraits.ts): Vite сам собирает их и ставит верные адреса,
    а imageWarmup.ts скачивает их заранее, поэтому в диалоге обучения портрет появляется сразу. */
 import { PORTRAITS } from '../game/portraits';
@@ -117,7 +118,7 @@ export function TutorialLayer({ g }: { g: Game }) {
       {!t.logo && (
         <button className="absolute left-2 top-[58px] pointer-events-auto flex items-center gap-1.5 text-[11.5px] text-slate-300/80 hover:text-amber-200 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 transition cursor-pointer"
           style={{ zIndex: 85, opacity: t.dlg || t.cine ? 0.85 : 0.6 }}
-          onClick={() => { if (window.confirm('Пропустить обучение и перейти к карте земель Велеса?')) leaveTutorial(null); }}>
+          onClick={() => { void confirmDialog({ title: 'Пропустить обучение?', text: 'Вы перейдёте к карте земель Велеса. Лагерь сохранится как Первый Град, но рассказ о высадке останется непройденным.', yes: 'Пропустить', no: 'Остаться' }).then(ok => { if (ok) leaveTutorial(null); }); }}>
           <FastForward size={12} /> Пропустить обучение
         </button>
       )}

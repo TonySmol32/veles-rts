@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RES_LIST, SEASONS, UDEFS, type Res } from '../../game/defs';
 import { IDLE_LIMIT, readMap, seasonOf, yearOf, type MapState, type Sid } from '../../game/mapState';
-import { cancelConvoy, findPath, neighbors, planConvoy, resName, unitName, villageName, viewVillage, type VillageView } from '../../game/worldSim';
+import { activeVillages, cancelConvoy, findPath, neighbors, planConvoy, resName, unitName, villageName, viewVillage, type VillageView } from '../../game/worldSim';
+import { ArrowLeftRight } from 'lucide-react';
+import { CartIcon, HornIcon, SquadIcon } from './icons';
 import { readMeta } from '../../game/saveStore';
 import type { Convoy, MoveRep, WorldReport } from '../../game/worldTypes';
 import { ForecastTable, fmtSpan, signed } from '../ForecastTable';
-import { ROADS, roadBetween, smooth } from './data';
+import { ROADS, roadBetween, smooth, type Place } from './data';
 
 /* =====================================================================
    Интерфейс глобальной стратегии на карте земель: год и «Конец года», окно деревни, отправка обоза и дружины,
@@ -28,7 +30,7 @@ function Shell({ title, children, onClose, width = 640, foot }: { title: string;
 }
 
 /* ---------- верхняя панель: календарь мира и «Конец года» ---------- */
-export function YearPanel({ map, busy, planned, onEnd, onHelp }: { map: MapState; busy: boolean; planned: number; onEnd: () => void; onHelp: () => void }) {
+export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, transferOn }: { map: MapState; busy: boolean; planned: number; onEnd: () => void; onHelp: () => void; onTransfer: () => void; transferOn: boolean }) {
   const y = yearOf(map.clock), s = seasonOf(map.clock);
   const blocked = map.idle >= IDLE_LIMIT;
   return (
@@ -39,6 +41,10 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp }: { map: MapState
       </div>
       <button className={`wm-btn wm-end ${blocked ? 'warn' : ''}`} disabled={busy} onClick={blocked ? onHelp : onEnd}>
         {blocked ? 'Деревня просит помощи' : `Конец года ${y}`}
+      </button>
+      <button className={`wm-btn wm-xfer ${transferOn ? 'on' : ''}`} disabled={busy || !canTransfer()} onClick={onTransfer}
+        title={canTransfer() ? 'Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов' : 'Появится, когда на карте будет два соединённых града'}>
+        <CartIcon size={20} /><SquadIcon size={20} /> {transferOn ? 'Передача включена' : 'Передача'}
       </button>
     </div>
   );
@@ -73,70 +79,115 @@ function ConvoyRow({ c, onCancel }: { c: Convoy; onCancel: () => void }) {
   );
 }
 
-export function VillageModal({ sid, map, onClose, onSend, onEnter, refresh }: { sid: Sid; map: MapState; onClose: () => void; onSend: (mode: 'cart' | 'squad') => void; onEnter: () => void; refresh: () => void }) {
+/** Одно большое окно града: описание места, состояние, прогноз на год, обозы — и все действия (обоз, дружина, вход в град). */
+export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, refresh }: {
+  sid: Sid; place: Place; map: MapState; onClose: () => void; onTransfer: (tab: 'cart' | 'squad') => void; onEnter: () => void; refresh: () => void;
+}) {
   const view = useMemo<VillageView | null>(() => viewVillage(sid, map), [sid, map]);
   const mine = map.convoys.filter(c => c.from === sid || c.to === sid);
-  const name = villageName(sid), canSend = !!view && neighbors(sid).some(n => !!readMeta(n));
+  const canSend = !!view && neighbors(sid).some(n => !!readMeta(n));
   const army = view ? Object.entries(view.v.army).filter(([, n]) => n > 0) : [];
+  const armyN = army.reduce((a, [, n]) => a + n, 0);
+  const meta = readMeta(sid);
   const s = seasonOf(map.clock);
   return (
-    <Shell title={`Град «${name}»`} onClose={onClose} width={760}
-      foot={<div className="wm-foot-row">
-        <button className="vm-cbtn dark" disabled={!canSend} onClick={() => onSend('cart')}>🛒 Отправить обоз</button>
-        <button className="vm-cbtn dark" disabled={!canSend || !army.length} onClick={() => onSend('squad')}>⚔ Отправить дружину</button>
-        <button className="vm-cbtn wm-ok" onClick={onEnter}>Войти в град</button>
-      </div>}>
-      {!view ? <p className="wm-lead">Град ещё не основан.</p> : (
-        <>
-          <p className="wm-namehint" style={{ marginTop: 0 }}>{SEASON_ICON[s]} Год {yearOf(map.clock)}, {SEASONS[s].toLowerCase()}. Так вы оставили град: ресурсы и люди меняются раз в год, когда вы нажимаете «Конец года».</p>
-          <div className="wm-vgrid">
-            <div><span>Жителей</span><b>{view.v.pop}</b><i>/ жилья {view.v.housing}</i></div>
-            <div><span>Воинов</span><b>{army.reduce((a, [, n]) => a + n, 0)}</b><i>{army.length ? army.map(([k, n]) => `${unitName(k)} ×${n}`).join(', ') : 'нет'}</i></div>
+    <div data-ui className="vm-modal-bg wm-modal-bg" onClick={onClose}>
+      <div className="vm-modal wv" onClick={e => e.stopPropagation()}>
+        <div className="wv-hero">
+          <span className="wv-crest"><HornIcon size={34} /></span>
+          <div className="wv-title">
+            <span className="wv-kicker">{place.kicker}</span>
+            <h2>{place.name}</h2>
           </div>
-          <h3 className="wm-h3">Что будет за год</h3>
-          <ForecastTable f={view.forecast} stock={view.v.res} />
-          {mine.length > 0 && <>
-            <h3 className="wm-h3">Обозы и дружины</h3>
-            {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
-          </>}
-          {!canSend && <p className="wm-namehint">Пока не с кем обмениваться: соседний град ещё не основан.</p>}
-        </>
-      )}
-    </Shell>
+          <span className="wv-cal" title="Календарь мира: меняется по кнопке «Конец года»">{SEASON_ICON[s]} Год {yearOf(map.clock)} · {SEASONS[s]}</span>
+          <button className="vm-x" onClick={onClose} aria-label="Закрыть">✕</button>
+        </div>
+
+        <div className="wv-body">
+          <div className="wv-left">
+            <p className="wv-lore">{place.text}</p>
+            {view ? (
+              <div className="wv-tiles">
+                <div><span>Жителей</span><b>{view.v.pop}</b><i>жилья на {view.v.housing}</i></div>
+                <div><span>Дружина</span><b>{armyN}</b><i>{army.length ? army.map(([k, n]) => `${unitName(k)} ×${n}`).join(', ') : 'воинов нет'}</i></div>
+                <div><span>Построек</span><b>{meta?.buildings ?? '—'}</b><i>{meta ? `земель: ${meta.zones}` : ''}</i></div>
+              </div>
+            ) : <p className="wm-lead">Град ещё не основан.</p>}
+            {place.hint && <div className="wv-hint">{place.hint}</div>}
+            {mine.length > 0 && <>
+              <h3 className="wm-h3">Обозы и дружины в пути</h3>
+              {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
+            </>}
+            {!canSend && <p className="wm-namehint">Обоз и дружину отправлять пока некуда: соседний град ещё не основан.</p>}
+          </div>
+
+          <div className="wv-right">
+            <h3 className="wm-h3" style={{ marginTop: 0 }}>Что будет за год</h3>
+            <p className="wm-namehint" style={{ marginTop: 0 }}>Так вы оставили град. Запасы и люди меняются раз в год — когда на карте нажата «Конец года».</p>
+            {view && <ForecastTable f={view.forecast} stock={view.v.res} compact />}
+          </div>
+        </div>
+
+        <div className="wv-foot">
+          <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title="Отправить припасы в другой град — выедут в конце года"><CartIcon size={24} /> Отправить обоз</button>
+          <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title="Отправить воинов в другой град — выступят в конце года"><SquadIcon size={24} /> Отправить дружину</button>
+          <span className="wv-grow" />
+          <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? 'Войти в град'}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
-/* ---------- отправка обоза / дружины ---------- */
-export function SendDialog({ from, mode, onClose, onDone }: { from: Sid; mode: 'cart' | 'squad'; onClose: () => void; onDone: () => void }) {
+/* ---------- передача ресурсов и воинов между градами ---------- */
+const linksOf = (s: Sid) => neighbors(s).filter(n => !!readMeta(n));
+export const canTransfer = (): boolean => activeVillages().some(v => linksOf(v).length > 0);
+
+/** Одно окно передачи: «Обоз» (ресурсы) и «Дружина» (воины) отправляются вместе, одним приказом. Откуда/куда можно поменять местами. */
+export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDone }: { from: Sid; to?: Sid; tab?: 'cart' | 'squad'; onClose: () => void; onDone: () => void }) {
   const map = readMap();
-  const targets = neighbors(from).filter(n => !!readMeta(n));
-  const [to, setTo] = useState<Sid>(targets[0]);
+  const [from, setFrom] = useState<Sid>(from0);
+  const [to, setTo] = useState<Sid>(to0 ?? linksOf(from0)[0]);
+  const [tab, setTab] = useState<'cart' | 'squad'>(tab0 ?? 'cart');
   const [res, setRes] = useState<Partial<Record<Res, number>>>({});
   const [troops, setTroops] = useState<Record<string, number>>({});
   const [err, setErr] = useState('');
   const a = useMemo(() => viewVillage(from, map), [from, map]);
   const b = useMemo(() => (to ? viewVillage(to, map) : null), [to, map]);
   if (!a || !b) return null;
+  const nRes = RES_LIST.reduce((x, r) => x + (res[r.id] ?? 0), 0);
   const nTroops = Object.values(troops).reduce((x, y) => x + y, 0);
   const warn: string[] = [];
   for (const r of RES_LIST) if ((res[r.id] ?? 0) > b.room[r.id]) warn.push(`В «${b.name}» нет места: «${r.name}» — не больше ${b.room[r.id]}.`);
-  if (nTroops > b.roomPeople) warn.push(`В «${b.name}» негде расселить людей (свободно ${b.roomPeople}) — отправка дружины невозможна.`);
+  if (nTroops > b.roomPeople) warn.push(`В «${b.name}» негде расселить людей (свободно ${b.roomPeople}) — дружину не отправить.`);
   const years = Math.max(1, (findPath(from, to)?.length ?? 2) - 1);
+  const canSwap = linksOf(to).includes(from);
+  const swap = () => { if (!canSwap) return; setFrom(to); setTo(from); setRes({}); setTroops({}); setErr(''); };
   const send = () => {
-    const r = planConvoy({ from, to, res: mode === 'cart' ? res : {}, troops: mode === 'squad' ? troops : {} });
+    const r = planConvoy({ from, to, res, troops });
     if (!r.ok) { setErr(r.error); return; }
     onDone();
   };
+  const targets = linksOf(from);
   return (
-    <Shell title={mode === 'cart' ? 'Отправить обоз' : 'Отправить дружину'} onClose={onClose} width={640}
-      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>Отмена</button><button className="vm-cbtn wm-ok" onClick={send}>{mode === 'cart' ? 'Снарядить обоз' : 'Отправить дружину'}</button></div>}>
+    <Shell title="Передача между градами" onClose={onClose} width={680}
+      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>Отмена</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />} Отправить{nRes ? ` · ресурсов ${nRes}` : ''}{nTroops ? ` · воинов ${nTroops}` : ''}</button></div>}>
       <div className="wm-send-route">
-        <b>«{a.name}»</b><span>→</span>
-        {targets.length > 1 ? <select className="wm-input" value={to} onChange={e => { setTo(e.target.value as Sid); setErr(''); }}>{targets.map(t => <option key={t} value={t}>{villageName(t)}</option>)}</select> : <b>«{b.name}»</b>}
+        <div className="wm-xroute-end"><span>Откуда</span><b>«{a.name}»</b></div>
+        <button className="wm-swap" onClick={swap} disabled={!canSwap} title="Поменять направление" aria-label="Поменять направление"><ArrowLeftRight size={20} /></button>
+        <div className="wm-xroute-end">
+          <span>Куда</span>
+          {targets.length > 1 ? <select className="wm-input" value={to} onChange={e => { setTo(e.target.value as Sid); setErr(''); }}>{targets.map(t => <option key={t} value={t}>{villageName(t)}</option>)}</select> : <b>«{b.name}»</b>}
+        </div>
       </div>
-      <p className="wm-namehint" style={{ marginTop: 6 }}>Ничего не уходит сразу: обоз выедет, когда вы нажмёте «Конец года». Дорога — {years} {years === 1 ? 'год' : 'года'}.</p>
+      <p className="wm-namehint" style={{ marginTop: 8 }}>Ничего не уходит сразу: обоз и дружина выступят, когда вы нажмёте «Конец года». Дорога — {years} {years === 1 ? 'год' : 'года'}.</p>
 
-      {mode === 'cart' ? (
+      <div className="wm-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'cart'} className={`wm-tab ${tab === 'cart' ? 'on' : ''}`} onClick={() => setTab('cart')}><CartIcon size={22} /> Обоз{nRes > 0 && <em>{nRes}</em>}</button>
+        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} /> Дружина{nTroops > 0 && <em>{nTroops}</em>}</button>
+      </div>
+
+      {tab === 'cart' ? (
         <div className="wm-sendgrid">
           {RES_LIST.filter(r => a.give[r.id] > 0).map(r => {
             const v = res[r.id] ?? 0;
@@ -164,12 +215,28 @@ export function SendDialog({ from, mode, onClose, onDone }: { from: Sid; mode: '
               </div>
             );
           })}
+          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">В «{a.name}» нет воинов, которых можно отправить.</p>}
           <p className="wm-namehint">Свободного жилья в «{b.name}»: {b.roomPeople}.</p>
         </div>
       )}
       {warn.map((w, i) => <div key={i} className="wm-warn">⚠ {w}</div>)}
       {err && <div className="wm-warn strong">⛔ {err}</div>}
     </Shell>
+  );
+}
+
+/** Плашка режима передачи на карте: подсказывает шаг и позволяет выйти */
+export function TransferBanner({ step, from, note, onCancel }: { step: 'from' | 'to'; from?: Sid; note?: string; onCancel: () => void }) {
+  return (
+    <div data-ui className="wm-ui wm-xbanner" role="status">
+      <span className="wm-xb-ico"><CartIcon size={26} /><SquadIcon size={26} /></span>
+      <div className="wm-xb-txt">
+        <b>Передача между градами · шаг {step === 'from' ? 1 : 2} из 2</b>
+        <span>{step === 'from' ? 'Нажмите на град на карте, ОТКУДА отправить припасы и воинов.' : `Теперь выберите град назначения — отсюда: «${villageName(from!)}». Доступные подсвечены.`}</span>
+        {note && <em>{note}</em>}
+      </div>
+      <button className="vm-cbtn dark sm" onClick={onCancel}>Отмена <kbd>Esc</kbd></button>
+    </div>
   );
 }
 
@@ -202,7 +269,7 @@ export function ReportModal({ report, onClose }: { report: WorldReport; onClose:
         <div className="wm-moves">
           {report.moves.map(m => (
             <div key={m.id} className="wm-move">
-              <span>{Object.keys(m.res).length ? '🛒' : ''}{Object.keys(m.troops).length ? '⚔' : ''}</span>
+              <span className="wm-move-ico">{Object.keys(m.res).length > 0 && <CartIcon size={22} />}{Object.keys(m.troops).length > 0 && <SquadIcon size={22} />}</span>
               <div><b>{villageName(m.hopFrom)} → {villageName(m.hopTo)}</b>{!m.arrived && <i> (в пути до «{villageName(m.to)}»)</i>}
                 <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? ' — доставлено' : ''}</div>
                 {m.note && <div className="wm-warn">{m.note}</div>}</div>

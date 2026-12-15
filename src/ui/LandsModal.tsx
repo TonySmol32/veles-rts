@@ -2,6 +2,9 @@ import type { Game } from '../game/game';
 import { BDEFS } from '../game/defs';
 import { Bar, ModalShell, ResIcon } from './common';
 import { Globe2, Flag, Crosshair } from 'lucide-react';
+import { useState } from 'react';
+import { BtnIcon } from './MainMenu';
+import { requestReturnToMap } from '../game/nav';
 
 function zoneInfo(g: Game, zi: number) {
   const w = g.world;
@@ -18,6 +21,23 @@ function zoneInfo(g: Game, zi: number) {
 const ANIMAL: Record<string, string> = { deer: '🦌 олени', boar: '🐗 кабаны', wolf: '🐺 волки', bear: '🐻 медведь', bandit: '🪓 разбойники', banditarcher: '🏹 стрелки', ataman: '👑 атаман', leshy: '🌲 Хозяин Рощи' };
 const ANIMAL_ORDER = Object.keys(ANIMAL);
 
+/** «На карту мира» — та же каменная кнопка, что «Вернуться на карту» в главном меню (стили vm-btn из menu.css) */
+function ToWorldMap({ g, onClose }: { g: Game; onClose: () => void }) {
+  const [on, setOn] = useState(false);
+  return (
+    <div className="lands-map" style={{ ['--btn-h' as string]: '50px' }}>
+      <button className={`vm-btn ${on ? 'on' : ''}`} style={{ ['--i' as string]: 0 }}
+        onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} onFocus={() => setOn(true)} onBlur={() => setOn(false)}
+        onClick={() => { onClose(); requestReturnToMap(g); }}>
+        <span className="vm-btn-body" />
+        <span className="vm-btn-ico"><BtnIcon /></span>
+        <span className="vm-btn-txt">На карту мира</span>
+      </button>
+      <span className="lands-map-note">Поселение сохранится — на карте можно отправить обоз или дружину в другой град.</span>
+    </div>
+  );
+}
+
 export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {
   const owned = g.zonesOwned();
   const known = g.zones.filter(z => z.explored > 0.05).length;
@@ -26,6 +46,7 @@ export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {
     <ModalShell onClose={onClose} width={980} icon={<Globe2 size={22} className="text-amber-200" />}
       title={<>Земли <span className="text-sm text-slate-400 font-sans">· под вашей властью {owned}/{g.expansionLimit()} · разведано {known}/{g.zones.length}</span></>}
       footer={<div className="text-[11px] text-slate-400">Сведения о ресурсах и зверях учитывают только то, что вы уже видели. Нажмите «К земле», чтобы перейти на карте и открыть захват.</div>}>
+      {g.sid && g.started && <ToWorldMap g={g} onClose={onClose} />}
       <div className="grid grid-cols-2 gap-3">
         {g.zones.map(z => {
           const d = z.def, seen = z.explored > 0.05;

@@ -28,7 +28,10 @@ const _ndc = new THREE.Vector2(), _gp = new THREE.Vector3(), _qY = new THREE.Qua
 export class Input {
   g: Game; el: HTMLCanvasElement;
   keys = new Set<string>();
-  mouse = { x: 0, y: 0, inside: false };
+  /* seen — мышь уже сообщила свои настоящие координаты. Раньше при входе в град курсор считался «внутри» холста
+     (mouseenter срабатывает от самой перестройки страницы), а координаты оставались (0, 0) — левый верхний угол.
+     Прокрутка у края экрана видела мышь в углу и сама уводила камеру вверх-влево, пока игрок не шевельнёт мышью. */
+  mouse = { x: 0, y: 0, inside: false, seen: false };
   lmb = { down: false, x: 0, y: 0, box: false };
   rmb = { down: false, x: 0, y: 0, moved: false, lx: 0, ly: 0 };
   mmb = { down: false, lx: 0, ly: 0 };
@@ -58,7 +61,7 @@ export class Input {
     el.addEventListener('mousemove', this.onMove);
     window.addEventListener('mousemove', this.onWinMove);
     el.addEventListener('mouseleave', () => { this.mouse.inside = false; });
-    el.addEventListener('mouseenter', () => { this.mouse.inside = true; });
+    el.addEventListener('mouseenter', e => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; this.mouse.seen = true; });
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('contextmenu', e => e.preventDefault());
     el.style.touchAction = 'none';
@@ -511,7 +514,7 @@ export class Input {
   /* ---------- события мыши ---------- */
   onDown = (e: MouseEvent) => {
     if (this.g.tut?.locked) return;
-    this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
+    this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; this.mouse.seen = true;
     if (e.button === 0) {
       this.lmb = { down: true, x: e.clientX, y: e.clientY, box: false };
       if (this.placing) this.tryPlace();
@@ -521,7 +524,7 @@ export class Input {
       e.preventDefault(); this.mmb = { down: true, lx: e.clientX, ly: e.clientY };
     }
   };
-  onMove = (e: MouseEvent) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; };
+  onMove = (e: MouseEvent) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; this.mouse.seen = true; };
   onWinMove = (e: MouseEvent) => {
     if (this.lmb.down && !this.placing) {
       const dx = e.clientX - this.lmb.x, dy = e.clientY - this.lmb.y;
@@ -732,7 +735,7 @@ export class Input {
     if (k.has('ArrowDown')) az -= 1;
     if (k.has('ArrowLeft')) ax -= 1;
     if (k.has('ArrowRight')) ax += 1;
-    if (settings.edgeScroll && !this.touchMode && this.mouse.inside && !this.rmb.down && !this.mmb.down && !this.lmb.box && document.hasFocus()) {
+    if (settings.edgeScroll && !this.touchMode && this.mouse.inside && this.mouse.seen && !this.rmb.down && !this.mmb.down && !this.lmb.box && document.hasFocus()) {
       const r = this.rect(), m = 10;
       if (this.mouse.x < r.left + m) mx -= 1; if (this.mouse.x > r.right - m) mx += 1;
       if (this.mouse.y < r.top + m) mz += 1; if (this.mouse.y > r.bottom - m) mz -= 1;

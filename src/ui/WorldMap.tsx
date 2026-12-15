@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mountain, Waves } from 'lucide-react';
 import { availableReveals, readMap, writeMap, yearOf, type MapState, type Reveal, type Sid } from '../game/mapState';
 import { hasSettlementSave } from '../game/enter';
-import { endYear } from '../game/worldSim';
+import { activeVillages, endYear, neighbors } from '../game/worldSim';
 import type { WorldReport } from '../game/worldTypes';
-import { ConvoyLayer, HelpModal, ReportModal, SendDialog, VillageModal, YearPanel, useAlive } from './worldmap/WorldGame';
+import { ConvoyLayer, HelpModal, ReportModal, TransferBanner, TransferDialog, VillageWindow, YearPanel, useAlive } from './worldmap/WorldGame';
+import { isDialogOpen } from './dialog';
+import { fontsReady } from '../fonts';
 import { describeMeta, readMeta } from '../game/saveStore';
+import { villageName } from '../game/worldSim';
 import { readWorldStats } from '../game/worldStats';
 import { OrnBand, SvgDefs } from './MainMenu';
 import { Treasury } from './worldmap/Treasury';
-import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState } from './worldmap/data';
+import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState, type RoadId } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
 import { bootDone } from '../boot';
@@ -34,12 +37,12 @@ function HornGlyph() {
   );
 }
 
-function Marker({ p, place, fresh, selected, onClick }: { p: PointDef; place: Place; fresh: boolean; selected: boolean; onClick: () => void }) {
+function Marker({ p, place, fresh, selected, xfer, onClick }: { p: PointDef; place: Place; fresh: boolean; selected: boolean; xfer?: 'from' | 'dst' | 'dim'; onClick: () => void }) {
   const glyph = place.kind === 'landmark'
     ? (place.id === 'wf' ? <Waves className="wm-glyph" strokeWidth={2.4} /> : <Mountain className="wm-glyph" strokeWidth={2.4} />)
     : place.state === 'settled' ? <HornGlyph /> : place.state === 'open' ? <span className="wm-q">✦</span> : <span className="wm-q">?</span>;
   return (
-    <div className={`wm-pt ${place.state} ${place.kind} ${fresh ? 'fresh' : ''} ${selected ? 'sel' : ''} ${place.leftSide ? 'lab-l' : ''}`} style={{ left: p.x, top: p.y }}>
+    <div className={`wm-pt ${place.state} ${place.kind} ${fresh ? 'fresh' : ''} ${selected ? 'sel' : ''} ${xfer ? `xf-${xfer}` : ''} ${place.leftSide ? 'lab-l' : ''}`} style={{ left: p.x, top: p.y }}>
       <div className="wm-pt-in">
         <span className="wm-wave" />
         <button className="wm-hit" onClick={onClick} aria-label={place.name}>
@@ -58,7 +61,7 @@ function Marker({ p, place, fresh, selected, onClick }: { p: PointDef; place: Pl
 }
 
 /* ---------- тропа: линия «прорастает» от одного места к другому, по ней бежит огонёк ---------- */
-function Road({ id, drawing }: { id: 'r12' | 'r23'; drawing: boolean }) {
+function Road({ id, drawing }: { id: RoadId; drawing: boolean }) {
   const d = useMemo(() => smooth(ROADS[id]), [id]);
   return (
     <g className={`wm-road ${drawing ? 'draw' : ''}`}>
@@ -79,8 +82,8 @@ function Road({ id, drawing }: { id: 'r12' | 'r23'; drawing: boolean }) {
         </g>
       ) : (
         <g className="wm-trav">
-          <circle r="9" fill="rgba(255,190,90,.3)"><animateMotion dur={id === 'r12' ? '7s' : '9s'} repeatCount="indefinite" path={d} /></circle>
-          <circle r="3.2" fill="#fff1c4"><animateMotion dur={id === 'r12' ? '7s' : '9s'} repeatCount="indefinite" path={d} /></circle>
+          <circle r="9" fill="rgba(255,190,90,.3)"><animateMotion dur={id === 'r12' ? '7s' : id === 'r24' ? '8s' : '9s'} repeatCount="indefinite" path={d} /></circle>
+          <circle r="3.2" fill="#fff1c4"><animateMotion dur={id === 'r12' ? '7s' : id === 'r24' ? '8s' : '9s'} repeatCount="indefinite" path={d} /></circle>
         </g>
       )}
     </g>
@@ -188,7 +191,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   /* ---------- глобальная стратегия: годы, обозы, отчёты (game/worldSim.ts, ui/worldmap/WorldGame.tsx) ---------- */
   const [statsKey, setStatsKey] = useState(0);
   const stats = useMemo(() => readWorldStats(), [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [dlg, setDlg] = useState<null | { k: 'village'; sid: Sid } | { k: 'send'; sid: Sid; mode: 'cart' | 'squad' } | { k: 'help'; sid: Sid }>(null);
+  const [dlg, setDlg] = useState<null | { k: 'village'; sid: Sid } | { k: 'send'; sid: Sid; to?: Sid; tab: 'cart' | 'squad'; back: boolean } | { k: 'help'; sid: Sid }>(null);
+  /* режим передачи: игрок выбирает на карте, откуда (шаг 1) и куда (шаг 2) отправить припасы и воинов */
+  const [xfer, setXfer] = useState<null | { step: 'from' | 'to'; from?: Sid; note?: string }>(null);
   const [report, setReport] = useState<WorldReport | null>(null);
   const [anim, setAnim] = useState<WorldReport | null>(null);
   const alive = useAlive();
@@ -217,7 +222,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const fxPts = useRef<FxPts | null>(null);
   const touchedRef = useRef(false);
   const justDragged = useRef(false);
-  const statesRef = useRef<Record<PlaceId, PtState | null>>({ p1: null, p2: null, p3: null, mt: null, wf: null });
+  const statesRef = useRef<Record<PlaceId, PtState | null>>({ p1: null, p2: null, p3: null, p4: null, mt: null, wf: null });
+  const pausedRef = useRef(false);
 
   const markTouched = () => { if (!touchedRef.current) { touchedRef.current = true; setTouched(true); } };
 
@@ -240,8 +246,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
   const settled1 = !!map.s1Name, settled2 = !!map.s2Name;
-  const needName1 = loaded && map.tutorialDone && !map.s1Name && map.shown.includes('p1') && !playing;
-  const needName2 = loaded && map.s2Won && !map.s2Name && map.shown.includes('p2') && !playing;
+  const needName1 = loaded && map.tutorialDone && !map.s1Name && map.shown.includes('p1') && !playing && pending.length === 0;
+  const needName2 = loaded && map.s2Won && !map.s2Name && map.shown.includes('p2') && !playing && pending.length === 0; // сперва доигрывается раскрытие Белого Хребта, потом просим имя
   const naming = needName1 || needName2;
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
@@ -252,13 +258,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       p2: settled2
         ? { id: 'p2', kind: 'city', state: 'settled', name: map.s2Name!, sub: 'Град у рощи', labeled: true, kicker: 'Град у рощи', text: TEXT.p2Done, sid: 's2', action: 'Вернуться в град', hint: metaLine('s2') }
         : { id: 'p2', kind: 'city', state: 'open', name: 'Участок с рощей', sub: 'Земли для освоения', labeled: true, kicker: 'Земли для освоения', text: TEXT.p2Open, sid: 's2', action: has2 ? 'Вернуться в град' : 'Основать град', hint: has2 ? metaLine('s2') : 'Цель: договориться с Хозяином Рощи, разбить разбойников и посетить древнее капище.' },
-      p3: { id: 'p3', kind: 'city', state: 'locked', name: 'Неведомые земли', sub: 'Туман над горами', labeled: true, kicker: 'Туман над горами', text: TEXT.p3, hint: 'Эти земли пока недоступны.' },
-      mt: { id: 'mt', kind: 'landmark', state: 'known', name: 'Белый Хребет', sub: 'Снежные пики', labeled: true, kicker: 'Достопримечательность', text: TEXT.mt, hint: 'Путь в горы закрыт — продолжение следует.' },
+      p3: { id: 'p3', kind: 'city', state: 'locked', name: 'Тёмные скалы', sub: 'Путь к скалам', labeled: true, kicker: 'Тропа к скалам', text: TEXT.p3, hint: 'Заглушка: земли ещё не готовы к заселению — продолжение следует.' },
+      p4: { id: 'p4', kind: 'city', state: 'locked', name: 'Широкие поля', sub: 'Путь к полям', labeled: true, kicker: 'Тропа к полям', text: TEXT.p4, hint: 'Заглушка: земли ещё не готовы к заселению — продолжение следует.' },
+      mt: { id: 'mt', kind: 'landmark', state: 'known', name: 'Белый Хребет', sub: 'Весть от богов', labeled: true, kicker: 'Открыто на древнем капище', text: TEXT.mt, hint: 'Путь в горы закрыт — продолжение следует.' },
       wf: { id: 'wf', kind: 'landmark', state: 'known', name: 'Гремучий Порог', sub: 'Водопад', labeled: true, kicker: 'Достопримечательность', text: TEXT.wf, hint: 'За водопадом лежат земли, куда ещё не ступала нога поселенца.', leftSide: true },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map]);
-  const shown = (id: PlaceId) => vis(id === 'p1' ? 'p1' : id === 'p2' ? 'p2' : id === 'p3' ? 'p3' : id === 'mt' ? 'mt' : 'wf');
+  const shown = (id: PlaceId) => vis(id);
   const visible = POINT_LIST.filter(p => shown(p.id)).map(p => places[p.id]);
   statesRef.current = Object.fromEntries(POINT_LIST.map(p => [p.id, shown(p.id) ? places[p.id].state : null])) as Record<PlaceId, PtState | null>;
 
@@ -308,9 +315,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     /* плотность частиц: на маленьких экранах нет смысла рисовать столько же искр, бликов и светляков —
        их всё равно не видно по отдельности, а кадр они грузят заметно */
     let q = 1;
+    /* «Регулятор качества» (см. frame): если кадры стабильно долгие, слои эффектов отключаются по ступеням — 0 полный вид, 1 легче, 2 минимум.
+       Ступень живёт в sessionStorage, чтобы после входа в град и возврата карта не начинала снова с самого тяжёлого. */
+    let lvl = 0;
+    try { lvl = Math.max(0, Math.min(2, Number(sessionStorage.getItem('veles-fx')) || 0)); } catch { /* ignore */ }
+    let gAcc = 0, gN = 0, goodMs = 0, holdUntil = 0, upWait = 0;
     /* холст эффектов — это мягкие пятна и искры: 1.5 физического пикселя на CSS-пиксель достаточно.
        Раньше на retina он был 2× и каждый кадр заливался блендом 'lighter' по 8+ млн пикселей — отсюда тормоза и артефакты. */
-    const maxDpr = () => Math.min(1.5, window.devicePixelRatio || 1);
+    const maxDpr = () => Math.min(lvl >= 1 ? 1 : 1.5, window.devicePixelRatio || 1);
     let dpr = maxDpr();
     const PAR = [
       { el: par1.current, tile: 900, par: 1.35, sx: 16, sy: 4 },
@@ -325,7 +337,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     };
     const resize = () => {
       vw = root.clientWidth; vh = root.clientHeight; dpr = maxDpr();
-      q = vw * vh >= 1_100_000 ? 1 : 0.6;
+      q = (vw * vh >= 1_100_000 ? 1 : 0.6) * (lvl >= 1 ? 0.5 : 1);
       canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
       c.cover = Math.max(vw / W, vh / H); c.kMin = c.cover;
       /* Предел приближения по разрешению картинки: nativeK — масштаб, при котором один пиксель картинки (3358 px на 1400 единиц мира)
@@ -337,7 +349,13 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       if (!inited) { inited = true; c.k = c.kt = c.cover; c.tx = (vw - W * c.k) / 2; c.ty = (vh - H * c.k) / 2; }
       c.k = clampK(c.k); c.kt = clampK(c.kt); clampPos();
     };
+    const setLvl = () => {
+      root.classList.toggle('fx1', lvl >= 1); root.classList.toggle('fx2', lvl >= 2);
+      try { sessionStorage.setItem('veles-fx', String(lvl)); } catch { /* ignore */ }
+      resize();
+    };
     resize();
+    root.classList.toggle('fx1', lvl >= 1); root.classList.toggle('fx2', lvl >= 2);
     window.addEventListener('resize', resize);
 
     api.current = {
@@ -448,7 +466,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     const bokeh = Array.from({ length: 16 }, () => ({ u: Math.random(), v: Math.random(), s: rand(40, 110), sp: rand(6, 18), ph: rand(0, 6.28), a: rand(0.03, 0.07) }));
     const flocks = [{ y0: 150, sp: 26, off: 0, n: 5 }, { y0: 430, sp: 19, off: 760, n: 4 }, { y0: 640, sp: 31, off: 330, n: 3 }, { y0: 60, sp: 23, off: 1100, n: 3 }];
     type Ember = { x: number; y: number; vx: number; vy: number; life: number; max: number; s: number; kind: PtState; ph: number };
-    const embers: Ember[] = []; const acc: Record<PlaceId, number> = { p1: 0, p2: 0, p3: 0, mt: 0, wf: 0 };
+    const embers: Ember[] = []; const acc: Record<PlaceId, number> = { p1: 0, p2: 0, p3: 0, p4: 0, mt: 0, wf: 0 };
     type Puff = { x: number; y: number; vx: number; vy: number; life: number; max: number; s: number; a: number; top: boolean; ph: number };
     const puffs: Puff[] = [];
     const spawnPuff = (pts: FxPts, top: boolean, initial: boolean) => {
@@ -478,7 +496,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       // клубы дыма и облаков: плывут над нарисованным дымом, обходят значки мест
       ctx.globalCompositeOperation = 'source-over';
       if (pts) {
-        for (let n = 0; n < 2 && puffs.length < 54; n++) {
+        const puffCap = lvl >= 2 ? 0 : lvl >= 1 ? 22 : 54;
+        for (let n = 0; n < 2 && puffs.length < puffCap; n++) {
           // счётчик «верхних» клубов без создания массива на каждый кадр
           let tops = 0; for (const q of puffs) if (q.top) tops++;
           const top = tops < 16 && Math.random() < 0.4;
@@ -488,7 +507,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           const p = puffs[i]; p.life += dt;
           if (p.life >= p.max) { puffs.splice(i, 1); continue; }
           p.x += (p.vx + Math.sin(t * 0.25 + p.ph) * 2.5) * dt; p.y += p.vy * dt;
-          const l = p.life / p.max, s = p.s * (0.75 + 0.55 * l) * c.k, sx = X(p.x), sy = Y(p.y);
+          const l = p.life / p.max, s = Math.min(420, p.s * (0.75 + 0.55 * l) * c.k), sx = X(p.x), sy = Y(p.y); // крупный клуб на сильном приближении — огромная заливка: ограничиваем
           if (sx < -s || sx > vw + s || sy < -s || sy > vh + s) continue;
           let a = p.a * Math.sin(Math.PI * l);
           for (const q of POINT_LIST) if (st[q.id]) a *= smooth01(26, 80, Math.hypot(p.x - q.x, p.y - q.y));
@@ -579,7 +598,17 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     const rect = miniRectRef.current!;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      const dt = Math.min(0.05, (now - last) / 1000); last = now; const t = now / 1000;
+      const raw = now - last;
+      const dt = Math.min(0.05, raw / 1000); last = now; const t = now / 1000;
+      /* регулятор качества: средняя длина кадра за ~1.5 с. Долго (> 28 мс) — отключаем самые дорогие слои (ступень +1);
+         долго и стабильно хорошо — возвращаем (ступень −1), причём каждое следующее возвращение ждёт вдвое дольше, чтобы не мигало. */
+      if (raw > 0 && raw < 250 && !document.hidden) { gAcc += raw; gN++; }
+      if (gN >= 90) {
+        const avg = gAcc / gN; gAcc = 0; gN = 0;
+        if (avg > 28 && lvl < 2 && now > holdUntil) { lvl++; holdUntil = now + 4000; goodMs = 0; upWait = upWait ? Math.min(upWait * 2, 240000) : 30000; setLvl(); }
+        else if (avg < 19 && lvl > 0) { goodMs += avg * 90; if (goodMs >= upWait && now > holdUntil) { lvl--; goodMs = 0; holdUntil = now + 4000; setLvl(); } }
+        else if (avg >= 19) goodMs = 0;
+      }
 
       if (keys.size) {
         const sp2 = 760 * dt, l = keys.has('KeyA') || keys.has('ArrowLeft'), r = keys.has('KeyD') || keys.has('ArrowRight'), u = keys.has('KeyW') || keys.has('ArrowUp'), d = keys.has('KeyS') || keys.has('ArrowDown');
@@ -603,7 +632,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       rect.style.left = `${(-c.tx / (W * c.k)) * 100}%`; rect.style.top = `${(-c.ty / (H * c.k)) * 100}%`;
       rect.style.width = `${(vw / (W * c.k)) * 100}%`; rect.style.height = `${(vh / (H * c.k)) * 100}%`;
       for (const L of PAR) L.el.style.transform = `translate3d(${mod(c.tx * L.par + t * L.sx, L.tile).toFixed(1)}px,${mod(c.ty * L.par + t * L.sy, L.tile).toFixed(1)}px,0)`;
-      drawFx(t, dt);
+      if (!pausedRef.current) drawFx(t, dt); // пока поверх карты открыто окно, эффекты под ним не рисуем
     };
     raf = requestAnimationFrame(frame);
 
@@ -634,8 +663,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
      пока игрок ждал, он видел «ВЕЛЕС» и полосу, а не пустой экран с колесиком браузера */
   useEffect(() => {
     if (!loaded) return;
-    const id = requestAnimationFrame(() => requestAnimationFrame(bootDone));
-    return () => cancelAnimationFrame(id);
+    let id = 0, on = true;
+    void fontsReady().then(() => { if (on) id = requestAnimationFrame(() => requestAnimationFrame(bootDone)); });
+    return () => { on = false; cancelAnimationFrame(id); };
   }, [loaded]);
   useEffect(() => {
     if (!loaded) return;
@@ -646,14 +676,50 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
   /* Esc: закрыть карточку, иначе назад */
   const esc = useRef<() => void>(() => {});
-  esc.current = () => { if (naming || anim) return; if (report) { setReport(null); return; } if (dlg) { setDlg(dlg.k === 'send' ? { k: 'village', sid: dlg.sid } : null); return; } if (sel) setSel(null); else onBack(); };
+  esc.current = () => {
+    if (isDialogOpen() || naming || anim) return;
+    if (report) { setReport(null); return; }
+    if (dlg) { if (dlg.k === 'send') setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null); else closeVillage(); return; }
+    if (xfer) { setXfer(null); return; }
+    if (sel) setSel(null); else onBack();
+  };
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.repeat) { e.preventDefault(); esc.current(); } };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
   }, []);
 
+  const closeVillage = () => { setDlg(null); setSel(null); };
+  const liveV = xfer ? activeVillages() : [];
+  const note = (text: string) => { setXfer(x => (x ? { ...x, note: text } : x)); window.setTimeout(() => setXfer(x => (x && x.note === text ? { ...x, note: undefined } : x)), 3200); };
+  /** режим передачи: клик по точке — выбор града «откуда», затем «куда» */
+  const pickTransfer = (id: PlaceId) => {
+    const sid = places[id].state === 'settled' ? POINT_VILLAGE[id] : undefined;
+    if (!xfer || !sid || !liveV.includes(sid)) { note('Здесь нет града, с которым можно обмениваться.'); return; }
+    if (xfer.step === 'from') {
+      if (!neighbors(sid).some(n => liveV.includes(n))) { note(`От «${villageName(sid)}» пока нет тропы к другому граду.`); return; }
+      setXfer({ step: 'to', from: sid }); markTouched();
+      return;
+    }
+    if (sid === xfer.from) { setXfer({ step: 'from' }); return; }
+    if (!neighbors(xfer.from!).includes(sid)) { note('Между этими градами нет прямой тропы — выберите соседний.'); return; }
+    const from = xfer.from!; setXfer(null); setSel(null);
+    setDlg({ k: 'send', sid: from, to: sid, tab: 'cart', back: false });
+  };
+  const startTransfer = () => {
+    if (busy || naming || playing) return;
+    if (xfer) { setXfer(null); return; }
+    setSel(null); setDlg(null); setXfer({ step: 'from' });
+    api.current?.flyTo(520, 420, 1.45, 0.5, 0.5, 1.6); // обзор сразу обоих градов
+  };
   const select = (id: PlaceId) => {
     if (naming) return;
+    if (xfer) { pickTransfer(id); return; }
+    const vsid = places[id].state === 'settled' ? POINT_VILLAGE[id] : undefined;
+    if (vsid) { // град: одно большое окно вместо карточки и отдельных «Дел града»
+      setSel(id); markTouched(); setDlg({ k: 'village', sid: vsid });
+      const pt = POINTS[id]; api.current?.flyTo(pt.x, pt.y, 1.9, 0.5, 0.45, 2.4);
+      return;
+    }
     if (sel === id) { setSel(null); return; }
     setSel(id); markTouched();
     const narrow = window.innerWidth <= 760, p = POINTS[id];
@@ -677,7 +743,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     if (busy || naming || playing) return;
     const r = endYear();
     if (!r.ok) { setDlg({ k: 'help', sid: r.help }); refreshWorld(); return; }
-    setSel(null); setDlg(null); refreshWorld();
+    setSel(null); setDlg(null); setXfer(null); refreshWorld();
     const mv = r.report.moves.find(m => !!m.hopFrom);
     if (mv) { const a = POINTS[VILLAGE_POINT[mv.hopFrom]], b = POINTS[VILLAGE_POINT[mv.hopTo]]; api.current?.flyTo((a.x + b.x) / 2, (a.y + b.y) / 2, 1.9, 0.5, 0.5, 1.6); }
     setAnim(r.report);
@@ -688,14 +754,24 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     else if (needName2) setMap(writeMap({ s2Name: name }));
   };
 
-  const card = sel && shown(sel) ? places[sel] : null;
-  const roads = (['r12', 'r23'] as const).filter(r => vis(r));
+  const isVillage = (pl: Place) => pl.state === 'settled' && !!POINT_VILLAGE[pl.id];
+  const card = sel && shown(sel) && !isVillage(places[sel]) ? places[sel] : null;
+  const roads = (['r12', 'r23', 'r24'] as const).filter(r => vis(r));
+  pausedRef.current = !!(dlg || report || naming);
+  const xferOf = (pl: Place): 'from' | 'dst' | 'dim' | undefined => {
+    if (!xfer) return undefined;
+    const sid = pl.state === 'settled' ? POINT_VILLAGE[pl.id] : undefined;
+    if (!sid || !liveV.includes(sid)) return 'dim';
+    if (xfer.step === 'from') return neighbors(sid).some(n => liveV.includes(n)) ? 'dst' : 'dim';
+    if (sid === xfer.from) return 'from';
+    return neighbors(xfer.from!).includes(sid) ? 'dst' : 'dim';
+  };
   const idle = loaded && !naming && !playing && pending.length === 0;
 
   return (
     <div
       ref={rootRef}
-      className={`wm-root ${loaded ? 'ready' : ''} ${leaving ? 'leaving' : ''}`}
+      className={`wm-root ${loaded ? 'ready' : ''} ${leaving ? 'leaving' : ''} ${xfer ? 'xfer-on' : ''} ${dlg || report || naming ? 'frozen' : ''}`}
       onContextMenu={e => e.preventDefault()}
       onClick={e => { if (justDragged.current) return; if ((e.target as HTMLElement).closest('button,[data-ui],.wm-label')) return; setSel(null); }}
     >
@@ -749,7 +825,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
             а не всего мира с дымкой, завесой и масками — именно это давало рывки при приближении */}
         <div ref={ptsRef} className="wm-pts">
           {visible.map(pl => <div key={pl.id} className={`wm-pool ${pl.state}`} style={{ left: POINTS[pl.id].x, top: POINTS[pl.id].y }} />)}
-          {visible.map(pl => <Marker key={pl.id} p={POINTS[pl.id]} place={pl} fresh={fresh(pl.id)} selected={sel === pl.id} onClick={() => select(pl.id)} />)}
+          {visible.map(pl => <Marker key={pl.id} p={POINTS[pl.id]} place={pl} fresh={fresh(pl.id)} selected={sel === pl.id} xfer={xferOf(pl)} onClick={() => select(pl.id)} />)}
         </div>
       </div>
 
@@ -793,7 +869,6 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           <p>{card.text}</p>
           {card.hint && <div className="wm-hintline">{card.hint}</div>}
           <div className="wm-card-actions">
-            {card.state === 'settled' && POINT_VILLAGE[card.id] && <button className="wm-btn" onClick={() => setDlg({ k: 'village', sid: POINT_VILLAGE[card.id]! })}>Дела града</button>}
             {card.sid ? <button className="wm-btn primary" onClick={() => go(card.sid!)}>{card.action}</button> : <button className="wm-btn" disabled={card.state === 'locked'} onClick={() => setSel(null)}>{card.state === 'locked' ? 'Путь закрыт' : 'Закрыть'}</button>}
           </div>
         </div>
@@ -803,11 +878,12 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       {needName2 && <NameDialog title="Имя нового града" lead="Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." onDone={nameDone} />}
 
       {loaded && map.tutorialDone && !naming && (
-        <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.filter(c => !c.loaded).length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} />
+        <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.filter(c => !c.loaded).length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} onTransfer={startTransfer} transferOn={!!xfer} />
       )}
+      {xfer && !anim && <TransferBanner step={xfer.step} from={xfer.from} note={xfer.note} onCancel={() => setXfer(null)} />}
       {anim && <div className="wm-yearbanner" key={anim.toClock}><span>Конец года</span><b>Год {yearOf(anim.fromClock)} → {yearOf(anim.toClock)}</b></div>}
-      {dlg?.k === 'village' && !anim && <VillageModal sid={dlg.sid} map={map} onClose={() => setDlg(null)} onSend={mode => setDlg({ k: 'send', sid: dlg.sid, mode })} onEnter={() => { setDlg(null); go(dlg.sid); }} refresh={refreshWorld} />}
-      {dlg?.k === 'send' && <SendDialog from={dlg.sid} mode={dlg.mode} onClose={() => setDlg({ k: 'village', sid: dlg.sid })} onDone={() => { refreshWorld(); setDlg({ k: 'village', sid: dlg.sid }); }} />}
+      {dlg?.k === 'village' && !anim && <VillageWindow sid={dlg.sid} place={places[VILLAGE_POINT[dlg.sid]]} map={map} onClose={closeVillage} onTransfer={tab => setDlg({ k: 'send', sid: dlg.sid, tab, back: true })} onEnter={() => { setDlg(null); setSel(null); go(dlg.sid); }} refresh={refreshWorld} />}
+      {dlg?.k === 'send' && <TransferDialog from={dlg.sid} to={dlg.to} tab={dlg.tab} onClose={() => setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null)} onDone={() => { refreshWorld(); setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null); }} />}
       {dlg?.k === 'help' && <HelpModal sid={dlg.sid} onClose={() => setDlg(null)} onEnter={() => { setDlg(null); go(dlg.sid); }} />}
       {report && <ReportModal report={report} onClose={() => setReport(null)} />}
 
