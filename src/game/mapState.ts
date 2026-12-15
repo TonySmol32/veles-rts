@@ -2,7 +2,10 @@
    Само состояние поселений (постройки, жители, ресурсы) лежит в сохранениях `s1` и `s2` — см. saveStore.ts / save.ts.
    Модуль лёгкий (без three.js): им пользуются и карта, и игра. */
 
-export type Sid = 's1' | 's2';
+import { YEAR_LEN } from './defs';
+import type { Convoy, Sid, WorldReport } from './worldTypes';
+export type { Sid };
+
 export const MAP_KEY = 'veles-map';
 /** запрос «показать карту при старте страницы» (после возврата из игры страница перезагружается) */
 export const VIEW_KEY = 'veles-view';
@@ -24,16 +27,50 @@ export interface MapState {
   shown: Reveal[];
   /** где игрок был в последний раз */
   current: Sid | null;
+
+  /* ---------- глобальная стратегия (годы, обозы, дружины) — см. worldSim.ts ---------- */
+  /** календарь мира в секундах от прибытия: год 1 — обучение (YEAR_LEN на год) */
+  clock: number;
+  /** до какого момента календаря рассчитана каждая деревня (все равны clock, кроме мгновения выхода из поселения) */
+  asOf: Partial<Record<Sid, number>>;
+  /** сколько раз подряд нажали «Конец года», не заходя ни в одну деревню (предел — IDLE_LIMIT) */
+  idle: number;
+  /** деревня, которой «требуется помощь» — игрока просят зайти в игру */
+  help: Sid | null;
+  /** запланированные и идущие обозы / дружины */
+  convoys: Convoy[];
+  nextId: number;
+  /** сколько природного ресурса деревня взяла со своих земель, пока игрока там не было: применяется при входе (деревья срубаются, жилы истощаются) */
+  deplete: Partial<Record<Sid, { wood?: number; stone?: number; iron?: number }>>;
+  /** отчёт «пока вас не было» — показывается один раз, когда игрок вышел на карту */
+  report: WorldReport | null;
 }
 
-const blank = (): MapState => ({ v: 1, tutorialDone: false, s1Name: null, s2Name: null, s2Won: false, shown: [], current: null });
+/** Больше стольких лет подряд проматывать на карте нельзя: нужно вернуться в игру («Вашей деревне требуется помощь») */
+export const IDLE_LIMIT = 5;
+
+/** МНОГО-ДЕРЕВЕНЬ: список деревень, которые участвуют в подсчёте лет. Добавили деревню — допишите сюда. */
+export const SETTLEMENTS: Sid[] = ['s1', 's2'];
+/** МНОГО-ДЕРЕВЕНЬ: тропы между деревнями (пунктирные линии на карте). Обоз идёт только по ним, по одному отрезку за год.
+ *  Совпадает с ROADS в ui/worldmap/data.ts (r12 = s1–s2). Новую тропу — сюда и в ROADS. */
+export const LINKS: [Sid, Sid][] = [['s1', 's2']];
+
+/* Календарь после обучения идёт со второго года: первый год — обучение (годы одинаковы на всех картах) */
+export const FIRST_CLOCK = YEAR_LEN;
+const blank = (): MapState => ({
+  v: 1, tutorialDone: false, s1Name: null, s2Name: null, s2Won: false, shown: [], current: null,
+  clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null,
+});
+/** календарь мира: номер года (1 — обучение) и сезон 0–3 */
+export const yearOf = (clock: number) => Math.floor(clock / YEAR_LEN) + 1;
+export const seasonOf = (clock: number) => Math.floor((clock % YEAR_LEN) / (YEAR_LEN / 4)) as 0 | 1 | 2 | 3;
 
 export function readMap(): MapState {
   try {
     const r = localStorage.getItem(MAP_KEY);
     if (!r) return blank();
     const d = JSON.parse(r) as MapState;
-    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [] } : blank();
+    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {} } : blank();
   } catch { return blank(); }
 }
 export function writeMap(patch: Partial<MapState>): MapState {
@@ -57,7 +94,8 @@ export const settlementName = (sid: Sid | null | undefined): string | null => {
 export function availableReveals(m: MapState): Reveal[] {
   const out: Reveal[] = [];
   if (m.tutorialDone) out.push('p1');
-  if (m.s1Name) out.push('r12', 'p2', 'mt');
-  if (m.s2Won && m.s2Name) out.push('r23', 'p3', 'wf');
+  // Белый Хребет больше не открывается вместе со второй точкой: он появится позже, вместе с третьей землёй
+  if (m.s1Name) out.push('r12', 'p2');
+  if (m.s2Won && m.s2Name) out.push('r23', 'p3', 'mt', 'wf');
   return out;
 }

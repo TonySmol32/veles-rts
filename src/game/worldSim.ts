@@ -1,0 +1,437 @@
+/* =====================================================================
+   ГЛОБАЛЬНАЯ СТРАТЕГИЯ: ГОДЫ, ЭКОНОМИКА ДЕРЕВЕНЬ БЕЗ ИГРОКА, ОБОЗЫ И ДРУЖИНЫ.
+   Лёгкий модуль (без three.js): работает прямо с сохранениями в localStorage, пока игра не загружена.
+
+   Что здесь есть
+   • simulate()       — один отрезок времени для деревни (по сезонам): приход, расход, зима, голод, рост, переполнение складов;
+   • forecast()       — прогноз на год и «на сколько хватит» — для окна «Вернуться на карту?» и окна деревни;
+   • planConvoy()     — приказ отправить обоз / дружину (с проверкой складов и жилья);
+   • endYear()        — кнопка «Конец года»: погрузка → дорога на один отрезок → доставка → год жизни каждой деревни;
+   • leaveSettlement()— выход из поселения на карту: календарь мира догоняет время, проведённое в игре, остальные деревни живут за это время.
+
+   МНОГО-ДЕРЕВЕНЬ — места, которые нужно обобщить, когда деревень станет больше:
+     1. mapState.ts: тип Sid, SETTLEMENTS, LINKS;  2. ui/worldmap/data.ts: POINTS, ROADS, VILLAGE_OF_POINT;
+     3. здесь: findPath() — поиск в ширину по LINKS уже работает для любого числа деревень;
+     4. pickHelpSid() — сейчас «Вашей деревне требуется помощь» выбирает деревню по самому короткому запасу еды;
+     5. leaveSettlement(): обозы в пути во время долгого пребывания игрока в поселении стоят на месте — двигаются только по «Концу года».
+   ===================================================================== */
+import { RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
+import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
+import { key, readMeta, readSave, type SaveMeta } from './saveStore';
+import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
+
+export const zeroBag = (): ResBag => Object.fromEntries(RES_LIST.map(r => [r.id, 0])) as ResBag;
+const bagOf = (src: Record<string, number> | undefined | null, dflt = 0): ResBag => {
+  const o = zeroBag(); for (const r of RES_LIST) { const v = src?.[r.id]; o[r.id] = typeof v === 'number' && Number.isFinite(v) ? v : dflt; } return o;
+};
+const cloneBag = (b: ResBag): ResBag => ({ ...b });
+const kindMul = (k: Kind, season: number) => (k === 'flat' ? 1 : seasonMulOf(k, season));
+/** полезные названия */
+export const resName = (r: Res) => RES_LIST.find(x => x.id === r)!.name;
+export const unitName = (k: string) => UDEFS[k]?.name ?? k;
+export const isSoldierKind = (k: string) => k !== 'villager' && !!UDEFS[k] && !UDEFS[k].beast;
+
+/* ---------- состояние деревни из сводки сохранения ---------- */
+export function stateFromMeta(sid: Sid, m: SaveMeta): VState {
+  const armyBy: Record<string, number> = { ...(m.armyBy ?? {}) };
+  return { sid, res: bagOf(m.res), cap: bagOf(m.cap, 200), pop: m.pop ?? 0, army: armyBy, housing: m.housing ?? 0, eco: m.eco ?? null };
+}
+export function readVState(sid: Sid): VState | null { const m = readMeta(sid); return m ? stateFromMeta(sid, m) : null; }
+const armyTotal = (a: Record<string, number>) => Object.values(a).reduce((x, y) => x + y, 0);
+const snapOf = (v: VState): VillageSnap => ({ res: cloneBag(v.res), cap: cloneBag(v.cap), pop: v.pop, army: armyTotal(v.army), housing: v.housing });
+const cloneState = (v: VState): VState => ({ ...v, res: cloneBag(v.res), cap: cloneBag(v.cap), army: { ...v.army }, eco: v.eco ? { ...v.eco, reserve: { ...v.eco.reserve } } : null });
+
+/* =====================================================================
+   РАСЧЁТ ОДНОГО ОТРЕЗКА ВРЕМЕНИ
+   ===================================================================== */
+export interface SimOut {
+  gain: ResBag; spend: ResBag; wasted: ResBag;
+  births: number; deaths: number;
+  /** сколько природного ресурса взято с земель */
+  taken: Record<NatRes, number>;
+  /** валовая добыча (до ограничения запасом земель) — для «на сколько хватит» */
+  starved: boolean; cold: boolean;
+}
+const newOut = (): SimOut => ({ gain: zeroBag(), spend: zeroBag(), wasted: zeroBag(), births: 0, deaths: 0, taken: { wood: 0, stone: 0, iron: 0 }, starved: false, cold: false });
+
+/** Один сезон (или его часть): secs секунд в сезоне season (0 весна … 3 зима). Меняет v. */
+function seasonStep(v: VState, season: number, secs: number, out: SimOut): void {
+  const eco = v.eco; if (!eco || secs <= 0) return;
+  const heads = v.pop, soldiers = armyTotal(v.army), villagers = Math.max(0, heads - soldiers);
+  const eatSeason = eco.eatHead * seasonMulOf('eat', season) * secs; // еды на одного жителя за этот отрезок
+  const pos = zeroBag(), neg = zeroBag();
+  for (const r of RES_LIST) {
+    for (const k of KINDS) {
+      const x = eco.inc[r.id]?.[k] ?? 0; if (!x) continue;
+      const q = x * kindMul(k, season) * secs;
+      if (q >= 0) pos[r.id] += q; else neg[r.id] -= q;
+    }
+  }
+  // природные запасы: нельзя добыть больше, чем осталось на землях
+  for (const n of NAT_RES) {
+    const left = Math.max(0, eco.reserve[n] ?? 0);
+    if (pos[n] > left) pos[n] = left;
+    eco.reserve[n] = left - pos[n]; out.taken[n] += pos[n];
+  }
+  neg.food += eatSeason * heads;
+  neg.silver += eco.silverSoldier * soldiers * secs;
+  if (season === 3) neg.wood += eco.fireHead * heads * secs;
+  let foodShort = 0;
+  for (const r of RES_LIST) {
+    const id = r.id, before = v.res[id], target = before + pos[id] - neg[id];
+    const cap = Math.max(v.cap[id], 0);
+    const end = Math.min(cap, Math.max(0, target));
+    if (target < 0) { if (id === 'food') foodShort = -target; if (id === 'wood' && season === 3) out.cold = true; }
+    if (target > cap) out.wasted[id] += target - Math.max(cap, before);
+    v.res[id] = end;
+    out.gain[id] += pos[id]; out.spend[id] += Math.min(neg[id], before + pos[id]);
+  }
+  // голод: тех, кого нечем кормить, больше нет
+  if (foodShort > 0 && eatSeason > 0) {
+    const max = Math.min(Math.max(0, villagers - 1), Math.ceil(villagers * 0.4));
+    const dead = Math.min(max, Math.ceil(foodShort / (eatSeason * 0.5)));
+    if (dead > 0) { v.pop -= dead; out.deaths += dead; out.starved = true; }
+    else out.starved = true;
+  }
+  // рост населения: только пока есть жильё и излишек еды (новый житель должен быть чем-то сыт хотя бы сезон-другой)
+  if (eco.growth && v.pop < v.housing && v.res.food >= 15) {
+    const byTime = Math.floor(secs * seasonMulOf('grow', season) / 26);
+    const surplus = Math.max(0, pos.food - neg.food) + Math.max(0, v.res.food - 60) * 0.5;
+    const byFood = Math.floor(surplus / Math.max(1e-6, eatSeason * 1.3));
+    const born = Math.max(0, Math.min(byTime, v.housing - v.pop, byFood));
+    if (born > 0) { v.pop += born; out.births += born; v.res.food = Math.max(0, v.res.food - born * eatSeason * 0.5); }
+  }
+}
+
+/** Прожить отрезок календаря [from, to) секунд: по сезонам. Меняет v. */
+export function simulate(v: VState, from: number, to: number): SimOut {
+  const out = newOut();
+  let t = from, guard = 0;
+  while (t < to - 1e-6 && guard++ < 400) {
+    const idx = Math.floor(t / SEASON_LEN + 1e-9), end = Math.min(to, (idx + 1) * SEASON_LEN);
+    seasonStep(v, ((idx % 4) + 4) % 4, end - t, out);
+    t = end;
+  }
+  return out;
+}
+
+/** Прогноз на ближайший год от момента fromClock (для окна выхода из деревни и окна деревни на карте) */
+export function forecast(v0: VState, fromClock: number): Forecast {
+  const known = !!v0.eco;
+  const empty: Forecast = { gain: zeroBag(), spend: zeroBag(), delta: zeroBag(), wasted: zeroBag(), dpop: 0, lasts: {}, reserveYears: {}, reserve: { wood: 0, stone: 0, iron: 0 }, win: v0.eco?.win ?? 0, known };
+  if (!v0.eco) return empty;
+  const v = cloneState(v0), before = cloneBag(v.res), pop0 = v.pop;
+  const out = simulate(v, fromClock, fromClock + YEAR_LEN);
+  const delta = zeroBag(); for (const r of RES_LIST) delta[r.id] = v.res[r.id] - before[r.id];
+  // на сколько хватит: идём сезон за сезоном до 40 лет
+  const lasts: Partial<Record<Res, number>> = {};
+  const w = cloneState(v0), t0 = fromClock;
+  for (let i = 0; i < 160; i++) {
+    simulate(w, t0 + i * SEASON_LEN, t0 + (i + 1) * SEASON_LEN);
+    for (const r of RES_LIST) if (lasts[r.id] === undefined && v0.res[r.id] > 1 && w.res[r.id] <= 0.5 && delta[r.id] < 0) lasts[r.id] = (i + 1) / 4;
+  }
+  // природные запасы земель при текущей добыче (без ограничения запасом, иначе всегда «бесконечно»)
+  const reserveYears: Partial<Record<NatRes, number>> = {};
+  for (const n of NAT_RES) {
+    let yearly = 0;
+    for (let s = 0; s < 4; s++) for (const k of KINDS) { const x = v0.eco.inc[n]?.[k] ?? 0; if (x > 0) yearly += x * kindMul(k, s) * SEASON_LEN; }
+    if (yearly > 0.5) reserveYears[n] = (v0.eco.reserve[n] ?? 0) / yearly;
+  }
+  return { gain: out.gain, spend: out.spend, delta, wasted: out.wasted, dpop: v.pop - pop0, lasts, reserveYears, reserve: { ...v0.eco.reserve }, win: v0.eco.win, known };
+}
+
+/* =====================================================================
+   ДОКУМЕНТ ДЕРЕВНИ: сводка + сохранение. Изменения воинов и жителей пишутся прямо в сохранение,
+   чтобы при входе в деревню там стояли те самые солдаты.
+   ===================================================================== */
+interface Doc { sid: Sid; meta: SaveMeta; save: any | null; v: VState; dirty: boolean }
+
+function openDoc(sid: Sid): Doc | null {
+  const meta = readMeta(sid); if (!meta) return null;
+  return { sid, meta, save: readSave<any>(sid), v: stateFromMeta(sid, meta), dirty: false };
+}
+function closeDoc(d: Doc): void {
+  const m = d.meta, v = d.v;
+  m.res = Object.fromEntries(RES_LIST.map(r => [r.id, Math.round(v.res[r.id])]));
+  m.pop = v.pop; m.army = armyTotal(v.army); m.armyBy = { ...v.army }; m.housing = v.housing;
+  if (v.eco) m.eco = v.eco;
+  try { localStorage.setItem(key(d.sid, 'meta'), JSON.stringify(m)); } catch { /* ignore */ }
+  if (d.save) {
+    d.save.res = { ...d.save.res, ...m.res };
+    try { localStorage.setItem(key(d.sid, 'data'), JSON.stringify(d.save)); } catch (e) { console.warn('world save failed', e); }
+  }
+}
+
+const rnd = () => Math.random();
+function nextUid(save: any): number {
+  let mx = save.uid || 1; for (const u of save.units ?? []) mx = Math.max(mx, u.id + 1); for (const b of save.buildings ?? []) mx = Math.max(mx, b.id + 1);
+  return mx;
+}
+function townhallPos(save: any): { x: number; z: number } {
+  const t = (save.buildings ?? []).find((b: any) => b.type === 'townhall');
+  return t ? { x: t.cx * 2 + 4, z: t.cz * 2 + 4 } : { x: 40, z: 62 };
+}
+const isSoldierSave = (u: any) => u.team === 'player' && u.kind !== 'villager';
+
+/** убрать из сохранения n воинов вида kind; вернуть их сохранения */
+function takeSoldiers(d: Doc, kind: string, n: number): unknown[] {
+  if (!d.save) return [];
+  const idx: number[] = []; const units: any[] = d.save.units;
+  for (let i = units.length - 1; i >= 0 && idx.length < n; i--) if (isSoldierSave(units[i]) && units[i].kind === kind) idx.push(i);
+  const out = idx.map(i => units[i]);
+  d.save.units = units.filter((_, i) => !idx.includes(i));
+  return out;
+}
+/** поставить воинов у градницы */
+function placeSoldiers(d: Doc, data: unknown[]): void {
+  if (!d.save) return;
+  let id = nextUid(d.save); const th = townhallPos(d.save);
+  data.forEach((raw, i) => {
+    const u = JSON.parse(JSON.stringify(raw)); const a = i * 2.4 + rnd(), r = 6 + (i % 4) * 1.4;
+    const x = th.x + Math.cos(a) * r, z = th.z + 5 + Math.sin(a) * r;
+    Object.assign(u, { id: id++, x, z, path: [], pi: 0, order: { type: 'none' }, target: null, job: null, cd: 0, ws: 'seek', wt: 0, carry: null, site: null, home: { x, z }, wanderT: 0, state: 'idle', provoked: null, fleeT: 0, lastHit: 99, flags: {}, hp: u.maxHp ?? u.hp });
+    d.save.units.push(u);
+  });
+  d.save.uid = id;
+}
+function addVillagers(d: Doc, n: number): void {
+  if (!d.save || n <= 0) return;
+  const tpl = d.save.units.find((u: any) => u.team === 'player' && u.kind === 'villager'); if (!tpl) return;
+  const data: unknown[] = []; for (let i = 0; i < n; i++) { const c = JSON.parse(JSON.stringify(tpl)); c.prof = 'free'; c.seed = Math.floor(rnd() * 1000); c.female = rnd() < 0.5; c.hp = c.maxHp; data.push(c); }
+  placeSoldiers(d, data); // та же раскладка: у градницы, без приказов
+}
+function killVillagers(d: Doc, n: number): void {
+  if (!d.save || n <= 0) return;
+  const units: any[] = d.save.units; const vs = units.map((u, i) => ({ u, i })).filter(x => x.u.team === 'player' && x.u.kind === 'villager');
+  vs.sort((a, b) => (a.u.prof === 'free' ? 0 : 1) - (b.u.prof === 'free' ? 0 : 1));
+  const kill = new Set(vs.slice(0, Math.min(n, Math.max(0, vs.length - 1))).map(x => x.i));
+  d.save.units = units.filter((_, i) => !kill.has(i));
+}
+
+/* =====================================================================
+   КАРТА: названия, тропы, маршруты
+   ===================================================================== */
+export function villageName(sid: Sid): string {
+  const m = readMap();
+  return (sid === 's1' ? m.s1Name ?? 'Первый Град' : m.s2Name ?? 'Град у рощи');
+}
+export const neighbors = (sid: Sid): Sid[] => LINKS.flatMap(([a, b]) => (a === sid ? [b] : b === sid ? [a] : []));
+/** МНОГО-ДЕРЕВЕНЬ: кратчайший путь по тропам (поиск в ширину); null — дороги нет */
+export function findPath(from: Sid, to: Sid): Sid[] | null {
+  if (from === to) return [from];
+  const prev = new Map<Sid, Sid | null>([[from, null]]); const q: Sid[] = [from];
+  while (q.length) {
+    const cur = q.shift()!;
+    for (const n of neighbors(cur)) {
+      if (prev.has(n)) continue; prev.set(n, cur);
+      if (n === to) { const path: Sid[] = [to]; let c: Sid | null = cur; while (c) { path.unshift(c); c = prev.get(c) ?? null; } return path; }
+      q.push(n);
+    }
+  }
+  return null;
+}
+/** деревни, которые сейчас можно считать: основаны (есть сводка сохранения) */
+export const activeVillages = (): Sid[] => SETTLEMENTS.filter(s => !!readMeta(s));
+
+/* ---------- что уже зарезервировано обозами ---------- */
+export function pendingFor(map: MapState, sid: Sid) {
+  const outRes = zeroBag(), inRes = zeroBag(); const outTroops: Record<string, number> = {}; let inTroops = 0;
+  for (const c of map.convoys) {
+    if (c.from === sid && !c.loaded) { for (const r of RES_LIST) outRes[r.id] += c.res[r.id] ?? 0; for (const k in c.troops) outTroops[k] = (outTroops[k] ?? 0) + c.troops[k]; }
+    if (c.to === sid) { for (const r of RES_LIST) inRes[r.id] += c.res[r.id] ?? 0; for (const k in c.troops) inTroops += c.troops[k]; }
+  }
+  return { outRes, inRes, outTroops, inTroops };
+}
+
+export interface VillageView {
+  sid: Sid; name: string; v: VState; forecast: Forecast;
+  /** сколько можно отдать (запас минус уже запланированное) и сколько ещё поместится (вместимость минус то, что едет) */
+  give: ResBag; room: ResBag; giveTroops: Record<string, number>; roomPeople: number;
+  heads: number; villagers: number;
+}
+export function viewVillage(sid: Sid, map = readMap()): VillageView | null {
+  const v = readVState(sid); if (!v) return null;
+  const p = pendingFor(map, sid), give = zeroBag(), room = zeroBag();
+  for (const r of RES_LIST) { give[r.id] = Math.max(0, Math.floor(v.res[r.id] - p.outRes[r.id])); room[r.id] = Math.max(0, Math.floor(v.cap[r.id] - v.res[r.id] - p.inRes[r.id])); }
+  const giveTroops: Record<string, number> = {}; for (const k in v.army) giveTroops[k] = Math.max(0, v.army[k] - (p.outTroops[k] ?? 0));
+  const army = armyTotal(v.army);
+  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers: Math.max(0, v.pop - army) };
+}
+
+/* =====================================================================
+   ПРИКАЗЫ: обоз и дружина
+   ===================================================================== */
+export type PlanInput = { from: Sid; to: Sid; res: Partial<Record<Res, number>>; troops: Record<string, number> };
+export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok: false; error: string } {
+  const map = readMap();
+  if (inp.from === inp.to) return { ok: false, error: 'Выберите другую деревню.' };
+  const res: Partial<Record<Res, number>> = {}, troops: Record<string, number> = {};
+  for (const r of RES_LIST) { const n = Math.floor(inp.res[r.id] ?? 0); if (n > 0) res[r.id] = n; }
+  for (const k in inp.troops) { const n = Math.floor(inp.troops[k] ?? 0); if (n > 0) troops[k] = n; }
+  const nTroops = Object.values(troops).reduce((a, b) => a + b, 0);
+  if (!Object.keys(res).length && !nTroops) return { ok: false, error: 'Выберите, что отправить: ресурсы или воинов.' };
+  const path = findPath(inp.from, inp.to);
+  if (!path) return { ok: false, error: 'Между этими деревнями нет тропы.' };
+  const a = viewVillage(inp.from, map), b = viewVillage(inp.to, map);
+  if (!a || !b) return { ok: false, error: 'Деревня ещё не основана.' };
+  for (const r of RES_LIST) {
+    const n = res[r.id] ?? 0; if (!n) continue;
+    if (n > a.give[r.id]) return { ok: false, error: `В «${a.name}» не хватает ресурса «${r.name}»: свободно ${a.give[r.id]}.` };
+    if (n > b.room[r.id]) return { ok: false, error: `В «${b.name}» не хватит места на складе: «${r.name}» — можно принять не больше ${b.room[r.id]}.` };
+  }
+  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: `В «${a.name}» нет столько воинов: ${unitName(k)} — доступно ${a.giveTroops[k] ?? 0}.` };
+  if (nTroops > b.roomPeople) return { ok: false, error: `В «${b.name}» негде расселить людей (свободного жилья: ${b.roomPeople}) — отправка дружины невозможна.` };
+  const convoy: Convoy = { id: map.nextId, from: inp.from, to: inp.to, path, leg: 0, loaded: false, res, troops, units: {}, year: yearOf(map.clock) };
+  writeMap({ convoys: [...map.convoys, convoy], nextId: map.nextId + 1 });
+  return { ok: true, convoy };
+}
+export function cancelConvoy(id: number): void {
+  const map = readMap(); writeMap({ convoys: map.convoys.filter(c => !(c.id === id && !c.loaded)) });
+}
+
+/* =====================================================================
+   КОНЕЦ ГОДА
+   ===================================================================== */
+/** Какую деревню просим о помощи: пока — ту, где раньше всего кончится еда; иначе ту, где игрок был последним. МНОГО-ДЕРЕВЕНЬ: сюда придут настоящие события. */
+function pickHelpSid(map: MapState): Sid {
+  let best: Sid | null = null, bestY = Infinity;
+  for (const sid of activeVillages()) { const v = readVState(sid); if (!v) continue; const y = forecast(v, map.clock).lasts.food ?? Infinity; if (y < bestY) { bestY = y; best = sid; } }
+  return best ?? map.current ?? SETTLEMENTS[0];
+}
+
+/** Догнать деревни до момента toClock (все, кроме except). Складывает результаты в docs; возвращает изменения. */
+function advanceDocs(docs: Doc[], map: MapState, fromOf: (sid: Sid) => number, toClock: number, deplete: MapState['deplete']): Map<Sid, { sim: SimOut; before: VillageSnap }> {
+  const res = new Map<Sid, { sim: SimOut; before: VillageSnap }>();
+  for (const d of docs) {
+    const from = fromOf(d.sid); if (from >= toClock - 1e-6) continue;
+    const before = snapOf(d.v), sim = simulate(d.v, from, toClock);
+    if (sim.births) addVillagers(d, sim.births);
+    if (sim.deaths) killVillagers(d, sim.deaths);
+    const dep = (deplete[d.sid] ??= {});
+    for (const n of NAT_RES) if (sim.taken[n] > 0) dep[n] = (dep[n] ?? 0) + sim.taken[n];
+    d.dirty = true; res.set(d.sid, { sim, before });
+  }
+  void map;
+  return res;
+}
+
+const notesOf = (sim: SimOut, d: VState): string[] => {
+  const n: string[] = [];
+  if (sim.starved) n.push(sim.deaths ? `Голод: умерло жителей — ${sim.deaths}.` : 'Еды в обрез: жители голодают.');
+  if (sim.cold) n.push('Зимой не хватило дров — люди мёрзли.');
+  const lost = RES_LIST.filter(r => sim.wasted[r.id] > 1).map(r => `${r.name} ${Math.round(sim.wasted[r.id])}`);
+  if (lost.length) n.push(`Склады переполнены, пропало: ${lost.join(', ')}.`);
+  if (sim.births) n.push(`Родилось жителей: ${sim.births}.`);
+  for (const nr of NAT_RES) if (d.eco && d.eco.reserve[nr] <= 0.5 && sim.taken[nr] > 0) n.push(`${nr === 'wood' ? 'Лес' : nr === 'stone' ? 'Каменные жилы' : 'Рудные жилы'} на землях деревни истощены.`);
+  return n;
+};
+
+export function endYear(): { ok: true; report: WorldReport } | { ok: false; help: Sid } {
+  const map = readMap();
+  if (map.idle >= IDLE_LIMIT) { const help = pickHelpSid(map); writeMap({ help }); return { ok: false, help }; }
+  const from = map.clock, to = (Math.floor(from / YEAR_LEN + 1e-9) + 1) * YEAR_LEN;
+  const docs = SETTLEMENTS.map(openDoc).filter((d): d is Doc => !!d);
+  const byId = new Map(docs.map(d => [d.sid, d] as const));
+  const deplete: MapState['deplete'] = JSON.parse(JSON.stringify(map.deplete ?? {}));
+  // 0. деревни, отставшие от календаря, подтягиваем (на всякий случай — обычно все равны)
+  advanceDocs(docs, map, sid => map.asOf[sid] ?? from, from, deplete);
+  const before = new Map(docs.map(d => [d.sid, snapOf(d.v)] as const));
+
+  // 1. обозы: погрузка → отрезок пути → доставка
+  const moves: MoveRep[] = []; const notes: string[] = []; const keep: Convoy[] = [];
+  for (const c of map.convoys) {
+    const src = byId.get(c.from);
+    if (!c.loaded) {
+      if (!src) { notes.push('Обоз не вышел: деревня-отправитель недоступна.'); continue; }
+      // погрузка: берём, сколько есть (игрок мог потратить запас, пока обоз ждал)
+      const load: Partial<Record<Res, number>> = {};
+      for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) notes.push(`Обозу не хватило: «${resName(r.id)}» (${villageName(c.from)}) — взято ${got} из ${want}.`); }
+      const troops: Record<string, number> = {}, units: Record<string, unknown[]> = {};
+      for (const k in c.troops) {
+        const got = takeSoldiers(src, k, Math.min(c.troops[k], src.v.army[k] ?? 0));
+        if (got.length) { troops[k] = got.length; units[k] = got; src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
+      }
+      c.res = load; c.troops = troops; c.units = units; c.loaded = true; src.dirty = true;
+      if (!Object.keys(load).length && !Object.keys(troops).length) { notes.push('Обоз ушёл пустым и вернулся — отменён.'); continue; }
+    }
+    const hopFrom = c.path[c.leg], hopTo = c.path[c.leg + 1]; c.leg += 1;
+    const arrived = c.leg >= c.path.length - 1;
+    const mv: MoveRep = { id: c.id, from: c.from, to: c.to, path: c.path, hopFrom, hopTo, res: { ...c.res }, troops: { ...c.troops }, arrived };
+    if (arrived) {
+      const dst = byId.get(c.to), home = byId.get(c.from);
+      if (!dst) { mv.note = 'Деревня назначения недоступна — обоз вернулся.'; if (home) giveBack(home, c); }
+      else {
+        const left = deliver(dst, c);
+        if (left.note) mv.note = left.note;
+        if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
+      }
+      dst && (dst.dirty = true);
+    } else keep.push(c);
+    moves.push(mv);
+  }
+  const mid = new Map(docs.map(d => [d.sid, snapOf(d.v)] as const));
+
+  // 2. год жизни каждой деревни
+  const sims = advanceDocs(docs, map, () => from, to, deplete);
+  const villages: VillageDelta[] = docs.map(d => {
+    const s = sims.get(d.sid)?.sim ?? newOut();
+    return { sid: d.sid, before: before.get(d.sid)!, mid: mid.get(d.sid)!, after: snapOf(d.v), gain: s.gain, spend: s.spend, wasted: s.wasted, births: s.births, deaths: s.deaths, notes: notesOf(s, d.v) };
+  });
+  docs.forEach(closeDoc);
+  const asOf: MapState['asOf'] = {}; for (const d of docs) asOf[d.sid] = to;
+  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: keep, deplete, help: null });
+  return { ok: true, report: { kind: 'year', fromClock: from, toClock: to, years: (to - from) / YEAR_LEN, villages, moves, notes } };
+}
+
+/** доставка в деревню: что поместилось — принято, остальное возвращается */
+function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; units: Record<string, unknown[]>; note?: string } {
+  const left: Partial<Record<Res, number>> = {}, leftUnits: Record<string, unknown[]> = {}; const parts: string[] = [];
+  for (const r of RES_LIST) {
+    const n = c.res[r.id] ?? 0; if (!n) continue;
+    const free = Math.max(0, Math.floor(dst.v.cap[r.id] - dst.v.res[r.id])), take = Math.min(n, free);
+    dst.v.res[r.id] += take; if (take < n) { left[r.id] = n - take; parts.push(`«${resName(r.id)}» не поместилось: ${n - take}`); }
+  }
+  let room = Math.max(0, dst.v.housing - dst.v.pop); const accept: unknown[] = [];
+  for (const k in c.units) {
+    const arr = c.units[k]; const take = Math.min(arr.length, room); room -= take;
+    if (take > 0) { accept.push(...arr.slice(0, take)); dst.v.army[k] = (dst.v.army[k] ?? 0) + take; dst.v.pop += take; }
+    if (take < arr.length) { leftUnits[k] = arr.slice(take); parts.push(`негде расселить: ${unitName(k)} ×${arr.length - take}`); }
+  }
+  if (accept.length) placeSoldiers(dst, accept);
+  return { res: left, units: leftUnits, note: parts.length ? `Не всё доехало: ${parts.join('; ')} — остаток вернулся.` : undefined };
+}
+function giveBack(home: Doc, c: Pick<Convoy, 'res' | 'units'>): void {
+  for (const r of RES_LIST) { const n = c.res[r.id] ?? 0; if (n) home.v.res[r.id] = Math.min(Math.max(home.v.cap[r.id], home.v.res[r.id]), home.v.res[r.id] + n); }
+  const back: unknown[] = []; for (const k in c.units) { back.push(...c.units[k]); home.v.army[k] = (home.v.army[k] ?? 0) + c.units[k].length; home.v.pop += c.units[k].length; }
+  if (back.length) placeSoldiers(home, back);
+  home.dirty = true;
+}
+
+/* =====================================================================
+   ВЫХОД ИЗ ПОСЕЛЕНИЯ НА КАРТУ: календарь мира догоняет время, проведённое в игре
+   ===================================================================== */
+/** Вызывается после автосохранения поселения sid (его сводка уже в localStorage). clock — календарь мира на момент выхода, с. */
+export function leaveSettlement(sid: Sid, clock: number): void {
+  const map = readMap();
+  const now = Math.max(map.clock, clock);
+  const docs = SETTLEMENTS.filter(s => s !== sid).map(openDoc).filter((d): d is Doc => !!d);
+  const deplete: MapState['deplete'] = JSON.parse(JSON.stringify(map.deplete ?? {}));
+  const sims = advanceDocs(docs, map, s => map.asOf[s] ?? map.clock, now, deplete);
+  const villages: VillageDelta[] = [];
+  for (const d of docs) {
+    const r = sims.get(d.sid); if (!r) continue;
+    villages.push({ sid: d.sid, before: r.before, mid: r.before, after: snapOf(d.v), gain: r.sim.gain, spend: r.sim.spend, wasted: r.sim.wasted, births: r.sim.births, deaths: r.sim.deaths, notes: notesOf(r.sim, d.v) });
+  }
+  docs.forEach(closeDoc);
+  const asOf: MapState['asOf'] = {}; for (const s of SETTLEMENTS) asOf[s] = now;
+  const spent = (now - Math.min(...docs.map(d => map.asOf[d.sid] ?? map.clock), now)) / YEAR_LEN;
+  const report: WorldReport | null = villages.length && spent > 0.02 ? { kind: 'away', fromClock: now - spent * YEAR_LEN, toClock: now, years: spent, villages, moves: [], notes: [] } : null;
+  writeMap({ clock: now, asOf, deplete, current: sid, report, help: null });
+}
+
+/** Вход в деревню: счётчик «лет без игры» обнуляется, просьба о помощи снимается */
+export function enterSettlement(): void { writeMap({ idle: 0, help: null }); }
+/** сколько секунд календаря прошло на момент входа и как сдвинуть часы деревни (см. Game.calOff) */
+export function calendarOffset(saveTime: number, saveClock?: number): number {
+  const map = readMap(); return Math.max(map.clock, saveClock ?? 0) - saveTime;
+}

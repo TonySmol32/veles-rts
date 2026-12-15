@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mountain, Waves } from 'lucide-react';
-import { availableReveals, readMap, writeMap, type MapState, type Reveal, type Sid } from '../game/mapState';
+import { availableReveals, readMap, writeMap, yearOf, type MapState, type Reveal, type Sid } from '../game/mapState';
 import { hasSettlementSave } from '../game/enter';
+import { endYear } from '../game/worldSim';
+import type { WorldReport } from '../game/worldTypes';
+import { ConvoyLayer, HelpModal, ReportModal, SendDialog, VillageModal, YearPanel, useAlive } from './worldmap/WorldGame';
 import { describeMeta, readMeta } from '../game/saveStore';
 import { readWorldStats } from '../game/worldStats';
 import { OrnBand, SvgDefs } from './MainMenu';
 import { Treasury } from './worldmap/Treasury';
-import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, ROADS, TEXT, URLS, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState } from './worldmap/data';
+import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
 import { bootDone } from '../boot';
@@ -182,13 +185,21 @@ const introFocus = (m: MapState) => m.shown.includes('p3') || m.shown.includes('
 /* ---------- сама карта ---------- */
 export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (sid: Sid) => void }) {
   const [map, setMap] = useState<MapState>(() => readMap());
-  const stats = useMemo(() => readWorldStats(), []);
+  /* ---------- глобальная стратегия: годы, обозы, отчёты (game/worldSim.ts, ui/worldmap/WorldGame.tsx) ---------- */
+  const [statsKey, setStatsKey] = useState(0);
+  const stats = useMemo(() => readWorldStats(), [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [dlg, setDlg] = useState<null | { k: 'village'; sid: Sid } | { k: 'send'; sid: Sid; mode: 'cart' | 'squad' } | { k: 'help'; sid: Sid }>(null);
+  const [report, setReport] = useState<WorldReport | null>(null);
+  const [anim, setAnim] = useState<WorldReport | null>(null);
+  const alive = useAlive();
+  const refreshWorld = () => { setMap(readMap()); setStatsKey(k => k + 1); };
   const [loaded, setLoaded] = useState(false);
   const [imgReady, setImgReady] = useState(false);
   const [imgSrc, setImgSrc] = useState(URLS.hd);
   const [playing, setPlaying] = useState<Reveal | null>(null);
   const [sel, setSel] = useState<PlaceId | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const busy = !!anim || !!report;
   const [touched, setTouched] = useState(false);
   const [tex, setTex] = useState<Tex | null>(null);
   const timer = useRef<number | null>(null);
@@ -635,7 +646,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
   /* Esc: закрыть карточку, иначе назад */
   const esc = useRef<() => void>(() => {});
-  esc.current = () => { if (naming) return; if (sel) setSel(null); else onBack(); };
+  esc.current = () => { if (naming || anim) return; if (report) { setReport(null); return; } if (dlg) { setDlg(dlg.k === 'send' ? { k: 'village', sid: dlg.sid } : null); return; } if (sel) setSel(null); else onBack(); };
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.repeat) { e.preventDefault(); esc.current(); } };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
@@ -654,6 +665,24 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     markTouched();
   };
   const go = (sid: Sid) => { setLeaving(true); window.setTimeout(() => onEnter(sid), 650); };
+  /* «Пока вас не было»: отчёт о том, что изменилось в других градах, пока игрок был в поселении (его кладёт worldSim.leaveSettlement) */
+  useEffect(() => {
+    if (!loaded) return;
+    const r = readMap().report; if (!r) return;
+    const t = window.setTimeout(() => { setReport(r); setMap(writeMap({ report: null })); }, 1300);
+    return () => window.clearTimeout(t);
+  }, [loaded]);
+  /** «Конец года»: обозы выезжают, деревни проживают год; на карте — анимация, потом отчёт с цифрами */
+  const pressEnd = () => {
+    if (busy || naming || playing) return;
+    const r = endYear();
+    if (!r.ok) { setDlg({ k: 'help', sid: r.help }); refreshWorld(); return; }
+    setSel(null); setDlg(null); refreshWorld();
+    const mv = r.report.moves.find(m => !!m.hopFrom);
+    if (mv) { const a = POINTS[VILLAGE_POINT[mv.hopFrom]], b = POINTS[VILLAGE_POINT[mv.hopTo]]; api.current?.flyTo((a.x + b.x) / 2, (a.y + b.y) / 2, 1.9, 0.5, 0.5, 1.6); }
+    setAnim(r.report);
+    window.setTimeout(() => { if (!alive.current) return; setAnim(null); setReport(r.report); }, r.report.moves.length ? 4600 : 1300);
+  };
   const nameDone = (name: string) => {
     if (needName1) setMap(writeMap({ s1Name: name }));
     else if (needName2) setMap(writeMap({ s2Name: name }));
@@ -713,6 +742,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
             <radialGradient id="wm-ember-g"><stop offset="0" stopColor="#ffe9a6" stopOpacity="1" /><stop offset=".5" stopColor="#ffb040" stopOpacity=".7" /><stop offset="1" stopColor="#ff7a20" stopOpacity="0" /></radialGradient>
           </defs>
           {roads.map(id => <Road key={id} id={id} drawing={fresh(id)} />)}
+          {anim && <ConvoyLayer moves={anim.moves} dur={3.6} />}
         </svg>
 
         {/* --ms (обратный масштаб значков) живёт на этой обёртке: при зуме пересчитываются стили пяти точек,
@@ -763,6 +793,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           <p>{card.text}</p>
           {card.hint && <div className="wm-hintline">{card.hint}</div>}
           <div className="wm-card-actions">
+            {card.state === 'settled' && POINT_VILLAGE[card.id] && <button className="wm-btn" onClick={() => setDlg({ k: 'village', sid: POINT_VILLAGE[card.id]! })}>Дела града</button>}
             {card.sid ? <button className="wm-btn primary" onClick={() => go(card.sid!)}>{card.action}</button> : <button className="wm-btn" disabled={card.state === 'locked'} onClick={() => setSel(null)}>{card.state === 'locked' ? 'Путь закрыт' : 'Закрыть'}</button>}
           </div>
         </div>
@@ -770,6 +801,15 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
       {needName1 && <NameDialog title="Имя первого града" lead="Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса." onDone={nameDone} />}
       {needName2 && <NameDialog title="Имя нового града" lead="Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." onDone={nameDone} />}
+
+      {loaded && map.tutorialDone && !naming && (
+        <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.filter(c => !c.loaded).length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} />
+      )}
+      {anim && <div className="wm-yearbanner" key={anim.toClock}><span>Конец года</span><b>Год {yearOf(anim.fromClock)} → {yearOf(anim.toClock)}</b></div>}
+      {dlg?.k === 'village' && !anim && <VillageModal sid={dlg.sid} map={map} onClose={() => setDlg(null)} onSend={mode => setDlg({ k: 'send', sid: dlg.sid, mode })} onEnter={() => { setDlg(null); go(dlg.sid); }} refresh={refreshWorld} />}
+      {dlg?.k === 'send' && <SendDialog from={dlg.sid} mode={dlg.mode} onClose={() => setDlg({ k: 'village', sid: dlg.sid })} onDone={() => { refreshWorld(); setDlg({ k: 'village', sid: dlg.sid }); }} />}
+      {dlg?.k === 'help' && <HelpModal sid={dlg.sid} onClose={() => setDlg(null)} onEnter={() => { setDlg(null); go(dlg.sid); }} />}
+      {report && <ReportModal report={report} onClose={() => setReport(null)} />}
 
       <div className="wm-loader"><span>Земли Велеса…</span></div>
       <div className="wm-fade" />

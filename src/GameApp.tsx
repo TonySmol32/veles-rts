@@ -20,8 +20,11 @@ import { stylizeBuildingIcons } from './game/icons';
 import { FpsCounter } from './ui/FpsCounter';
 import { enableTutorialMap, resetMapConfig } from './game/defs';
 import { SKIP_TUT_KEY } from './game/tutorial';
-import { returnToMap } from './game/nav';
+import { requestReturnToMap } from './game/nav';
+import { ReturnToMapDialog } from './ui/ReturnToMap';
+import { initCalendar } from './game/ecoSnapshot';
 import { bootHold } from './boot';
+import { warmupImages } from './game/imageWarmup';
 import { resetWorldProgress } from './game/enter';
 import { SID_KEY, type Sid } from './game/mapState';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
@@ -76,9 +79,10 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
      иначе открыть меню. Когда меню уже открыто, Esc обрабатывает само меню (закрыть окно настроек / продолжить игру). */
   const escRef = useRef<(e: KeyboardEvent) => void>(() => {});
   escRef.current = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.repeat || menu) return;
+    if (e.key !== 'Escape' || e.repeat || (menu && !g.mapPrompt)) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    if (g.mapPrompt) { e.preventDefault(); e.stopImmediatePropagation(); g.mapPrompt = false; g.emit(); return; } // окно «Вернуться на карту?»
     if (g.over) return;
     const eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (g.uiHidden) { eat(); g.toggleUi(); return; } // интерфейс скрыт: Esc сначала возвращает его
@@ -132,8 +136,9 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
       {briefing && <StartScreen onStart={startGame} />}
       {g.over && <EndScreen g={g} />}
       {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
-        onMap={g.sid && g.started ? () => returnToMap(g) : undefined}
+        onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}
         onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
+      {g.mapPrompt && g.sid && <ReturnToMapDialog g={g} />}
     </div>
   );
 }
@@ -161,7 +166,9 @@ export default function GameApp() {
   const [tutorial] = useState(() => { try { return sessionStorage.getItem(LOAD_KEY) === null && sessionStorage.getItem(SKIP_TUT_KEY) !== '1'; } catch { return true; } });
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
   // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
-  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e))]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
+  // вместе с моделями и стилизацией иконок ждём картинки интерфейса (портреты, иконки, фон меню):
+  // их загрузка началась ещё при старте приложения (imageWarmup.ts), так что к первому кадру поселения они уже готовы
+  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e)), warmupImages()]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
     if (!ready) return;
     let g: Game | null = null;
@@ -173,6 +180,7 @@ export default function GameApp() {
       else if (boot.free) enableTutorialMap(true); // Первый Град: та же карта, но без сценария — играем дальше
       else resetMapConfig(); // обычный большой мир: снимаем обстановку обучения, если в этом окне её уже играли
       g = new Game(ref.current!); (window as any).__game = g; g.sid = boot.sid; g.onShown = () => requestAnimationFrame(() => setShown(true));
+      if (!loadId) initCalendar(g); // новая партия: год в поселении берётся из календаря мира
       if (loadId) { // продолжаем сохранённую партию: мир уже построен — накладываем сохранение поверх
         const data = boot.data;
         try { if (!data) throw new Error('сохранение не найдено или повреждено'); applySave(g, data); setResumed(true); }

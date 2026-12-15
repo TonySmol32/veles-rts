@@ -7,10 +7,12 @@ import { hasMapProgress, SID_KEY, VIEW_KEY } from './game/mapState';
 import { NEW_KEY, SKIP_TUT, prepareEnter, resetWorldProgress } from './game/enter';
 import { startGameMusic, startMapMusic } from './game/music';
 import { bootDone } from './boot';
+import { imagesReady } from './game/imageWarmup';
 
 /* Три экрана: главное меню → карта земель Велеса → игра (поселение).
    Меню и карта — лёгкие оболочки: пока они открыты, грузятся только React, меню, карта и её картинка.
    Код игры (three.js, мир, интерфейс), портреты, иконки и GLB-модели подтягиваются при входе в поселение или в обучение. */
+/* МНОГО-ДЕРЕВЕНЬ: enter(sid) принимает только 's1' | 's2' — расширить вместе с Sid */
 const GameApp = lazy(() => import('./GameApp'));
 type View = 'menu' | 'map' | 'game';
 
@@ -39,12 +41,18 @@ export default function App() {
     return () => { window.__velesGo = undefined; };
   }, []);
   /* Первый нарисованный кадр — заставку из index.html (src/boot.ts) можно убирать.
-     Карту убирает сам WorldMap: у неё своя анимация проявления, и заставка не должна
-     исчезнуть раньше карты. */
+     Но сначала ждём картинки интерфейса (фон меню, портреты, иконки зданий): их загрузка идёт
+     с самого старта (main.tsx → imageWarmup.ts), и заставка прикрывает её, чтобы меню открылось
+     сразу с фоном, а не проявлялось по частям. Ждём не дольше 6 с — при медленной сети картинки
+     догрузятся уже на экране. Карту убирает сам WorldMap: у неё своя анимация проявления. */
   useEffect(() => {
     if (view === 'map') return;
-    const id = requestAnimationFrame(() => requestAnimationFrame(bootDone));
-    return () => cancelAnimationFrame(id);
+    let on = true;
+    void imagesReady().then(() => {
+      if (!on) return;
+      requestAnimationFrame(() => requestAnimationFrame(bootDone));
+    });
+    return () => { on = false; };
   }, [view]);
 
   const launchNew = () => {

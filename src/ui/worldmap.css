@@ -312,3 +312,56 @@
 @media (prefers-reduced-motion: reduce) {
   .wm-rip, .wm-hz, .wm-sh, .wm-rays, .wm-mz, .wm-bil { animation: none !important; }
 }
+
+/* ===== глобальная стратегия: календарь, «Конец года», окна деревень, отчёт года ===== */
+.wm-year { left: 22px; bottom: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 18px 12px; min-width: 230px;
+  background: linear-gradient(180deg, rgba(34, 24, 16, .93), rgba(14, 10, 8, .94)); border: 1px solid #e8c26a88; border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 220, 150, .2); color: #f1e2bd; }
+.wm-year-cal { display: flex; align-items: baseline; gap: 8px; font-family: 'Podkova', Georgia, serif; font-size: 21px; }
+.wm-year-cal b { font-weight: 800; color: #f8e9c4; letter-spacing: .03em; }
+.wm-year-cal span { font-size: 16px; color: #d9c79a; }
+.wm-year-ico { font-size: 20px; }
+.wm-year-sub { font-size: 12.5px; color: #bda97c; }
+.wm-end { justify-content: center; width: 100%; font-weight: 700; background: linear-gradient(180deg, #b8372d, #6a0f0c); border-color: #f1cf86; padding: 8px 16px; }
+.wm-end.warn { background: linear-gradient(180deg, #d9a21f, #7a4a06); animation: wm-pulse-warn 1.2s ease-in-out infinite alternate; }
+.wm-end:disabled { opacity: .55; filter: grayscale(.4); cursor: default; }
+@keyframes wm-pulse-warn { from { box-shadow: 0 0 0 0 rgba(255, 190, 60, .0); } to { box-shadow: 0 0 18px 3px rgba(255, 190, 60, .7); } }
+.wm-yearbanner { position: absolute; z-index: 55; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; pointer-events: none; animation: wm-banner 4.4s ease both; font-family: 'Podkova', Georgia, serif; color: #f8e9c4; text-shadow: 0 3px 8px #000; }
+.wm-yearbanner span { display: block; font-size: 16px; letter-spacing: .4em; text-transform: uppercase; color: #e8c26a; }
+.wm-yearbanner b { display: block; font-size: 44px; font-weight: 800; }
+@keyframes wm-banner { 0% { opacity: 0; transform: translate(-50%, 14px); } 12%, 78% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -10px); } }
+.wm-foot { padding: 12px 24px 16px; border-top: 2px solid #15130f; background: rgba(0, 0, 0, .25); }
+.wm-foot-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.wm-h3 { margin: 16px 0 6px; font-family: 'Podkova', Georgia, serif; font-size: 17px; color: #f1cf86; }
+.wm-vgrid { display: flex; gap: 22px; flex-wrap: wrap; font-size: 15px; color: #eadfc6; margin: 8px 0 4px; }
+.wm-vgrid span { color: #bda97c; margin-right: 8px; }
+.wm-vgrid b { font-size: 20px; color: #fff3d2; }
+.wm-vgrid i { font-style: normal; color: #9c8f70; margin-left: 6px; font-size: 13px; }
+.wm-vgrid i.up, .wm-reptable .up { color: #8fe08f; } .wm-vgrid i.down, .wm-reptable .down { color: #ff8f84; }
+.wm-conv { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; margin-bottom: 6px; background: rgba(0, 0, 0, .28); border-left: 3px solid #e8c26a; font-size: 14.5px; }
+.wm-conv-sub { font-size: 12.5px; color: #bda97c; }
+.wm-moves { margin: 4px 0 8px; }
+.wm-move { display: flex; gap: 10px; padding: 7px 10px; margin-bottom: 5px; background: rgba(232, 194, 106, .08); border-left: 3px solid #e8c26a; font-size: 14.5px; }
+.wm-move > span { font-size: 20px; min-width: 40px; }
+.wm-move i { color: #bda97c; font-size: 13px; }
+.wm-warn { margin-top: 8px; padding: 7px 10px; border-left: 3px solid #e0a53a; background: rgba(224, 165, 58, .12); color: #ffe2a6; font-size: 13.5px; }
+.wm-warn.strong { border-left-color: #d4413a; background: rgba(212, 65, 58, .18); color: #ffd1cb; font-weight: 600; }
+.wm-send-route { display: flex; align-items: center; gap: 12px; font-size: 18px; color: #f8e9c4; flex-wrap: wrap; }
+.wm-send-route select { width: auto; min-width: 200px; }
+.wm-sendgrid { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.wm-sendrow { display: grid; grid-template-columns: 120px 1fr 74px; grid-template-areas: 'n r v' '. a a'; align-items: center; gap: 2px 10px; font-size: 14.5px; }
+.wm-sr-name { grid-area: n; display: flex; align-items: center; gap: 7px; } .wm-sr-name i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.wm-sendrow input[type=range] { grid-area: r; width: 100%; accent-color: #d4413a; }
+.wm-sendrow .wm-num { grid-area: v; width: 74px; padding: 4px 6px; background: #0e0b08; border: 1px solid #e8c26a66; color: #fff3d2; font: inherit; border-radius: 3px; }
+.wm-sr-av { grid-area: a; font-size: 12px; color: #9c8f70; }
+.wm-reptable { display: grid; grid-template-columns: minmax(90px, 1.3fr) repeat(5, 1fr); gap: 3px 12px; font-size: 14px; margin-top: 8px; color: #eadfc6; }
+.wm-reptable .hd { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: #bda97c; border-bottom: 1px solid #e8c26a33; padding-bottom: 3px; }
+.wm-reptable .r { text-align: right; font-variant-numeric: tabular-nums; } .wm-reptable .strong { color: #fff3d2; font-size: 15px; }
+.wm-reptable .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }
+.wm-rep-vil { padding-bottom: 6px; border-bottom: 1px solid #e8c26a22; }
+.wm-rep-vil:last-child { border-bottom: 0; }
+@media (max-width: 760px) {
+  .wm-year { left: 12px; bottom: 64px; padding: 6px 12px 8px; min-width: 0; gap: 3px; }
+  .wm-year-cal { font-size: 16px; } .wm-year-sub { font-size: 11px; }
+  .wm-reptable { grid-template-columns: 1.2fr repeat(5, .8fr); font-size: 12px; gap: 3px 6px; }
+  .wm-sendrow { grid-template-columns: 90px 1fr 60px; }
+}

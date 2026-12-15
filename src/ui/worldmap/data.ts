@@ -85,3 +85,14 @@ export interface Place {
   /** место стоит у правого края карты: подпись и карточку рисуем слева, чтобы не закрывать нарисованное рядом (водопад) */
   leftSide?: boolean;
 }
+
+/* ---------- глобальная стратегия: связь деревень с точками и тропами карты ----------
+   МНОГО-ДЕРЕВЕНЬ: новая деревня = новая точка в POINTS + запись здесь + тропа в ROADS + пара в mapState.LINKS. */
+export const VILLAGE_POINT: Record<Sid, PlaceId> = { s1: 'p1', s2: 'p2' };
+export const POINT_VILLAGE: Partial<Record<PlaceId, Sid>> = { p1: 's1', p2: 's2' };
+const ROAD_BETWEEN: { a: Sid; b: Sid; road: 'r12' | 'r23' }[] = [{ a: 's1', b: 's2', road: 'r12' }];
+/** тропа между соседними деревнями; rev — если идём от конца тропы к началу */
+export function roadBetween(from: Sid, to: Sid): { id: 'r12' | 'r23'; rev: boolean } | null {
+  for (const r of ROAD_BETWEEN) { if (r.a === from && r.b === to) return { id: r.road, rev: false }; if (r.b === from && r.a === to) return { id: r.road, rev: true }; }
+  return null;
+}

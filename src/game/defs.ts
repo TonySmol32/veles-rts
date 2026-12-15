@@ -147,6 +147,23 @@ export const DAY_LEN = 120; // секунд на сутки
 export const SEASON_DAYS = 3; // суток в сезоне
 export const SEASON_LEN = DAY_LEN * SEASON_DAYS; // 6 минут на сезон, год — 24 минуты
 export const START_HOUR = 8;
+/** Год = 4 сезона (24 минуты реального времени на скорости ×1). Календарь мира — в секундах от прибытия: год 1 — обучение. */
+export const YEAR_LEN = SEASON_LEN * 4;
+/** Сезонные множители добычи и расхода (одни и те же для игры и для подсчёта годов на карте земель — worldSim.ts).
+ *  Порядок сезонов: весна, лето, осень, зима. */
+export type SeasonKind = 'farm' | 'wood' | 'hunt' | 'fish' | 'eat' | 'grow' | 'move';
+export function seasonMulOf(kind: SeasonKind, season: number): number {
+  const s = ((Math.floor(season) % 4) + 4) % 4;
+  switch (kind) {
+    case 'farm': return [1.0, 1.35, 1.0, 0.18][s];
+    case 'wood': return [1, 1.1, 1, 0.8][s];
+    case 'hunt': return [1, 1, 1.1, 0.9][s];
+    case 'fish': return [1, 1.1, 1, 0.7][s];
+    case 'eat': return [1, 0.95, 1, 1.5][s];
+    case 'grow': return [1.2, 1, 0.9, 0.45][s];
+    case 'move': return [1, 1, 1, 0.9][s];
+  }
+}
 
 export const TRADE_PRICES: Partial<Record<Res, { buy: number; sell: number }>> = {
   food: { buy: 1.4, sell: 0.5 }, wood: { buy: 1.2, sell: 0.4 }, stone: { buy: 2, sell: 0.8 }, iron: { buy: 3.5, sell: 1.6 },

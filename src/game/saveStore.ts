@@ -1,6 +1,7 @@
 /* Хранилище сохранений (localStorage) без тяжёлых зависимостей: им пользуется лёгкое главное меню, пока код игры ещё не загружен. */
 import { SEASONS } from './defs';
 import { MAP_KEY, type Sid } from './mapState';
+import type { Eco } from './worldTypes';
 
 export const SAVE_VERSION = 1;
 export const SLOT_COUNT = 5;
@@ -22,6 +23,8 @@ export interface SaveMeta {
   sid?: Sid | null; label?: string;
   /** запасы, вместимость складов, прирост в минуту и число воинов — для общей статистики Велеса на карте мира */
   res?: Record<string, number>; cap?: Record<string, number>; rate?: Record<string, number>; army?: number;
+  /** для глобальной стратегии (worldSim.ts): жильё, воины по видам, снимок экономики и календарь мира на момент записи */
+  housing?: number; armyBy?: Record<string, number>; eco?: Eco; clock?: number;
 }
 
 

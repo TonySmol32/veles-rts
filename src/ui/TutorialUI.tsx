@@ -4,11 +4,10 @@ import type { Game } from '../game/game';
 import { WHO_TITLE, type Who } from '../game/tutorial';
 import { finishTutorial } from '../game/nav';
 import { OrnBand, SvgDefs } from './MainMenu';
-import woodcutter from '../assets/woodcutter.webp';
-import woman from '../assets/woman.webp';
-import druzhinnik from '../assets/druzhinnik.webp';
-import bandit from '../assets/bandit.webp';
-import militia from '../assets/militia.jpg';
+/* Портреты из src/assets (общий список — game/portraits.ts): Vite сам собирает их и ставит верные адреса,
+   а imageWarmup.ts скачивает их заранее, поэтому в диалоге обучения портрет появляется сразу. */
+import { PORTRAITS } from '../game/portraits';
+const { woodcutter, woman, druzhinnik, bandit, militia } = PORTRAITS;
 
 const PORTRAIT: Record<Who, string> = { peasant: woodcutter, lumberjack: woodcutter, militia, druzhinnik, bandit };
 

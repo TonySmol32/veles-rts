@@ -6,7 +6,15 @@
    ===================================================================== */
 import { composeIcon } from './iconStyle';
 
-const urls = import.meta.glob('../assets/icons/*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+/* Арты лежат в src/assets/icons и собираются через import.meta.glob: файлы попадают в сборку,
+   а адреса Vite считает от base ('./' — работает и в корне, и в подпапке GitHub Pages).
+   Добавили новый арт — допишите его имя сюда. */
+const ICON_NAMES = ['bashnya', 'chastokol', 'ferma', 'grad', 'izba', 'izba_volhva', 'kamenol', 'kapish', 'kazar', 'konush', 'lesop', 'ohot', 'oruj', 'paseka', 'remes', 'ribak', 'rinok', 'rudn', 'sklad', 'svyat', 'usad', 'vorota'];
+const ART = import.meta.glob<string>('../assets/icons/*.webp', { eager: true, query: '?url', import: 'default' });
+const urls: Record<string, string> = {};
+for (const n of ICON_NAMES) { const u = ART[`../assets/icons/${n}.webp`]; if (u) urls[`../assets/icons/${n}.webp`] = u; }
+/** Адреса исходных артов (до стилизации) — их заранее скачивает imageWarmup.ts, чтобы иконки в панели построек появлялись сразу. */
+export const ICON_ART_URLS: string[] = Object.values(urls);
 
 /** id здания → имя файла арта (без .webp) */
 const ICON_FILE: Record<string, string> = {

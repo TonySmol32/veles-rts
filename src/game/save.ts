@@ -4,6 +4,8 @@ import { DAY_LEN, START_RES, MAPCFG, type Res } from './defs';
 import { settlementName, type Sid } from './mapState';
 import { restoreEvent } from './story';
 import { releaseName, reserveName } from './names';
+import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
+import { calendarOffset } from './worldSim';
 import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, type SaveMeta } from './saveStore';
 export * from './saveStore';
 
@@ -33,6 +35,8 @@ interface BuildingSave {
 }
 export interface SaveData {
   v: number; uid: number;
+  /** календарь мира (с) на момент записи: по нему деревня встаёт на общий год при входе (worldSim.calendarOffset). В обучении не пишется. */
+  clock?: number;
   /** поселение (карта мира) и тип карты: main — основная, grad1 — обучающая карта без сценария («Первый Град») */
   sid?: Sid | null; map?: 'main' | 'grad1';
   time: number; speed: number; res: Record<string, number>; techs: string[];
@@ -91,6 +95,10 @@ function metaOf(g: Game, id: string): SaveMeta {
     zones: g.zonesOwned(),
     res: bag(g.res, 0), cap: bag(g.cap, 0), rate: bag(g.rate, 1),
     army: g.units.filter(u => !u.dead && u.isSoldier).length,
+    // глобальная стратегия: жильё, состав дружины, снимок экономики (по нему карта считает годы), календарь мира
+    housing: g.housing - (g.tut ? 12 : 0),
+    armyBy: g.units.reduce((a, u) => { if (!u.dead && u.isSoldier) a[u.kind] = (a[u.kind] ?? 0) + 1; return a; }, {} as Record<string, number>),
+    eco: g.tut ? undefined : ecoOf(g), clock: g.tut ? undefined : g.time + g.calOff,
   };
 }
 
@@ -124,7 +132,7 @@ export function snapshot(g: Game): SaveData {
   for (const k of NUM_KEYS) nums[k] = (g as any)[k];
   const c = g.cam;
   return {
-    v: SAVE_VERSION, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
+    v: SAVE_VERSION, clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
     stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
     objectives: g.objectives.map(o => o.items.map(i => i.done)),
     events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
@@ -149,6 +157,7 @@ export function applySave(g: Game, d: SaveData): void {
 
   // 2. общее состояние
   g.time = d.time; g.speed = d.speed || 1;
+  g.calOff = g.tut ? 0 : calendarOffset(d.time, d.clock); // общий календарь мира: год в поселении = год на карте
   g.res = { ...START_RES, ...d.res } as Record<Res, number>;
   g.techs = new Set(d.techs);
   for (const k of NUM_KEYS) if (typeof d.nums?.[k] === 'number') (g as any)[k] = d.nums[k];
@@ -247,6 +256,7 @@ export function applySave(g: Game, d: SaveData): void {
   g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
   g.seasonKey = -1; g.shForce = true; g.world.forestDirty = true;
   g.updateInvaders();
+  applyOffscreenWork(g); // что деревня добыла, пока игрока не было (лес, жилы)
   g.notify('Игра загружена', 'good', true);
   g.emit();
 }

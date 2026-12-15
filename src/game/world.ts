@@ -25,6 +25,8 @@ export const W = 160, H = 110, CS = 2, GW = 80, GH = 55;
 const BORDER_PX = 8;
 /** Сколько деревьев растёт (множитель плотности): ≈ вдвое меньше прежнего. */
 const FOREST_K = 1.05;
+/** Запас древесины Соснового бора (район 2 основной карты) в «деревьях по 42 ед.»: ≈5000 деревьев */
+const PINE_WOOD_TREES = 5000;
 /** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2.
  *  Камера держится в пределах 14–95 ед. (CAM_MIN_DIST / CAM_MAX_DIST). LOD0 — всё, что мы видим в центре кадра даже на самом дальнем зуме (≈118 ед.),
  *  LOD1 (тот же силуэт, меньше полигонов, с тенями) — до ≈195, LOD2 — только у самого горизонта, уже в дымке. Смена уровня в зоне, где игрок рассматривает карту, не происходит. */
@@ -822,6 +824,36 @@ export class World {
         const k2 = gk(Math.floor(sx / HC), Math.floor(sz / HC)); let a2 = grid.get(k2); if (!a2) grid.set(k2, a2 = []); a2.push(sib);
       }
     }
+    /* ---- Сосновый бор (районы карты земель, вторая карта): ~5000 «деревьев» древесины ----
+       МИР-ПОДСЧЁТ: PINE_WOOD_TREES — целевой запас Соснового бора в «деревьях» (1 дерево = 42 ед. древесины, как у ели).
+       Сначала бор добиваем густым вторым проходом (свой генератор случайных чисел, идёт ПОСЛЕ основного списка, поэтому номера
+       прежних деревьев и сохранения не ломаются), затем запас делится между всеми деревьями района поровну — геометрически
+       на участке столько стволов физически не помещается, поэтому каждому достаётся больше древесины. Лесорубы по-прежнему
+       рубят ствол за стволом, а лес не кончается годами. Ищите PINE_WOOD_TREES, если нужно поменять объём. */
+    if (!tut) {
+      const PINE_ZONE = 2, rp = rng(5150), PS = 0.8;
+      for (let gz = 1; gz < H - 1; gz += PS) for (let gx = 1; gx < W - 1; gx += PS) {
+        const x = gx + (rp() - 0.5) * PS * 0.9, z = gz + (rp() - 0.5) * PS * 0.9;
+        if (this.zoneAt(x, z) !== PINE_ZONE) continue;
+        const h = this.heightAt(x, z);
+        if (h < 0.35 || avoid.some(a => dist(x, z, a.x, a.z) < a.r)) continue;
+        const g = this.groveAt(x, z);
+        if (rp() > 0.55 * (0.25 + 1.6 * g)) continue;
+        const sp: Species = rp() < 0.94 ? 'elka' : 'bereza';
+        if (!free(x, z, sp)) continue;
+        const s = sp === 'bereza' ? 0.85 + rp() * 0.5 : (0.66 + rp() * 0.4) * (0.76 + 0.44 * g);
+        const clump = fbm(x * 0.13 + 40, z * 0.13 + 7, 31);
+        const hue = clamp((clump - 0.5) * 2.4 + (rp() - 0.5) * 0.9, -1, 1), val = clamp((rp() - 0.5) * 1.7 + (g - 0.5) * 0.3, -1, 1);
+        const base = sp === 'elka' ? 42 : 28;
+        const tr: Tree = { x, z, y: h - 0.05, s, rot: rp() * 6.28, kind: sp === 'elka' ? 'pine' : 'broad', sp, amt: base, max: base, zone: PINE_ZONE, idx: 0, gi: 0, variant: Math.floor(rp() * 3), hue, val, lod: 0, prot: false };
+        this.trees.push(tr);
+        const key = gk(Math.floor(x / HC), Math.floor(z / HC)); let a = grid.get(key); if (!a) grid.set(key, a = []); a.push(tr);
+      }
+      const pine = this.trees.filter(t => t.zone === PINE_ZONE && !t.prot);
+      const mul = pine.length ? Math.max(1, PINE_WOOD_TREES / pine.length) : 1;
+      for (const t of pine) { t.amt = t.max = Math.round(t.max * mul); }
+    }
+
     /* ---- Лес за краем карты (только картинка) ----
        Деревья выше по списку — настоящие, и их порядок, положение и номера не меняются (сохранения совместимы). Эти добавляются в самый конец,
        со своим генератором случайных чисел, и идут через ту же отсечку по камере, LOD и сезонную окраску, но в игровой логике не участвуют

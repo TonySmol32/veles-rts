@@ -1,7 +1,7 @@
 import { markS2Won } from './mapState';
 import * as THREE from 'three';
 import {
-  BDEFS, DAY_LEN, MAPCFG, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  BDEFS, DAY_LEN, MAPCFG, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
@@ -101,6 +101,10 @@ export class Game {
   /** границы районов, поделённые на звенья для частокола / ворот, и занятые звенья */
   walls!: WallGrid; wallSlots = new Map<string, Building>(); offModels?: () => void;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
+  /** МИР-ПОДСЧЁТ: длинное окно (~5 мин) поресурсного прихода/расхода по источникам — по нему карта земель считает доход за год (ecoSnapshot.ts) */
+  ecoHist: { s: number; f: Record<Res, Record<string, number>> }[] = [];
+  /** окно «Вернуться на карту?» с прогнозом на год (HUD.tsx) */
+  mapPrompt = false;
   srcFlow = {} as Record<Res, Record<string, number>>; srcHist: Record<Res, Record<string, number>>[] = [];
   princeRel = 40; princeCd = 0; truceUntil = 0; woodBoostUntil = 0; woodBoostMul = 1; fertileUntil = 0; fertileMul = 1;
   wardUntil = 0; blessUntil = 0; curseWood = 1; pactWood = 1; recipeBonus = 1; badHarvestUntil = 0;
@@ -364,21 +368,12 @@ export class Game {
 
   /* ---------- время, сезоны, свет ---------- */
   get hour() { return this.tut ? 10.5 : (START_HOUR + (this.time / DAY_LEN) * 24) % 24; } // в обучении время суток не меняется
-  get seasonF() { return this.tut ? 1.12 : this.time / SEASON_LEN; } // и сезон тоже (середина лета)
+  /** calOff — сдвиг календаря мира: в поселении год и сезон идут по общему календарю карты земель (см. worldSim.ts), а не по часам самого поселения */
+  calOff = 0;
+  get seasonF() { return this.tut ? 1.12 : (this.time + this.calOff) / SEASON_LEN; } // и сезон тоже (середина лета)
   get season() { return (Math.floor(this.seasonF) % 4) as 0 | 1 | 2 | 3; }
   get year() { return Math.floor(this.seasonF / 4) + 1; }
-  seasonMul(kind: 'farm' | 'wood' | 'hunt' | 'fish' | 'eat' | 'grow' | 'move') {
-    const s = this.season;
-    switch (kind) {
-      case 'farm': return [1.0, 1.35, 1.0, 0.18][s];
-      case 'wood': return [1, 1.1, 1, 0.8][s];
-      case 'hunt': return [1, 1, 1.1, 0.9][s];
-      case 'fish': return [1, 1.1, 1, 0.7][s];
-      case 'eat': return [1, 0.95, 1, 1.5][s];
-      case 'grow': return [1.2, 1, 0.9, 0.45][s];
-      case 'move': return [1, 1, 1, 0.9][s];
-    }
-  }
+  seasonMul(kind: SeasonKind) { return seasonMulOf(kind, this.season); }
   updateLighting(dt: number) {
     const h = this.hour; this.hourNow = h;
     const d = h < 4 ? 0 : h < 6 ? smooth(4, 6, h) : h < 18 ? 1 : h < 20 ? 1 - smooth(18, 20, h) : 0;
@@ -1261,6 +1256,7 @@ export class Game {
     for (const r of RES_LIST) tot[r.id] = this.hist.reduce((a, h) => a + h[r.id], 0) / this.hist.length * 60;
     for (const r of RES_LIST) this.rate[r.id] = tot[r.id];
     this.srcHist.push(this.srcFlow); if (this.srcHist.length > 60) this.srcHist.shift();
+    this.ecoHist.push({ s: this.season, f: this.srcFlow }); if (this.ecoHist.length > 300) this.ecoHist.shift();
     this.srcFlow = {} as Record<Res, Record<string, number>>;
     for (const r of RES_LIST) this.flow[r.id] = 0;
     for (const r of RES_LIST) this.hist[this.hist.length - 1][r.id] = this.hist[this.hist.length - 1][r.id];

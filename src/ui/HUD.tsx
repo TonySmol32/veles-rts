@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
-import { returnToMap } from '../game/nav';
+import { requestReturnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate } from './common';
 import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake, EyeOff } from 'lucide-react';
@@ -250,7 +250,7 @@ export function EndScreen({ g }: { g: Game }) {
           <div className="flex flex-wrap gap-2">{RES_LIST.map(r => <span key={r.id} className="chip px-2 py-1 text-xs flex items-center gap-1"><ResIcon r={r.id} size={14} />{Math.floor(s.produced[r.id] ?? 0)}</span>)}</div>
         </div>
         <div className="flex justify-center gap-3 mt-6">
-          {win && g.sid && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => returnToMap(g)}>На карту земель</button>}
+          {win && g.sid && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => requestReturnToMap(g)}>На карту земель</button>}
           {(!win || !g.sid) && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>Играть снова</button>}
           {win && <button className="btn !px-6" onClick={() => { g.over = null; g.paused = false; g.emit(); }}>Продолжить играть</button>}
         </div>

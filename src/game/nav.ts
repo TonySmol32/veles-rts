@@ -17,7 +17,8 @@
 
 import type { Game } from './game';
 import { autosave, autosaveGuard, writeSave } from './save';
-import { VIEW_KEY, writeMap } from './mapState';
+import { FIRST_CLOCK, VIEW_KEY, writeMap } from './mapState';
+import { leaveSettlement } from './worldSim';
 import { deleteSave } from './saveStore';
 import { bootHold } from '../boot';
 
@@ -42,15 +43,25 @@ function goMap(): void {
 /** «Вернуться на карту»: поселение сохраняется в своём слоте (постройки, жители, ресурсы — всё как есть) */
 export function returnToMap(g: Game): void {
   if (g.over === 'win') g.over = null; // победа уже записана на карте; иначе автосохранение пропустило бы партию
-  if (g.sid && g.started) { autosave(g); writeMap({ current: g.sid }); }
+  if (g.sid && g.started) {
+    autosave(g); writeMap({ current: g.sid });
+    // календарь мира догоняет время, проведённое в поселении; остальные деревни проживают эти годы без игрока (worldSim.ts)
+    leaveSettlement(g.sid, g.time + g.calOff);
+  }
   goMap();
+}
+/** Кнопки «На карту» / «Вернуться на карту» сначала спрашивают игрока и показывают прогноз деревни на год (ui/ReturnToMap.tsx) */
+export function requestReturnToMap(g: Game): void {
+  if (!g.sid || !g.started) return;
+  g.mapPrompt = true; g.emit();
 }
 
 /** Конец обучения («Начать приключение» или «Пропустить»): обучающий лагерь становится Первым Градом — его состояние сохраняется, открывается карта.
  *  Если обучение пропущено (g = null), Первый Град будет основан с нуля при первом входе. */
 export function finishTutorial(g: Game | null): void {
   deleteSave('s1'); deleteSave('s2');
-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, shown: [], current: 's1' });
+  // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
+  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null });
   if (g) { g.sid = 's1'; writeSave(g, 's1', true); }
   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
   goMap();
