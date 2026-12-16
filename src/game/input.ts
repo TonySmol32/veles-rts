@@ -219,6 +219,7 @@ export class Input {
   startPlacing(id: string) {
     this.cancelPlacing();
     const def = BDEFS[id]; if (!def) return;
+    if (!this.g.tut && !this.g.isUnlocked(id)) { this.g.notify('Эта постройка пока недоступна', 'warn'); return; }
     if (this.g.tut) this.placeRot = 0;
     this.placing = def; this.attackMode = false; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
     if (this.touchMode) this.centerMouse();

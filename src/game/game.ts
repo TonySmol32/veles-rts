@@ -1,7 +1,7 @@
 import { markS2Won } from './mapState';
 import * as THREE from 'three';
 import {
-  BDEFS, DAY_LEN, MAPCFG, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  BASE_BUILDINGS, BDEFS, DAY_LEN, MAPCFG, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
@@ -88,7 +88,7 @@ export class Game {
   events: GameEvent[] = [];
   flags: Record<string, any> = { leshy: 'unmet' };
   stats = { kills: {} as Record<string, number>, built: {} as Record<string, number>, trained: 0, lost: 0, starved: 0, remote: 0, captured: 0, peakPop: 0, produced: {} as Record<Res, number>, eventsDone: 0, builtRemote: 0 };
-  objectives: { stage: number; title: string; items: { id: string; text: string; done: boolean }[] }[] = [];
+  objectives: { stage: number; title: string; items: { id: string; text: string; done: boolean; vis?: boolean; gated?: boolean }[] }[] = [];
   stageIdx = 0;
   icons: Record<string, string> = {};
   version = 0;
@@ -777,6 +777,7 @@ export class Game {
     }
     for (const u of [...b.workers]) this.unassign(u);
     for (const u of b.builders) { u.order = { type: 'none' }; }
+    for (const u of b.repairers) { u.order = { type: 'none' }; u.flags.repairing = false; }
     this.puff(b.x, 1.5, b.z, 'dust', 16);
     if (voluntary) sfx.onCancelBuild(b); else sfx.onCollapse(b);
     this.scene.remove(b.group);
@@ -907,6 +908,20 @@ export class Game {
       b.bar.visible = true; setBar(b.bar, b.progress, 'prog');
       return;
     }
+    if (b.repairReq) { // ремонт идёт, пока рядом работает хотя бы один крестьянин; без него — ждёт, пока кто-то из свободных придёт
+      b.repairers = b.repairers.filter(u => !u.dead && u.order.type === 'repair' && u.order.target === b);
+      const act = b.repairers.filter(u => u.flags.repairing).length;
+      if (act > 0) {
+        b.hp = Math.min(b.maxHp, b.hp + (b.maxHp / (b.def.time * 1.3)) * Math.pow(Math.min(act, 3), 0.85) * dt);
+        if (Math.random() < dt * 2.5) this.puff(b.x + (Math.random() - 0.5) * b.w * CS * 0.8, 0.8 + Math.random(), b.z + (Math.random() - 0.5) * b.h * CS * 0.8, 'dust', 1);
+      }
+      if (b.hp >= b.maxHp - 0.01) {
+        b.hp = b.maxHp; b.repairReq = false;
+        for (const u of b.repairers) { u.order = { type: 'none' }; u.flags.repairing = false; }
+        b.repairers = [];
+        this.puff(b.x, 2, b.z, 'gold', 8); this.notify(`${b.def.name} отремонтировано`, 'good'); this.emit();
+      }
+    }
     if (b.queue.length) {
       const q = b.queue[0];
       q.t = Math.min(q.total, q.t + dt);
@@ -948,6 +963,33 @@ export class Game {
     }
     b.bar.visible = b.selected || b.hp < b.maxHp * 0.99;
     if (b.bar.visible) setBar(b.bar, b.hp / b.maxHp);
+  }
+
+  /* ---------- какие постройки открыты: сначала шесть основных, остальные открывает сюжет (story.ts → unlockBuilding); закрытые видны в меню серыми ---------- */
+  isUnlocked(id: string): boolean {
+    return BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market');
+  }
+
+  /* ---------- ремонт: нужен свободный крестьянин — он приходит к зданию и чинит его не мгновенно ---------- */
+  repairCost(b: Building): Cost {
+    const frac = 1 - b.hp / b.maxHp, c: Cost = {};
+    for (const [k, v] of Object.entries(b.def.cost)) c[k as Res] = Math.ceil((v as number) * frac * 0.5);
+    if (Object.values(c).every(v => !v)) c.wood = 1;
+    return c;
+  }
+  /** Заказать ремонт. Возвращает текст ошибки или null. Ресурсы списываются сразу, здание чинится, пока рядом работает крестьянин. */
+  requestRepair(b: Building): string | null {
+    if (!b.done || b.dead) return 'Здание ещё не достроено';
+    if (b.repairReq) return 'Ремонт уже идёт';
+    if (b.hp >= b.maxHp * 0.99) return 'Здание целое';
+    const cost = this.repairCost(b);
+    if (!this.canAfford(cost)) return 'Не хватает ресурсов для ремонта';
+    const v = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u)).sort((a, c) => dist(a.x, a.z, b.x, b.z) - dist(c.x, c.z, b.x, b.z))[0];
+    if (!v) return 'Нет свободных крестьян: освободите работника — он придёт чинить';
+    this.pay(cost, 'repair'); b.repairReq = true;
+    v.order = { type: 'repair', target: b }; v.path = []; v.flags.building = false; v.flags.fleeing = false; v.ws = 'seek';
+    this.notify(`${v.name} идёт чинить «${b.def.name}»`, 'info');
+    return null;
   }
 
   /* ---------- работники ---------- */
@@ -1063,7 +1105,7 @@ export class Game {
   }
   /** Отмена стройки: здание убирается, ресурсы возвращаются (полностью, если стройка не начиналась; иначе 75% от неизрасходованной доли). */
   cancelBuild(b: Building) {
-    if (b.done || b.dead) return;
+    if (b.done || b.dead || this.tut) return; // в обучении стройку не отменить
     const frac = b.progress < 0.01 ? 1 : 0.75 * (1 - b.progress);
     for (const u of b.builders) { u.flags.building = false; u.path = []; u.state = 'idle'; if (u.flags.lastBuild === b) u.flags.lastBuild = null; }
     this.refund(b.def.cost, frac);

@@ -6,6 +6,8 @@ import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate } from './common';
 import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake, EyeOff } from 'lucide-react';
 import { OrnBand, SvgDefs } from './MainMenu';
+import { DialogueBox } from './DialogueBox';
+import { DOCK_H } from './Panels';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
@@ -101,7 +103,6 @@ export function Objectives({ g }: { g: Game }) {
 }
 function MissionObjectives({ g }: { g: Game }) {
   const [open, setOpen] = useState(true);
-  const cur = g.objectives[Math.min(g.stageIdx, g.objectives.length - 1)];
   const doneStages = g.objectives.filter((_, i) => i < g.stageIdx);
   return (
     <div className="vm-obj pointer-events-auto">
@@ -111,12 +112,13 @@ function MissionObjectives({ g }: { g: Game }) {
       {open && (
         <div className="vm-obj-body">
           {doneStages.map(st => <div key={st.stage} className="it done"><i /><span>{st.title}</span></div>)}
-          {g.stageIdx < g.objectives.length && (
-            <div>
-              <div className="stage">{cur.title}</div>
-              {cur.items.map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
+          {/* текущий этап + этапы, чьи задания уже открыл сюжет (например, «разбойники» идут параллельно с развитием) */}
+          {g.objectives.map((st, i) => (i === g.stageIdx || (i > g.stageIdx && st.items.some(it => it.gated && it.vis !== false && !it.done))) && (
+            <div key={st.stage}>
+              <div className="stage">{st.title}</div>
+              {st.items.filter(it => it.vis !== false).map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
             </div>
-          )}
+          ))}
           <div className="sep">
             <div className="vt">Условия победы</div>
             {VICTORY.map(v => { const ok = v.check(g); return <div key={v.id} className={`it ${ok ? 'done' : ''}`}><i /><span>{v.text}</span></div>; })}
@@ -157,7 +159,18 @@ export function AttackAlert({ g, compact = false }: { g: Game; compact?: boolean
   );
 }
 
+/** Событие в виде диалога: говорит крестьянин / посланец / Хозяин Рощи, внизу — варианты ответа. Камера не двигается, игра ждёт ответа. */
+export function EventDialog({ g, ev }: { g: Game; ev: GameEvent }) {
+  const opts = ev.options.map((o, i) => ({
+    label: o.label, sub: o.sub, cost: o.need ? <CostRow cost={o.need} g={g} /> : undefined,
+    disabled: !!o.need && !g.canAfford(o.need), onPick: () => resolveEvent(g, ev, i),
+  }));
+  const bottom = typeof window !== 'undefined' && window.innerWidth < 900 ? 70 : DOCK_H + 16;
+  return <DialogueBox key={ev.id} who={ev.who!} name={ev.name} kicker={ev.title} text={ev.text} options={opts} bottom={bottom} />;
+}
+
 export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
+  if (ev.who) return <EventDialog g={g} ev={ev} />;
   const left = ev.expire !== undefined ? Math.max(0, ev.expire - g.time) : null;
   const tone = { good: '#7ee08a', bad: '#ff8a6a', neutral: '#e8c26a', mystic: '#b8a8ff' }[ev.kind];
   return (

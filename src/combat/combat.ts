@@ -79,6 +79,8 @@ export interface CombatHost {
 /* ---------------- вспомогательное ---------------- */
 export const isBig = (u: Unit) => (u.def.scale ?? 1) >= 1.2;
 const hasRig = (u: Unit) => !!u.parts.rig && u.kind !== 'leshy';
+/** неподвижные цели (тотем разбойников): удар их не отбрасывает и не роняет — иначе столб «прыгал» и падал от каждого удара */
+const isStatic = (u: Unit) => u.kind === 'totem';
 export const hittable = (u: Unit) => !u.dead && (u.cb.phase === 'free' || u.cb.phase === 'swing');
 const pick = <T,>(a: T[], r: number) => a[Math.min(a.length - 1, Math.floor(r * a.length))];
 const rr = (h: CombatHost, [a, b]: [number, number]) => a + (b - a) * h.rand();
@@ -170,7 +172,7 @@ export function applyDamage(h: CombatHost, att: Unit | null, vic: Unit, dmg: num
   h.spark(vic.x, vic.y + vic.bodyH * 0.65, vic.z, 4, 0xffe9b0);
   h.popup(vic, String(Math.max(1, Math.round(dmg))), vic.team === 'player' ? '#ff8a7a' : '#ffe08a');
   if (vic.hp <= 0) { vic.hp = 0; die(h, vic, att, !!o.launch || (!!att && isBig(att) && !isBig(vic))); return; }
-  if (o.launch && !isBig(vic) && !vic.flags.noKnock) knockDown(h, vic, att); // noKnock — «стойкий» (дружинник в сюжетной схватке): с ног не сбить
+  if (o.launch && !isBig(vic) && !vic.flags.noKnock && !isStatic(vic)) knockDown(h, vic, att); // noKnock — «стойкий» (дружинник в сюжетной схватке): с ног не сбить
 }
 
 function slide(u: Unit, from: Unit | null, dist: number, T: number) {
@@ -181,9 +183,10 @@ function slide(u: Unit, from: Unit | null, dist: number, T: number) {
 export function die(h: CombatHost, u: Unit, killer: Unit | null, launch: boolean) {
   const c = u.cb;
   u.dead = true; c.phase = 'dying'; c.t = 0; c.plan = null; u.target = null;
-  if (killer) { u.rot = yawTo(u, killer); killer.cb.stats.kills++; } // падает «от» убийцы
+  if (killer) { if (!isStatic(u)) u.rot = yawTo(u, killer); killer.cb.stats.kills++; } // падает «от» убийцы
   const big = !!killer && isBig(killer);
-  slide(u, killer, launch ? (big ? TUNING.flyDistBig : TUNING.flyDist) : 0.3, launch ? TUNING.flyTime : 0.4);
+  if (isStatic(u)) launch = false;
+  if (!isStatic(u)) slide(u, killer, launch ? (big ? TUNING.flyDistBig : TUNING.flyDist) : 0.3, launch ? TUNING.flyTime : 0.4);
   let name = 'fall';
   if (hasRig(u)) {
     const list = (u.female ? DEATH_FEMALE : DEATH_MALE).filter(n => hasNativeClip(u.female, n));
@@ -197,6 +200,7 @@ export function die(h: CombatHost, u: Unit, killer: Unit | null, launch: boolean
 }
 
 export function knockDown(h: CombatHost, u: Unit, att: Unit | null) {
+  if (isStatic(u)) return;
   const c = u.cb;
   c.plan = null; c.phase = 'fly'; c.t = 0;
   if (att) u.rot = yawTo(u, att);

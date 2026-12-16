@@ -1,10 +1,10 @@
 /* ===== Карта земель Велеса — большая, живая, перетаскиваемая ===== */
-@property --v-p1 { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --v-p2 { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --v-p3 { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --v-p4 { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --v-mt { syntax: '<length>'; inherits: true; initial-value: 0px; }
-@property --v-wf { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --v-p1 { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --v-p2 { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --v-p3 { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --v-p4 { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --v-mt { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --v-wf { syntax: '<length>'; inherits: false; initial-value: 0px; }
 
 .wm-root {
   position: absolute; inset: 0; overflow: hidden; background: #04090e; color: #efe6d2;
@@ -16,8 +16,7 @@
 /* мир: система координат 1400×781 (как в POINTS/ROADS). Масштабируется камерой через transform.
    --v-* — радиусы «просветов» в завесе тумана: растут плавно, когда открывается очередное место */
 .wm-world { position: absolute; left: 0; top: 0; width: 1400px; height: 781px; transform-origin: 0 0; --ms: 1; background-size: 100% 100%;
-  will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  transition: --v-p1 3.2s cubic-bezier(.25, .7, .2, 1), --v-p2 3.2s cubic-bezier(.25, .7, .2, 1), --v-p3 3.2s cubic-bezier(.25, .7, .2, 1), --v-p4 3.2s cubic-bezier(.25, .7, .2, 1), --v-mt 3.2s cubic-bezier(.25, .7, .2, 1), --v-wf 3.2s cubic-bezier(.25, .7, .2, 1); }
+  will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .wm-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; opacity: 0; transition: opacity 1.2s ease; image-rendering: auto; }
 .wm-img.on { opacity: 1; }
 .wm-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
@@ -83,7 +82,13 @@
     radial-gradient(circle calc(var(--v-p4) + 1px) at 772px 356px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-mt) + 1px) at 1150px 118px, transparent 50%, #000 100%),
     radial-gradient(circle calc(var(--v-wf) + 1px) at 1362px 398px, transparent 50%, #000 100%);
-  -webkit-mask-composite: source-in; mask-composite: intersect; }
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+  /* ПРИЧИНА тормозов при раскрытии нового места: радиусы «просветов» (--v-*) раньше анимировались на .wm-world и наследовались (inherits: true) —
+     каждый кадр 3 секунды пересчитывались стили ВСЕГО поддерева карты (тропы, дымка, маркеры), а маска завесы из семи градиентов
+     перерисовывалась на полном разрешении мира. Теперь переменные живут только на завесе (inherits: false), меняются ступенями
+     (≈13 раз в секунду — для мягкого тумана незаметно) и слой изолирован через contain. */
+  contain: layout paint style;
+  transition: --v-p1 3.2s steps(40, end), --v-p2 3.2s steps(40, end), --v-p3 3.2s steps(40, end), --v-p4 3.2s steps(40, end), --v-mt 3.2s steps(40, end), --v-wf 3.2s steps(40, end); }
 .wm-veil-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 19, 31, .36), rgba(8, 19, 31, .5)); }
 .wm-veil-haze { position: absolute; inset: 0; overflow: hidden; }
 .wm-hz { position: absolute; left: 0; top: 0; width: calc(100% + var(--tile)); height: 100%; background-repeat: repeat; background-size: var(--tile) var(--tile); }
@@ -464,3 +469,7 @@
 .xfer-on .wm-pt.xf-from .wm-dia { border-color: #ffe7a8; }
 .xfer-on .wm-pt.xf-from .wm-label { border-color: #ffe7a8; }
 @media (max-width: 760px) { .wm-xbanner { top: 62px; gap: 8px; padding: 8px 10px; } .wm-xb-ico { display: none; } .wm-xb-txt { font-size: 12.5px; } .wm-send-route { grid-template-columns: 1fr; } .wm-swap { justify-self: center; transform: rotate(90deg); } }
+
+/* пока открывается новое место (камера летит, туман расступается), фоновые слои стоят: дымка, рябь, тени облаков и бегущие штрихи троп — их кадры не нужны, а сил хватает на главное */
+.wm-busy .wm-mist .wm-bil, .wm-busy .wm-mist .wm-mz, .wm-busy .wm-rip, .wm-busy .wm-sh, .wm-busy .wm-hz, .wm-busy .wm-water.breath { animation-play-state: paused; }
+.wm-busy .wm-road:not(.draw) .wm-road-line, .wm-busy .wm-road:not(.draw) .wm-road-glow2 { animation-play-state: paused; }

@@ -11,6 +11,7 @@ import { describeMeta, readMeta } from '../game/saveStore';
 import { villageName } from '../game/worldSim';
 import { readWorldStats } from '../game/worldStats';
 import { OrnBand, SvgDefs } from './MainMenu';
+import { DialogueBox } from './DialogueBox';
 import { Treasury } from './worldmap/Treasury';
 import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState, type RoadId } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
@@ -246,9 +247,10 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
   const settled1 = !!map.s1Name, settled2 = !!map.s2Name;
-  const needName1 = loaded && map.tutorialDone && !map.s1Name && map.shown.includes('p1') && !playing && pending.length === 0;
-  const needName2 = loaded && map.s2Won && !map.s2Name && map.shown.includes('p2') && !playing && pending.length === 0; // сперва доигрывается раскрытие Белого Хребта, потом просим имя
-  const naming = needName1 || needName2;
+  const tipMarket = loaded && map.tutorialDone && map.shown.includes('p1') && !map.marketTip && !playing && pending.length === 0; // сперва крестьянин говорит про рынок, потом просим имя
+  const needName1 = loaded && map.tutorialDone && !map.s1Name && map.shown.includes('p1') && !!map.marketTip && !playing && pending.length === 0;
+  const needName2 = loaded && (map.s2Won || !!map.councilDone) && !map.s2Name && map.shown.includes('p2') && !playing && pending.length === 0; // сперва доигрывается раскрытие Белого Хребта, потом просим имя
+  const naming = needName1 || needName2 || tipMarket;
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
   const places = useMemo<Record<PlaceId, Place>>(() => {
@@ -771,12 +773,12 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   return (
     <div
       ref={rootRef}
-      className={`wm-root ${loaded ? 'ready' : ''} ${leaving ? 'leaving' : ''} ${xfer ? 'xfer-on' : ''} ${dlg || report || naming ? 'frozen' : ''}`}
+      className={`wm-root ${loaded ? 'ready' : ''} ${leaving ? 'leaving' : ''} ${xfer ? 'xfer-on' : ''} ${dlg || report || naming ? 'frozen' : ''} ${playing ? 'wm-busy' : ''}`}
       onContextMenu={e => e.preventDefault()}
       onClick={e => { if (justDragged.current) return; if ((e.target as HTMLElement).closest('button,[data-ui],.wm-label')) return; setSel(null); }}
     >
       <SvgDefs />
-      <div ref={worldRef} className="wm-world" style={{ backgroundImage: `url(${URLS.mini})`, ...veil }}>
+      <div ref={worldRef} className="wm-world" style={{ backgroundImage: `url(${URLS.mini})` }}>
         {/* три ступени: HD → средняя → мини; если HD не декодировалась (слабый телефон/старый браузер), карта всё равно будет */}
         <img ref={imgRef} className={`wm-img ${imgReady ? 'on' : ''}`} src={imgSrc} alt="Карта земель Велеса" draggable={false} decoding="async"
           onLoad={e => {
@@ -807,7 +809,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         {tex && <Mist kind="top" mask={URLS.fogTop} tiles={tex.top} />}
 
         {/* завеса тумана над неоткрытыми землями: «просветы» растут вокруг открытых мест */}
-        <div className="wm-veil" aria-hidden>
+        <div className="wm-veil" aria-hidden style={veil as React.CSSProperties}>
           <div className="wm-veil-shade" />
           {tex?.veil[0] && <div className="wm-veil-haze"><div className="wm-hz a" style={{ backgroundImage: `url(${tex.veil[0]})` }} />{tex.veil[1] && <div className="wm-hz b" style={{ backgroundImage: `url(${tex.veil[1]})` }} />}</div>}
         </div>
@@ -874,8 +876,11 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         </div>
       )}
 
+      {tipMarket && <DialogueBox who="peasant" kicker="Первый град" z={95} bottom={28}
+        text="Староста, глянь на карту: в нашем первом граде побережье — самое место для рынка! Мы сможем торговать с большой землёй и с проплывающими судами и зарабатывать серебро. А серебро — это люди: на него снарядим отряды для захвата новых земель и будем платить им жалованье. Рынок ставится только на берегу — не забудь, когда войдёшь в град."
+        options={[{ label: 'Понял, староста', sub: 'Рынок откроется в Первом Граде.', onPick: () => setMap(writeMap({ marketTip: true })) }]} />}
       {needName1 && <NameDialog title="Имя первого града" lead="Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса." onDone={nameDone} />}
-      {needName2 && <NameDialog title="Имя нового града" lead="Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." onDone={nameDone} />}
+      {needName2 && <NameDialog title="Имя нового града" lead={map.s2Won ? "Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." : "Совет градов собрался. Град у рощи уже стоит и крепнет — дадим ему имя. Но новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть. Разобьём разбойников — и дороги откроются."} onDone={nameDone} />}
 
       {loaded && map.tutorialDone && !naming && (
         <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.filter(c => !c.loaded).length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} onTransfer={startTransfer} transferOn={!!xfer} />

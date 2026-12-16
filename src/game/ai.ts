@@ -263,6 +263,20 @@ function villagerAI(g: Game, u: Unit, dt: number) {
       if (!b.builders.includes(u)) b.builders.push(u);
       return;
     }
+    case 'repair': {
+      const b = o.target as Building;
+      if (!b || b.dead || !b.repairReq) { u.order = { type: 'none' }; u.flags.repairing = false; return; }
+      const gap = Math.hypot(Math.max(0, Math.abs(u.x - b.x) - b.w * CS / 2), Math.max(0, Math.abs(u.z - b.z) - b.h * CS / 2));
+      if (gap > 1.7) { // идёт к зданию
+        u.flags.repairing = false;
+        if (!u.path.length) { const sp = buildSpot(g, u, b); moveTo(g, u, sp.x, sp.z); if (!u.path.length) { u.x = lerp(u.x, b.x, 0.02); } }
+        const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle';
+        return;
+      }
+      u.flags.repairing = true; u.state = 'work'; face(u, b.x, b.z, dt); // на месте — чинит
+      if (!b.repairers.includes(u)) b.repairers.push(u);
+      return;
+    }
     case 'capture': {
       const m = u.path.length ? stepMove(g, u, dt) : false;
       if (m) { u.state = 'walk'; return; }
@@ -294,6 +308,13 @@ function villagerAI(g: Game, u: Unit, dt: number) {
   }
   if (u.wanderT <= 0) {
     u.wanderT = 1 + rnd() * 2;
+    // здание ждёт ремонта — свободный крестьянин идёт чинить
+    let rb: Building | null = null, rd = 80 * 80;
+    for (const b of g.buildings) {
+      if (!b.done || b.dead || !b.repairReq || b.repairers.length >= 2 || g.zones[b.zone].owner !== 1) continue;
+      const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2; if (d < rd) { rd = d; rb = b; }
+    }
+    if (rb) { u.order = { type: 'repair', target: rb }; return; }
     let best: Building | null = null, bd = 80 * 80;
     for (const b of g.buildings) {
       if (b.done || b.dead || b.builders.length >= 3) continue;

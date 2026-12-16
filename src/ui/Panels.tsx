@@ -241,14 +241,16 @@ export function BuildPanel({ g }: { g: Game }) {
                   <div className="grid grid-cols-3 gap-1.5">
                     {ids.map(id => {
                       const d = BDEFS[id];
-                      const afford = g.canAfford(d.cost);
+                      const locked = !g.tut && !g.isUnlocked(id); // закрытые постройки видны, но серые и недоступные
+                      const afford = !locked && g.canAfford(d.cost);
                       return (
                         <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}
-                          onClick={() => (placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
-                          className={`${g.tut?.highlight === id ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${afford ? '' : 'opacity-55 saturate-50'}`}
+                          onClick={() => (locked ? g.notify('Эта постройка пока недоступна', 'warn') : placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
+                          className={`${g.tut?.highlight === id ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${locked ? 'opacity-40 grayscale cursor-not-allowed' : afford ? '' : 'opacity-55 saturate-50'}`}
                           style={{ background: '#16231f' }}>
                           {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
                           <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
+                          {locked && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none" style={{ textShadow: '0 1px 2px #000' }}>🔒</div>}
                         </button>
                       );
                     })}
@@ -485,7 +487,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
   const free = g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
   const up = { wood: 40 * b.level, stone: 20 * b.level } as Record<Res, number>;
   const canUp = b.done && b.level < 3 && !g.tut; // в обучении улучшения зданий недоступны
-  const dem = () => { if (b.type === 'townhall') return; g.refund(d.cost, 0.5); g.destroyBuilding(b, true); };
+  const dem = () => { if (b.type === 'townhall' || g.tut) return; /* в обучении здания не разбирают */ g.refund(d.cost, 0.5); g.destroyBuilding(b, true); };
   return (
     <div className="flex gap-3.5 h-full">
       <div className="shrink-0 space-y-1">
@@ -499,7 +501,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
           <div className="space-y-1">
             <div className="text-xs text-slate-300">{d.desc}</div>
             <Bar v={b.progress} color="#e8c26a" h={14} label={`Строится ${Math.floor(b.progress * 100)}%`} />
-            <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>✕ Отменить стройку</button>
+            {!g.tut && <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>✕ Отменить стройку</button>}
             <div className="text-xs text-slate-400">Строителей: {b.builders.filter(u => u.flags.building).length}. {g.free === 0 && !b.builders.length ? <span className="text-red-300">Нет свободных крестьян!</span> : 'Свободные крестьяне придут сами; или ПКМ по стройке.'}</div>
           </div>
         ) : (
@@ -568,11 +570,11 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                 for (const [k, v] of Object.entries(d.cost)) repairCost[k] = Math.ceil((v as number) * damageFrac * 0.5);
                 if (Object.values(repairCost).every(v => v === 0)) repairCost.wood = 1;
                 return (
-                  <Tip tip={<div>Восстановить здоровье здания до максимума<div className="mt-1"><CostRow cost={repairCost} g={g} /></div></div>}>
-                    <button className={`btn !text-xs ${g.canAfford(repairCost) ? '' : 'off'}`} onClick={() => {
-                      if (!g.canAfford(repairCost)) return g.notify('Не хватает ресурсов для ремонта', 'warn');
-                      g.pay(repairCost); b.hp = b.maxHp; g.puff(b.x, 2, b.z, 'gold', 8); g.notify(`${d.name} отремонтировано`, 'good'); g.emit();
-                    }}>🔧 Ремонт <CostRow cost={repairCost} g={g} size={11} /></button>
+                  <Tip tip={<div>Свободный крестьянин придёт к зданию и починит его — не мгновенно. Ресурсы уходят сразу.<div className="mt-1"><CostRow cost={repairCost} g={g} /></div></div>}>
+                    <button className={`btn !text-xs ${b.repairReq || !g.canAfford(repairCost) ? 'off' : ''}`} onClick={() => {
+                      if (b.repairReq) return g.notify('Ремонт уже идёт', 'warn');
+                      const e = g.requestRepair(b); if (e) g.notify(e, 'warn'); g.emit();
+                    }}>{b.repairReq ? <>🔧 Идёт ремонт…</> : <>🔧 Ремонт <CostRow cost={repairCost} g={g} size={11} /></>}</button>
                   </Tip>
                 );
               })()}
@@ -584,7 +586,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                   }}><ArrowUpCircle size={14} /> Улучшить <CostRow cost={up} g={g} size={11} /></button>
                 </Tip>
               )}
-              {b.type !== 'townhall' && <button className="btn red !text-xs" onClick={dem}><Trash2 size={13} /> Разобрать (50%)</button>}
+              {b.type !== 'townhall' && !g.tut && <button className="btn red !text-xs" onClick={dem}><Trash2 size={13} /> Разобрать (50%)</button>}
             </div>
           </>
         )}

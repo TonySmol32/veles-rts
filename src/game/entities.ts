@@ -12,7 +12,7 @@ import { newCombatState, type CombatState } from '../combat/combat';
 const BODY_R: Record<string, number> = { wolf: 0.3, boar: 0.32, bear: 0.55, leshy: 0.8, deer: 0.3 };
 
 export type Team = 'player' | 'enemy' | 'wild';
-export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard'; target?: any; x?: number; z?: number; zone?: number; fx?: number; fz?: number }
+export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard' | 'repair'; target?: any; x?: number; z?: number; zone?: number; fx?: number; fz?: number }
 
 let uid = 1;
 /** Счётчик id юнитов и зданий: сохранения выставляют его перед созданием сущности, чтобы она получила прежний id (см. save.ts) */
@@ -143,6 +143,8 @@ export class Building {
   /** игровое время достройки (для троп между домами, см. villagepaths.ts); −1 — ещё не достроено */
   doneAt = -1;
   workers: Unit[] = []; builders: Unit[] = [];
+  /** ремонт заказан (ресурсы уплачены) и крестьяне, которые чинят здание */
+  repairReq = false; repairers: Unit[] = [];
   group = new THREE.Group();
   model!: THREE.Group; scaffold: THREE.Group;
   bar = makeBar(2.4);

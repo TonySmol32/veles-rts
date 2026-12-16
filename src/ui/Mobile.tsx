@@ -179,10 +179,10 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                 </div>
                 <div className="overflow-y-auto grid grid-cols-3 min-[480px]:grid-cols-4 min-[640px]:grid-cols-6 min-[860px]:grid-cols-8 gap-1.5">
                   {list.map(id => {
-                    const d = BDEFS[id], afford = g.canAfford(d.cost);
+                    const d = BDEFS[id], locked = !g.tut && !g.isUnlocked(id), afford = !locked && g.canAfford(d.cost);
                     return (
                       <button key={id} onClick={() => { g.input.startPlacing(id); setBuildOpen(false); }}
-                        className={`rounded-lg overflow-hidden border border-amber-200/25 text-left flex flex-col active:brightness-125 ${afford ? '' : 'opacity-60'}`} style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
+                        className={`rounded-lg overflow-hidden border border-amber-200/25 text-left flex flex-col active:brightness-125 ${locked ? 'opacity-40 grayscale' : afford ? '' : 'opacity-60'}`} style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
                         {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-2xl">🏠</div>}
                         <div className="bg-black/70 px-1 py-1 flex-1">
                           <div className="text-[11px] leading-tight font-semibold truncate">{d.name}</div>

@@ -15,10 +15,16 @@ import menuBg from '../assets/menu-bg.webp';
 import { PORTRAITS } from './portraits';
 import { ICON_ART_URLS } from './icons';
 
+/* ПРИЧИНА «портреты прогружаются не сразу»: прогретые картинки жили только внутри промиса и после загрузки терялись —
+   сборщик мусора забирал элементы Image, а вместе с ними браузер выбрасывал из памяти и сам ресурс с декодированным кадром.
+   Когда интерфейс потом создавал свой <img> с тем же адресом (портрет работника в панели здания), браузеру приходилось
+   заново доставать файл из кэша и декодировать 512×512 — отсюда «проявление» портрета. Теперь картинки держатся за ссылку. */
+const keep: HTMLImageElement[] = [];
+
 /** скачать и декодировать одну картинку; ошибка сети не должна ломать ожидание */
 function load(src: string): Promise<void> {
   return new Promise(resolve => {
-    const img = new Image();
+    const img = new Image(); keep.push(img);
     img.decoding = 'async';
     let settled = false;
     const finish = () => { if (!settled) { settled = true; resolve(); } };

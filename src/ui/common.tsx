@@ -41,7 +41,7 @@ export function Portrait({ kind, prof = 'free', seed = 0, size = 64, gold = fals
   const src = IMG[k];
   return (
     <div className={`wc-frame ${gold ? 'gold' : ''} shrink-0`} style={{ width: size, height: size }}>
-      {src ? <img src={src} alt={kind} draggable={false} /> : <div className="w-full h-full flex items-center justify-center" style={{ fontSize: size * 0.55 }}>{k === 'deer' ? '🦌' : k === 'boar' ? '🐗' : k === 'totem' ? '🗿' : '❔'}</div>}
+      {src ? <img src={src} alt={kind} draggable={false} decoding="sync" /> : <div className="w-full h-full flex items-center justify-center" style={{ fontSize: size * 0.55 }}>{k === 'deer' ? '🦌' : k === 'boar' ? '🐗' : k === 'totem' ? '🗿' : '❔'}</div>}
       {hp !== undefined && <div className="absolute left-0 right-0 bottom-0 h-1.5 bg-black/70"><div className="h-full" style={{ width: `${Math.max(0, hp) * 100}%`, background: hp > 0.5 ? '#5ee05e' : hp > 0.25 ? '#e0c04e' : '#e05e4e' }} /></div>}
     </div>
   );

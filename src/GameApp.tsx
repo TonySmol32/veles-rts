@@ -29,6 +29,7 @@ import { resetWorldProgress } from './game/enter';
 import { SID_KEY, type Sid } from './game/mapState';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
 import { isDialogOpen } from './ui/dialog';
+import { showMarketIntro } from './game/story';
 
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
@@ -49,6 +50,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
     } catch { /* ignore */ }
   }, [g]);
   useEffect(() => { g.tut?.start(); }, [g]);
+  useEffect(() => { if (g.sid === 's1' && !g.tut) showMarketIntro(g); }, [g]); // Первый Град: крестьянин говорит про рынок на побережье (один раз)
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
