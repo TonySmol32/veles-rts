@@ -30,8 +30,8 @@ interface Props {
   onRes: (r: Res) => void; onPop: () => void; onLands: () => void; onDip: () => void; onMenu: () => void;
 }
 
-const Fab = ({ icon, label, on, onClick, gold }: { icon: React.ReactNode; label: string; on?: boolean; onClick: () => void; gold?: boolean }) => (
-  <button onClick={onClick} className={`fab pointer-events-auto ${on ? 'on' : ''} ${gold ? 'gold' : ''}`}>{icon}<span>{label}</span></button>
+const Fab = ({ icon, label, on, onClick, gold, pulse }: { icon: React.ReactNode; label: string; on?: boolean; onClick: () => void; gold?: boolean; pulse?: boolean }) => (
+  <button onClick={onClick} className={`fab pointer-events-auto ${on ? 'on' : ''} ${gold ? 'gold' : ''} ${pulse ? 'tut-pulse' : ''}`}>{icon}<span>{label}</span></button>
 );
 
 export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: Props) {
@@ -162,7 +162,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                 )}
                 <div className="flex gap-1.5">
                   <Fab icon={<MoreHorizontal size={22} />} label="Ещё" on={moreOpen} onClick={() => { setMoreOpen(!moreOpen); setBuildOpen(false); }} />
-                  <Fab gold icon={<Hammer size={22} />} label="Строить" on={buildOpen} onClick={() => { setBuildOpen(!buildOpen); setMoreOpen(false); }} />
+                  <Fab gold pulse={g.hasHighlight && !buildOpen} icon={<Hammer size={22} />} label="Строить" on={buildOpen} onClick={() => { setBuildOpen(!buildOpen); setMoreOpen(false); }} />
                 </div>
               </div>
             </div>
@@ -181,8 +181,8 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                   {list.map(id => {
                     const d = BDEFS[id], locked = !g.tut && !g.isUnlocked(id), afford = !locked && g.canAfford(d.cost);
                     return (
-                      <button key={id} onClick={() => { g.input.startPlacing(id); setBuildOpen(false); }}
-                        className={`rounded-lg overflow-hidden border border-amber-200/25 text-left flex flex-col active:brightness-125 ${locked ? 'opacity-40 grayscale' : afford ? '' : 'opacity-60'}`} style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
+                      <button key={id} onClick={() => { g.seeBuilding(id); g.input.startPlacing(id); setBuildOpen(false); }}
+                        className={`${g.isHighlighted(id) ? 'tut-pulse' : ''} rounded-lg overflow-hidden border border-amber-200/25 text-left flex flex-col active:brightness-125 ${locked ? 'opacity-40 grayscale' : afford ? '' : 'opacity-60'}`} style={{ background: 'linear-gradient(180deg,#2a3b2a,#17231a)' }}>
                         {g.icons[id] ? <img src={g.icons[id]} className="w-full aspect-[4/3] object-cover" draggable={false} /> : <div className="aspect-[4/3] flex items-center justify-center text-2xl">🏠</div>}
                         <div className="bg-black/70 px-1 py-1 flex-1">
                           <div className="text-[11px] leading-tight font-semibold truncate">{d.name}</div>

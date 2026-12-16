@@ -45,6 +45,8 @@ export function returnToMap(g: Game): void {
   if (g.over === 'win') g.over = null; // победа уже записана на карте; иначе автосохранение пропустило бы партию
   // «совет градов» (задание в Граде у рощи): игрок вышел на карту земель
   if (g.sid === 's2' && g.flags.councilCalled && !g.flags.councilDone) { g.flags.councilDone = true; writeMap({ councilDone: true }); }
+  // побывали у рощи и что-то построили — на карте можно назвать град (страховка: обычно флаг уже выставил story.updateStory)
+  if (g.sid === 's2' && g.started && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) { g.flags.s2Built = true; writeMap({ s2Built: true }); }
   if (g.sid && g.started) {
     autosave(g); writeMap({ current: g.sid });
     // календарь мира догоняет время, проведённое в поселении; остальные деревни проживают эти годы без игрока (worldSim.ts)
@@ -63,7 +65,7 @@ export function requestReturnToMap(g: Game): void {
 export function finishTutorial(g: Game | null): void {
   deleteSave('s1'); deleteSave('s2');
   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null });
+  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, s2Built: false, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null });
   if (g) { g.sid = 's1'; writeSave(g, 's1', true); }
   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
   goMap();

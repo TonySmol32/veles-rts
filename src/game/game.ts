@@ -13,7 +13,7 @@ import { M, add, cm, boxG, cylG } from './models';
 import { makeBuildingModel, buildingFile, buildingModelReady, makeVelesIdol, IDOL_FILE } from './buildings';
 import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
-import { initStory, updateStory, type GameEvent } from './story';
+import { initStory, updateStory, checkWarehouse, type GameEvent } from './story';
 import { Tutorial } from './tutorial';
 import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
@@ -557,6 +557,8 @@ export class Game {
     this.flow[r] += real;
     if (Math.abs(real) > 1e-9) { const m = (this.srcFlow[r] ??= {}); m[tag] = (m[tag] ?? 0) + real; }
     if (amt > 0) this.stats.produced[r] = (this.stats.produced[r] ?? 0) + real;
+    // впервые упёрлись в потолок запасов — сюжет (story.checkWarehouse) откроет склад. Духи и серебро склад не расширяет — они не в счёт
+    if (amt > 0.01 && real < amt - 0.01 && this.res[r] >= this.cap[r] - 0.01 && !this.flags.capHit && !this.tut && r !== 'spirit' && r !== 'silver') this.flags.capHit = r;
     if (wx !== undefined && real >= 1) this.floatText(wx, wz!, `+${Math.round(real)}`, RES_LIST.find(x => x.id === r)!.color, r);
     return real;
   }
@@ -876,6 +878,7 @@ export class Game {
     b.builders.forEach(u => { if (u.order.type === 'build') u.order = { type: 'none' }; u.flags.building = false; });
     b.builders = [];
     this.stats.built[b.type] = (this.stats.built[b.type] ?? 0) + 1;
+    if (this.flags.hl?.[b.type]) delete this.flags.hl[b.type]; // построили — подсвечивать больше не нужно
     if (b.zone !== 0 && b.def.cat === 'economy') this.stats.builtRemote++;
     if (b.def.needs === 'water') b.spot = this.findFishSpot(b);
     this.recalcCaps();
@@ -969,6 +972,11 @@ export class Game {
   isUnlocked(id: string): boolean {
     return BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market');
   }
+  /** постройка только что открыта сюжетом и ещё не «замечена» игроком: в меню строительства она подсвечена (flags.hl) */
+  isHighlighted(id: string): boolean { return !!this.flags.hl?.[id] && this.isUnlocked(id); }
+  /** игрок заметил подсвеченную постройку (нажал на неё) — подсветка гаснет */
+  seeBuilding(id: string) { if (this.flags.hl?.[id]) { delete this.flags.hl[id]; this.emit(); } }
+  get hasHighlight(): boolean { return !!this.flags.hl && Object.keys(this.flags.hl).some(id => this.isUnlocked(id)); }
 
   /* ---------- ремонт: нужен свободный крестьянин — он приходит к зданию и чинит его не мгновенно ---------- */
   repairCost(b: Building): Cost {
@@ -1339,6 +1347,7 @@ export class Game {
     this.fogT -= dt;
     if (this.fogT <= 0) { this.fogT = 0.35; this.updateFog(); }
     updateStory(this, dt);
+    checkWarehouse(this); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
     this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.updateInvaders(); }
   }
 

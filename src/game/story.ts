@@ -1,5 +1,7 @@
 import type { Game } from './game';
 import { MAPCFG, type Cost } from './defs';
+import { writeMap } from './mapState';
+import { MARKET_TALK } from './dialogTexts';
 import { Unit } from './entities';
 import { orderMove } from './ai';
 import { dist } from './util';
@@ -65,10 +67,10 @@ export const VICTORY = [
 
 /** набег, который пока некуда выпустить (нет допустимой точки появления) — ждёт, пока она появится */
 export interface PendingRaid { type: 'raid' | 'small' | 'wolf'; n: number }
-export interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number; councilAt?: number; pending?: PendingRaid[] }
+export interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number; councilAt?: number; pending?: PendingRaid[]; cool?: Record<string, number> }
 
 export function initStory(g: Game) {
-  (g as any).story = { t: 0, chk: 0, nextEvent: 150, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [] } as StoryState;
+  (g as any).story = { t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
   g.objectives = STAGES.map((s, i) => ({ stage: i, title: s.title, items: s.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
 }
 
@@ -93,7 +95,8 @@ export function pushEvent(g: Game, ev: GameEvent) {
 }
 
 /* ---------- открытие построек ---------- */
-export function unlockBuilding(g: Game, id: string) { (g.flags.unlock ??= {})[id] = true; }
+/** Открыть постройку и подсветить её в меню строительства (подсветка гаснет, когда игрок нажмёт на неё — Game.seeBuilding) */
+export function unlockBuilding(g: Game, id: string) { (g.flags.unlock ??= {})[id] = true; (g.flags.hl ??= {})[id] = true; }
 
 /** Точка рядом с (cx, cz), где можно появиться налётчику (не наша земля, не неразведанная, не вода). Сама (cx, cz) уже проверена. */
 function landPoint(g: Game, cx: number, cz: number, r: number): { x: number; z: number } {
@@ -173,13 +176,19 @@ function wolfPack(g: Game): boolean {
   return true;
 }
 
-/* ---------- случайные события (говорит крестьянин — староста решает, что делать) ---------- */
+/* ---------- случайные события (говорят люди между собой, вслух — игрок решает, как поступить) ---------- */
+/** Случайные события редки: первое — не раньше, чем через 8 минут игры, дальше — раз в 7–11 минут. Волки и неурожай, кроме того, имеют свой долгий «отдых»
+    (EVENT_COOL), поэтому подряд и часто они прийти не могут. */
+const EVENT_FIRST = 480;
+const EVENT_GAP = (): number => 420 + Math.random() * 240;
+const EVENT_COOL: Record<string, number> = { wolfpack: 1500, badharvest: 2100, forestgift: 700 };
+const cooled = (g: Game, id: string) => g.time >= (((g as any).story as StoryState).cool?.[id] ?? 0);
 function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => GameEvent }[] {
   return ([
     {
-      id: 'wolfpack', w: 3, ok: g.buildings.length > 3 && g.time > 200, make: () => ({
+      id: 'wolfpack', w: 1, ok: g.buildings.length > 5 && g.time > 700 && cooled(g, 'wolfpack'), make: () => ({
         id: 'wolfpack', title: 'Волки у околицы', icon: '🐺', kind: 'bad', who: 'peasant',
-        text: 'Староста, беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что прикажешь делать?',
+        text: 'Беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что будем делать?',
         options: [
           { label: 'Дать отпор', sub: 'Три волка нападут. Нужны воины. Шкуры — трофеи.', act: () => launch(g, { type: 'wolf', n: 3 }) },
           { label: 'Бросить стае мяса (−30 еды)', sub: 'Волки наедятся и уйдут.', need: { food: 30 }, act: () => g.notify('Волки ушли, получив мясо.', 'info') },
@@ -199,9 +208,9 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
       }),
     },
     {
-      id: 'badharvest', w: 2, ok: g.season !== 3 && (g.stats.built.farm ?? 0) > 0 && g.time > 200, make: () => ({
+      id: 'badharvest', w: 1, ok: g.season !== 3 && (g.stats.built.farm ?? 0) > 0 && g.time > 800 && cooled(g, 'badharvest'), make: () => ({
         id: 'badharvest', title: 'Плохой урожай', icon: '🌾', kind: 'bad', who: 'peasant',
-        text: 'Староста, с урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?',
+        text: 'С урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?',
         options: [
           { label: 'Выделить семена (−25 еды, −10 дерева)', sub: 'Посевы пересеют — урожай удастся спасти.', need: { food: 25, wood: 10 }, act: () => g.notify('Посевы пересеяны. Беда миновала.', 'info') },
           { label: 'Потерпеть', sub: 'Еда с ферм −45% на 2 минуты.', act: () => { g.badHarvestUntil = g.time + 120; g.notify('Плохой урожай: фермы дают меньше 2 минуты.', 'warn'); } },
@@ -227,6 +236,7 @@ function randomEvent(g: Game) {
   const tot = pool.reduce((a, e) => a + e.w, 0); let r = Math.random() * tot; let pick = pool[0];
   for (const e of pool) { r -= e.w; if (r <= 0) { pick = e; break; } }
   s.lastEv = pick.id;
+  (s.cool ??= {})[pick.id] = g.time + (EVENT_COOL[pick.id] ?? 0);
   pushEvent(g, pick.make());
 }
 
@@ -234,14 +244,14 @@ function randomEvent(g: Game) {
 function shoreEvent(): GameEvent {
   return {
     id: 'shoreTalk', title: 'Побережье', icon: '🎣', kind: 'good', who: 'peasant',
-    text: 'Староста, глянь на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Давай поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.',
+    text: 'Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.',
     options: [{ label: 'Построим пристань', sub: 'Открыта постройка: Рыбацкая пристань.', act: () => g0.notify('Открыта постройка: Рыбацкая пристань', 'good') }],
   };
 }
 function berryEvent(): GameEvent {
   return {
     id: 'berryTalk', title: 'Ягодная поляна', icon: '🐝', kind: 'good', who: 'peasant',
-    text: 'Староста, посмотри, сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой, его и торговцам продать можно, и духов задобрить.',
+    text: 'Сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой: его и торговцам продать можно, и духов задобрить.',
     options: [{ label: 'Заведём пасеку', sub: 'Открыта постройка: Пасека.', act: () => g0.notify('Открыта постройка: Пасека', 'good') }],
   };
 }
@@ -252,7 +262,7 @@ const TRIBUTE = 40;
 function tributeEvent(g: Game): GameEvent {
   return {
     id: 'tribute', title: 'Дань разбойникам', icon: '🗡️', kind: 'bad', who: 'bandit',
-    text: 'Слышь, староста! Эти тропы — владения атамана Кудеяра, и всякий, кто здесь обживается, платит дань. Серебром. Не заплатишь — придём сами, и от твоих изб останется один пепел.',
+    text: 'Слушайте все! Эти тропы — владения атамана Кудеяра, и всякий, кто здесь обживается, платит дань. Серебром. Не заплатите — придём сами, и от ваших изб останется один пепел.',
     options: [
       { label: `Заплатить дань (${TRIBUTE} серебра)`, sub: 'Набегов не будет 3 минуты. Дальше шайка снова придёт за данью.', need: { silver: TRIBUTE }, act: () => { g.truceUntil = Math.min(g.time + 900, Math.max(g.time, g.truceUntil) + 180); g.notify('Посланец взял серебро и ушёл. Набегов не будет три минуты.', 'info'); } },
       { label: 'Отказать', sub: 'Разбойники не прощают отказа — скоро жди налёта.', act: () => { const s = (g as any).story as StoryState; s.smallAt = g.time + 50; g.notify('Посланец плюнул под ноги: «Ждите гостей».', 'bad'); } },
@@ -262,24 +272,41 @@ function tributeEvent(g: Game): GameEvent {
 function councilEvent(): GameEvent {
   return {
     id: 'council', title: 'Совет градов', icon: '🏛️', kind: 'neutral', who: 'peasant',
-    text: 'Староста, одним нам не потянуть: и разбойники у порога, и зверь, и дальние земли ждут. Надо созывать совет градов. Выйди на карту земель Велеса — там решим, как жить дальше, и дадим имя нашему граду.',
+    text: 'Одним нам не потянуть: и разбойники у порога, и зверь в лесу, и дальние земли ждут. Надо созывать совет градов. Выйдем на карту земель Велеса — там и решим, как нам жить дальше.',
     options: [{ label: 'Отправимся на карту земель', sub: 'Меню (Esc) → «На карту земель».', act: () => g0.notify('Откройте меню (Esc) и выберите «На карту земель».', 'info') }],
   };
 }
-/** первое появление в Первом Граде: крестьянин говорит о рынке на побережье */
+/** первое появление в Первом Граде: крестьянин говорит о рынке; рынок подсвечивается в меню строительства */
 export function marketIntroEvent(): GameEvent {
   return {
     id: 'marketIntro', title: 'Рынок на берегу', icon: '⚖️', kind: 'good', who: 'peasant',
-    text: 'Староста, пока вокруг тихо, подумай о рынке. Он теперь открыт для постройки, но ставить его можно только на побережье: к берегу пристают суда, и торговля пойдёт бойко. Серебро нам очень пригодится — на него снарядим людей для захвата земель.',
-    options: [{ label: 'Хорошо, построим на берегу', sub: 'Рынок — в списке построек (только у воды).', act: () => g0.notify('Рынок можно строить только на побережье.', 'info') }],
+    text: MARKET_TALK.game,
+    options: [{ label: 'Построим рынок на берегу', sub: 'Рынок подсвечен в меню строительства.', act: () => g0.notify('Рынок можно ставить у воды — он подсвечен в меню строительства.', 'info') }],
   };
 }
-export function showMarketIntro(g: Game) { g0 = g; if (!g.flags.marketIntro) { g.flags.marketIntro = true; pushEvent(g, marketIntroEvent()); } }
+export function showMarketIntro(g: Game) { g0 = g; if (!g.flags.marketIntro) { g.flags.marketIntro = true; (g.flags.hl ??= {}).market = true; pushEvent(g, marketIntroEvent()); } }
+
+/** Склад: первый раз упёрлись в потолок запасов — крестьянин говорит, что хранить негде, и склад открывается (подсвечен в меню строительства) */
+function warehouseEvent(): GameEvent {
+  return {
+    id: 'warehouseTalk', title: 'Негде хранить', icon: '📦', kind: 'good', who: 'peasant',
+    text: 'Закрома полны до краёв — новое добро класть некуда, и оно пропадает. Нам негде хранить товары! Нужен склад: тогда и запасов станет больше, и рабочие не будут возвращаться с полными руками.',
+    options: [{ label: 'Построим склад', sub: 'Открыта постройка: Склад (+150 к вместимости запасов).', act: () => g0.notify('Открыта постройка: Склад', 'good') }],
+  };
+}
+/** Вызывается каждый игровой тик из Game (и в «Первом Граде» тоже): склад открывается, когда игрок впервые упёрся в потолок какого-нибудь ресурса */
+export function checkWarehouse(g: Game) {
+  if (!g.flags.capHit || g.flags.warehouseTalk || g.tut || !g.started || g.over) return;
+  if (g.events.some(e => e.who)) return; // идёт другой диалог — подождём
+  g0 = g;
+  g.flags.warehouseTalk = true; unlockBuilding(g, 'warehouse');
+  pushEvent(g, warehouseEvent());
+}
 
 function raidEvent(g: Game): GameEvent {
   return {
     id: 'raid', title: 'Набег разбойников!', icon: '🪓', kind: 'bad', who: 'peasant',
-    text: 'Староста, дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?',
+    text: 'Дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?',
     options: [
       { label: 'К бою!', sub: 'Налёт: 7 разбойников (с атаманом).', act: () => launch(g, { type: 'raid', n: 7 }) },
       { label: 'Откупиться (60 серебра)', sub: 'Разбойников придёт только 4.', need: { silver: 60 }, act: () => launch(g, { type: 'raid', n: 4 }) },
@@ -289,7 +316,7 @@ function raidEvent(g: Game): GameEvent {
 function smallRaidEvent(g: Game, n: number): GameEvent {
   return {
     id: 'smallraid', arg: n, title: 'Дань за покой', icon: '🗡️', kind: 'bad', who: 'bandit',
-    text: `Эй, староста! Срок вышел — дань давай. А не дашь, так наша шайка из ${n} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)`,
+    text: `Срок вышел — дань подавайте! А не дадите, так наша шайка из ${n} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)`,
     options: [
       { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => launch(g, { type: 'small', n }) },
       { label: 'Откупиться (35 серебра)', sub: 'Шайка повернёт обратно.', need: { silver: 35 }, act: () => g.notify('Разбойники взяли серебро и ушли.', 'info') },
@@ -324,6 +351,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'tribute': return tributeEvent(g);
     case 'council': return councilEvent();
     case 'marketIntro': return marketIntroEvent();
+    case 'warehouseTalk': return warehouseEvent();
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
 }
@@ -355,6 +383,11 @@ export function updateStory(g: Game, dt: number) {
     g.flags.shoreTalk = true; g.flags.pierOpen = true; unlockBuilding(g, 'pier'); pushEvent(g, shoreEvent());
   } else if (g.zones[1].owner === 1 && !g.flags.berryTalk && !talking) {
     g.flags.berryTalk = true; g.flags.apiaryOpen = true; unlockBuilding(g, 'apiary'); pushEvent(g, berryEvent());
+  }
+  // Град у рощи: первая достроенная постройка — на карте земель можно дать месту имя и сделать его градом (передача припасов между градами)
+  if (g.sid === 's2' && !g.flags.s2Built && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) {
+    g.flags.s2Built = true; writeMap({ s2Built: true });
+    g.notify('Первая постройка готова! На карте земель этому месту можно дать имя — оно станет градом, и между градами пойдут припасы.', 'good', true);
   }
   // построили пасеку — к поселению пришёл посланец разбойников
   if (has(g, 'apiary') && !g.flags.banditsMet && !talking && g.events.length === 0 && !g.over) {
@@ -452,7 +485,7 @@ export function updateStory(g: Game, dt: number) {
   }
   // случайные события
   if (g.time > s.nextEvent && g.events.length < 2 && !g.over) {
-    s.nextEvent = g.time + 170 + Math.random() * 90;
+    s.nextEvent = g.time + EVENT_GAP();
     randomEvent(g);
   }
   // условия победы

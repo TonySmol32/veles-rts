@@ -214,8 +214,9 @@ export function BuildPanel({ g }: { g: Game }) {
     <div className="shrink-0 flex justify-end items-end" style={{ width: BUILD_SIDE }}>
       {collapsed ? (
         <button onClick={() => setCol(false)} title="Развернуть меню строительства"
-          className="panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition">
+          className={`${g.hasHighlight ? 'tut-pulse' : ''} panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition`}>
           <Hammer size={14} /> Строительство
+          {g.hasHighlight && <span className="text-[11px] font-sans font-semibold text-amber-100/90">· новая постройка</span>}
           {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
           <ChevronUp size={16} className="text-amber-200/80" />
         </button>
@@ -245,12 +246,13 @@ export function BuildPanel({ g }: { g: Game }) {
                       const afford = !locked && g.canAfford(d.cost);
                       return (
                         <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}
-                          onClick={() => (locked ? g.notify('Эта постройка пока недоступна', 'warn') : placing === id ? g.input.cancelPlacing() : g.input.startPlacing(id))}
-                          className={`${g.tut?.highlight === id ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${locked ? 'opacity-40 grayscale cursor-not-allowed' : afford ? '' : 'opacity-55 saturate-50'}`}
+                          onClick={() => { g.seeBuilding(id); if (locked) g.notify('Эта постройка пока недоступна', 'warn'); else if (placing === id) g.input.cancelPlacing(); else g.input.startPlacing(id); }}
+                          className={`${g.tut?.highlight === id || g.isHighlighted(id) ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${locked ? 'opacity-40 grayscale cursor-not-allowed' : afford ? '' : 'opacity-55 saturate-50'}`}
                           style={{ background: '#16231f' }}>
                           {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
                           <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
                           {locked && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none" style={{ textShadow: '0 1px 2px #000' }}>🔒</div>}
+                          {g.isHighlighted(id) && <div className="absolute top-0.5 left-0.5 rounded px-1 text-[9px] leading-[14px] font-bold uppercase tracking-wide text-[#3a2600]" style={{ background: 'linear-gradient(180deg,#ffe08a,#e8b84a)' }}>Новое</div>}
                         </button>
                       );
                     })}
