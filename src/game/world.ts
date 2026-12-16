@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ZONES, MAPCFG } from './defs';
+import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN } from './defs';
 import { clamp, dist, fbm, lerp, rng, smooth } from './util';
 import { add, boxG, cylG, sphG, coneG, M, cm, prismG } from './models';
 import {
@@ -137,7 +137,7 @@ export class World {
   anim: ((t: number) => void)[] = [];
   wisps: THREE.Mesh[] = [];
   ripples: THREE.Mesh[] = [];
-  flats = MAPCFG.tutorial ? [{ x: 44, z: 56, r: 24, h: 0.75 }, { x: 88, z: 56, r: 27, h: 1.0 }] : [
+  flats = MAPCFG.tutorial ? [{ x: 44, z: 56, r: 24, h: 0.75 }, { x: 88, z: 56, r: 27, h: 1.0 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 11, h: 1.1 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 7, h: 0.95 }] : [])] : [
     { x: 40, z: 62, r: 22, h: 1.0 }, { x: 116, z: 20, r: 11, h: 1.2 }, { x: 114, z: 56, r: 9, h: 1.0 }, { x: 146, z: 62, r: 10, h: 1.7 },
     { x: 92, z: 86, r: 7, h: 0.9 }, { x: 94, z: 16, r: 6, h: 1.4 }, { x: 38, z: 24, r: 10, h: 0.9 },
   ];
@@ -766,7 +766,7 @@ export class World {
   genTrees() {
     const r = rng(1234);
     const tut = MAPCFG.tutorial;
-    const avoid = tut ? [{ x: 44, z: 56, r: 11 }] : [{ x: 40, z: 62, r: 13 }, { x: 114, z: 56, r: 10.5 }, { x: 116, z: 20, r: 8 }, { x: 146, z: 62, r: 9 }, { x: 92, z: 86, r: 4 }, { x: 94, z: 16, r: 4 }, { x: 38, z: 24, r: 3 }];
+    const avoid = tut ? [{ x: 44, z: 56, r: 11 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 10 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 5 }] : [])] : [{ x: 40, z: 62, r: 13 }, { x: 114, z: 56, r: 10.5 }, { x: 116, z: 20, r: 8 }, { x: 146, z: 62, r: 9 }, { x: 92, z: 86, r: 4 }, { x: 94, z: 16, r: 4 }, { x: 38, z: 24, r: 3 }];
     const extra: { x: number; z: number; r: number; d: number; kind: string }[] = tut ? [] : [{ x: 22, z: 56, r: 9, d: 0.8, kind: 'mixed' }, { x: 58, z: 76, r: 8, d: 0.7, kind: 'pine' }, { x: 26, z: 76, r: 6, d: 0.5, kind: 'pine' }];
     /** минимальная дистанция между стволами: чаща плотная, но деревья не слипаются в кашу */
     const MIN_D: Record<Species, number> = { elka: 1.9, bereza: 1.25, dub: 2.5, dead: 2.6 };
@@ -1157,7 +1157,15 @@ export class World {
       this.nodes.push({ id: id++, kind, x, z, amt, max: amt, zone, group: grp, r: 2.2 });
       this.markBlock(x, z, 2.2);
     };
-    if (MAPCFG.tutorial) { [[102, 66], [107, 62], [100, 71], [106, 70]].forEach(([x, z]) => place('stone', x, z)); return; }
+    if (MAPCFG.tutorial) {
+      [[102, 66], [107, 62], [100, 71], [106, 70]].forEach(([x, z]) => place('stone', x, z));
+      if (MAPCFG.sandbox === 'grad') { // песочница: руда и камень есть и в лесах — их можно занять и разрабатывать
+        [[132, 48], [139, 64], [146, 50]].forEach(([x, z]) => place('iron', x, z));
+        [[134, 58], [145, 62], [60, 18], [72, 12], [62, 94], [72, 102], [36, 22], [38, 92], [100, 24]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
+        [[68, 22], [60, 100]].forEach(([x, z]) => place('iron', x, z));
+      }
+      return;
+    }
     // старт
     [[54, 54], [27, 72], [50, 46]].forEach(([x, z]) => place('stone', x, z));
     // берег
@@ -1277,11 +1285,12 @@ export class World {
   /* ---------- особые места ---------- */
   genSpecials() {
     const P = this.props;
+    const sbg = MAPCFG.sandbox === 'grad', DEN = sbg ? SB_GRAD_DEN : { x: 92, z: 86 }, CAMP = sbg ? SB_GRAD_BANDITS : { x: 116, z: 20 }; // песочница: логова стоят в лесах карты Первого Града
     const at = (o: THREE.Object3D, x: number, z: number, dy = 0) => { o.position.set(x, this.heightAt(x, z) + dy, z); P.add(o); return o; };
     // логово волков
     { const g = new THREE.Group(); for (let i = 0; i < 7; i++) { const a = i * 0.9; add(g, rockGeo(i), cm(0x6a6a70), Math.cos(a) * 2.5, 0.6, Math.sin(a) * 2.5 + 1, i, i, 0).scale.set(1.3, 1.1, 1.3); } add(g, boxG(2.4, 1.6, 1.5), cm(0x120e0c), 0, 0.8, -0.2);
       for (let i = 0; i < 5; i++) add(g, boxG(0.5, 0.08, 0.08), M.white, (i - 2) * 0.5, 0.1, 2.8 + (i % 2), 0, i, 0);
-      add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3); at(g, 92, 86); this.specials.wolfDen = g; }
+      add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3); at(g, DEN.x, DEN.z); this.specials.wolfDen = g; }
     // пещера медведя
     { const g = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = i * 1.0; add(g, rockGeo(i + 20), cm(0x77706a), Math.cos(a) * 2.4, 0.8, Math.sin(a) * 2 + 0.6, i, i, 0).scale.set(1.5, 1.4, 1.4); } add(g, boxG(2.0, 1.8, 1.4), cm(0x0e0a08), 0, 0.9, 0); at(g, 94, 16); this.specials.bearCave = g; }
     // священная роща Хозяина Рощи
@@ -1300,10 +1309,10 @@ export class World {
       add(g, coneG(0.28, 0.7, 5), M.fire, 0, 0.4, 1);
       add(g, cylG(0.08, 0.1, 5, 5), M.dark, 5.2, 2.5, 2.5); const fl = add(g, boxG(1.2, 0.9, 0.05), cm(0x1e1e22), 5.8, 4.4, 2.5); (this.specials as any).banditFlag = fl;
       add(g, boxG(0.3, 0.3, 0.06), M.white, 5.8, 4.4, 2.55);
-      for (let i = 0; i < 12; i++) { const a = 0.4 + i * 0.28; const px = Math.cos(a) * 9, pz = Math.sin(a) * 9 + 1; if (this.heightAt(116 + px, 20 + pz) < 0.3) continue; add(g, cylG(0.2, 0.22, 2.2, 6), M.log, px, 1.1, pz); add(g, coneG(0.2, 0.4, 6), M.log, px, 2.4, pz); }
+      for (let i = 0; i < 12; i++) { const a = 0.4 + i * 0.28; const px = Math.cos(a) * 9, pz = Math.sin(a) * 9 + 1; if (this.heightAt(CAMP.x + px, CAMP.z + pz) < 0.3) continue; add(g, cylG(0.2, 0.22, 2.2, 6), M.log, px, 1.1, pz); add(g, coneG(0.2, 0.4, 6), M.log, px, 2.4, pz); }
       for (const [x, z] of [[-1.5, 2.8], [2.2, 3.1]]) add(g, cylG(0.3, 0.3, 0.6, 8), M.wood, x, 0.3, z);
       add(g, boxG(0.8, 0.8, 0.8), M.plank, 1.5, 0.4, 3.5);
-      at(g, 116, 20); this.specials.bandits = g; }
+      at(g, CAMP.x, CAMP.z); this.specials.bandits = g; }
     // капище
     { const g = new THREE.Group();
       for (let i = 0; i < 9; i++) { const a = i * 6.28 / 9; const h = 2.4 + (i % 3) * 0.7 - (i === 4 ? 1.5 : 0); add(g, cylG(0.5, 0.58, h, 6), cm(0x8f9890), Math.cos(a) * 7, h / 2, Math.sin(a) * 7); if (i % 2) add(g, boxG(0.22, 0.6, 0.08), M.rune, Math.cos(a) * 6.45, h * 0.6, Math.sin(a) * 6.45, 0, -a + 1.57, 0); }
@@ -1319,7 +1328,7 @@ export class World {
     for (let i = 0; i < 14; i++) { const x = 104 + (i * 7.3) % 36, z = 80 + (i * 5.1) % 24; if (this.zoneAt(x, z) !== 5 || this.heightAt(x, z) < 0.2) continue; const p = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.4, 9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.2, transparent: true, opacity: 0.85 })); p.position.set(x, this.heightAt(x, z) + 0.03, z); P.add(p); }
     // рябь на воде (рыба) — тонкие мелкие кольца, бледные и прозрачные. Кольцо растёт максимум до ≈3.7 своих радиусов, и на всей этой площади
     // дно должно быть заметно глубже уреза (с запасом на накат волны): рябь остаётся на воде и не заходит на берег.
-    if (MAPCFG.tutorial) for (const o of Object.values(this.specials)) o.visible = false; // логова, роща, лагерь и капище основной карты в обучении не нужны
+    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = sbg && (k === 'bandits' || k === 'wolfDen' || k === 'banditFlag'); // логова, роща, лагерь и капище основной карты в обучении не нужны
     let rn = 0;
     for (let i = 0; i < 2500 && rn < 14; i++) {
       const x = 4 + Math.random() * 60, z = 70 + Math.random() * 38;

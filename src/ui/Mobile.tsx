@@ -55,9 +55,10 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
   const ev = g.events[0];
 
   const box = 'panel panel-gold pointer-events-auto';
-  const cats: BCat[] = ['housing', 'economy', 'military', 'magic'];
+  const visible = (id: string) => (g.tut ? g.tut.allowed.has(id) : g.isUnlocked(id)); // закрытых построек в меню нет вовсе
+  const cats: BCat[] = (['housing', 'economy', 'military', 'magic'] as BCat[]).filter(c => BUILD_ORDER.some(id => BDEFS[id].cat === c && visible(id)));
   const catIcon: Record<BCat, string> = { housing: '🏠', economy: '🌾', military: '⚔️', magic: '🔮' };
-  const list = BUILD_ORDER.filter(id => BDEFS[id].cat === cat);
+  const list = BUILD_ORDER.filter(id => BDEFS[id].cat === cat && visible(id));
 
   return (
     <div className="absolute inset-0 pointer-events-none">
@@ -151,7 +152,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                 {moreOpen && (
                   <div className={`${box} p-1.5 flex flex-col gap-1 w-[210px]`}>
                     <button className="mrow" onClick={() => { setObjOpen(true); setMoreOpen(false); }}><Target size={18} /> Миссия</button>
-                    <button className="mrow" onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} /> Земли</button>
+                    <button className={`mrow ${g.tut ? 'opacity-40 pointer-events-none' : ''}`} disabled={!!g.tut} onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} /> Земли</button>
                     <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} /> Дипломатия <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
                     <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} /> К поселению</button>
                     <button className="mrow" onClick={() => { g.toggleUi(); setMoreOpen(false); }}><EyeOff size={18} /> Скрыть интерфейс</button>

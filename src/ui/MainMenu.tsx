@@ -10,6 +10,8 @@ import { Trash2 } from 'lucide-react';
 import { hasMapProgress } from '../game/mapState';
 import { listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, slotIds, type SaveMeta } from '../game/saveStore';
 import type { SaveResult } from '../game/save';
+import { SandboxPicker } from './SandboxPicker';
+import type { SbMap } from '../game/sandboxInfo';
 
 /* ---------- SVG-элементы ---------- */
 export function SvgDefs() {
@@ -392,14 +394,18 @@ export interface MainMenuProps {
   onQuit?: () => void;
   /** весь прогресс удалён, а партия идёт — начать заново */
   onWipe?: () => void;
+  /** запустить песочницу на выбранной карте (есть только в главном меню) */
+  onSandbox?: (map: SbMap) => void;
+  /** выйти из песочницы в главное меню (есть только в игре) */
+  onHome?: () => void;
 }
-export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, onQuit, onWipe }: MainMenuProps) {
+export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, onQuit, onWipe, onSandbox, onHome }: MainMenuProps) {
   // «Продолжить» в главном меню доступно, когда есть что продолжать (автосохранение или ячейка); в игре — это возврат в партию
   const canContinue = started || hasSaves() || hasMapProgress();
   const [active, setActive] = useState(canContinue ? 0 : 1);
   const [toast, setToast] = useState('');
   const note = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
-  const [modal, setModal] = useState<null | 'settings' | 'credits' | 'load' | 'save' | 'newconf' | 'exit' | 'bye' | 'wipe'>(null);
+  const [modal, setModal] = useState<null | 'settings' | 'credits' | 'load' | 'save' | 'newconf' | 'exit' | 'bye' | 'wipe' | 'sandbox'>(null);
   const [, force] = useState(0);
   useEffect(() => onSettings(() => force(x => x + 1)), []);
   const root = useRef<HTMLDivElement>(null), par = useRef<HTMLDivElement>(null);
@@ -425,8 +431,10 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
   const items: { label: string; run: () => void; disabled?: boolean }[] = [
     { label: 'Продолжить', run: onContinue, disabled: !canContinue },
     ...(started && onMap ? [{ label: 'Вернуться на карту', run: onMap }] : []),
+    ...(started && onHome ? [{ label: 'В главное меню', run: onHome }] : []),
     ...(started && onSave ? [{ label: 'Сохранить игру', run: () => setModal('save') }] : []),
     { label: 'Новая игра', run: () => (started ? setModal('newconf') : onNew()) },
+    ...(!started && onSandbox ? [{ label: 'Песочница', run: () => setModal('sandbox') }] : []),
     { label: 'Загрузить игру', run: () => setModal('load') },
     { label: 'Настройки', run: () => setModal('settings') },
     { label: 'Авторы', run: () => setModal('credits') },
@@ -502,6 +510,7 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
 
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} onWipe={() => setModal('wipe')} />}
       {modal === 'credits' && <CreditsModal onClose={() => setModal(null)} />}
+      {modal === 'sandbox' && onSandbox && <SandboxPicker onClose={() => setModal(null)} onPick={m => { setModal(null); onSandbox(m); }} />}
       {modal === 'load' && <LoadModal onClose={() => setModal(null)} onLoad={onLoad} confirmLoad={started} />}
       {modal === 'save' && onSave && <SaveModal onClose={() => setModal(null)} onSave={onSave} />}
       {modal === 'wipe' && <ConfirmModal title="Удалить прогресс" text={started ? 'Все сохранения и автосохранение будут удалены безвозвратно, а текущая партия начнётся заново. Удалить прогресс?' : 'Все сохранения и автосохранение будут удалены безвозвратно. Удалить прогресс?'} yes="Удалить всё" onYes={doWipe} onClose={() => setModal('settings')} />}

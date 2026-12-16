@@ -63,8 +63,8 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
         <button className={`tb-btn tb-pop ${popOpen ? 'on' : ''}`} title={`Население: ${g.pop} из ${g.housing} мест · крестьян ${peasants} (свободных ${g.free}, работают ${g.working}) · воинов ${g.military}. Нажмите, чтобы открыть список жителей`} onClick={onPop}>
           <Users size={18} className="text-amber-200 shrink-0" />
           <span className="flex flex-col items-start leading-[1.12] text-left">
-            <span className="text-[13px] whitespace-nowrap">Людей <span className="tabular-nums text-white">{g.pop}</span><span className={`tabular-nums text-[12px] font-semibold ${g.pop >= g.housing ? 'text-red-300' : 'text-slate-400'}`}> / {g.housing}</span></span>
-            <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap">из них крестьян: <b className="tabular-nums text-amber-200">{peasants}</b></span>
+            <span className="text-[13px] whitespace-nowrap"><span className="tabular-nums text-white">{g.pop}</span><span className={`tabular-nums text-[12px] font-semibold ${g.pop >= g.housing ? 'text-red-300' : 'text-slate-400'}`}> / {g.housing}</span></span>
+            <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap" title="Свободные крестьяне — без работы, готовы строить и занимать земли">свободных: <b className="tabular-nums text-amber-200">{g.free}</b></span>
           </span>
         </button>
         <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title="Выделить всех воинов (повторный клик — показать их на карте)" onClick={() => g.input.selectArmy()}>
@@ -74,7 +74,7 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
         <div className="hud-sep" />
 
         {/* земли и дипломатия */}
-        <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''}`} title="Земли: что известно об исследованных территориях" onClick={onLands}><Globe2 size={17} /><span>Земли</span></button>
+        <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? 'Земли станут доступны после обучения' : 'Земли: что известно об исследованных территориях'} onClick={() => { if (!g.tut) onLands(); }}><Globe2 size={17} /><span>Земли</span></button>
         <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Хозяин Рощи, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
 
         <div className="hud-sep" />
@@ -98,6 +98,7 @@ export function SpeedStrip({ g }: { g: Game }) {
 
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
 export function Objectives({ g }: { g: Game }) {
+  if (MAPCFG.sandbox) return <SandboxObjectives g={g} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
       <div className="vm-obj-head"><span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Первый Град</span></div>
@@ -105,6 +106,29 @@ export function Objectives({ g }: { g: Game }) {
     </div>
   );
   return <MissionObjectives g={g} />;
+}
+/** Песочница: список задач выбранной карты, без сюжета */
+function SandboxObjectives({ g }: { g: Game }) {
+  const [open, setOpen] = useState(true);
+  const total = g.objectives.reduce((a, s) => a + s.items.length, 0), done = g.objectives.reduce((a, s) => a + s.items.filter(i => i.done).length, 0);
+  return (
+    <div className="vm-obj pointer-events-auto">
+      <button className="vm-obj-head" onClick={() => setOpen(!open)}>
+        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Песочница: {MAPCFG.sandbox === 'grad' ? 'Первый Град' : 'Участок с рощей'}</span>
+        <span className="text-[11px] tabular-nums text-amber-200/80">{done}/{total}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </button>
+      {open && (
+        <div className="vm-obj-body">
+          {g.objectives.map(st => (
+            <div key={st.stage} style={{ opacity: st.items.every(it => it.done) ? 0.6 : 1 }}>
+              <div className="stage">{st.title}</div>
+              {st.items.map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 function MissionObjectives({ g }: { g: Game }) {
   const [open, setOpen] = useState(true);
@@ -257,8 +281,8 @@ export function EndScreen({ g }: { g: Game }) {
       <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ ['--panel-bg' as any]: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.88) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.88) 70%)' }}>
         <div className="text-center">
           <div className="text-5xl mb-1">{win ? '🏆' : '💀'}</div>
-          <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? 'Миссия выполнена!' : 'Поселение погибло'}</h2>
-          <p className="text-sm text-slate-300 mt-2 max-w-[560px] mx-auto">{win ? 'Новая земля стала домом. Разбойники разбиты, древнее капище открыло тайну, а боги указали путь к Белому Хребту. Над деревней поднялся дым мирных очагов — Князь будет доволен.' : 'Огни погасли, и лес вернул себе эти земли. Но каждая неудача — урок для следующих переселенцев.'}</p>
+          <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? (MAPCFG.sandbox ? 'Уровень пройден!' : 'Миссия выполнена!') : 'Поселение погибло'}</h2>
+          <p className="text-sm text-slate-300 mt-2 max-w-[560px] mx-auto">{win && MAPCFG.sandbox ? 'Все задачи карты выполнены. Можно продолжить играть в своё удовольствие или вернуться в меню и выбрать другую карту.' : win ? 'Новая земля стала домом. Разбойники разбиты, древнее капище открыло тайну, а боги указали путь к Белому Хребту. Над деревней поднялся дым мирных очагов — Князь будет доволен.' : 'Огни погасли, и лес вернул себе эти земли. Но каждая неудача — урок для следующих переселенцев.'}</p>
         </div>
         <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 mt-5">
           {rows.map(([k, v]) => <div key={k} className="flex justify-between text-sm border-b border-white/10 pb-1"><span className="text-slate-300">{k}</span><b className="text-amber-200">{v}</b></div>)}
@@ -269,7 +293,7 @@ export function EndScreen({ g }: { g: Game }) {
         </div>
         <div className="flex justify-center gap-3 mt-6">
           {win && g.sid && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => requestReturnToMap(g)}>На карту земель</button>}
-          {(!win || !g.sid) && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>Играть снова</button>}
+          {(!win || !g.sid) && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>{MAPCFG.sandbox ? 'В главное меню' : 'Играть снова'}</button>}
           {win && <button className="btn !px-6" onClick={() => { g.over = null; g.paused = false; g.emit(); }}>Продолжить играть</button>}
         </div>
       </div>

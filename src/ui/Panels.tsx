@@ -232,7 +232,7 @@ export function BuildPanel({ g }: { g: Game }) {
           <div className="build-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pr-1.5" onWheel={e => e.stopPropagation()} onPointerLeave={() => setHover(null)}>
             {g.tut && g.tut.allowed.size === 0 && <div className="px-2 py-6 text-center text-[12px] text-amber-100/70 font-title">Здания пока недоступны.<br />Сначала осмотритесь и обживите землю.</div>}
             {BUILD_GROUPS.map(cat => {
-              const ids = BUILD_ORDER.filter(id => BDEFS[id].cat === cat && (!g.tut || g.tut.allowed.has(id))); if (!ids.length) return null;
+              const ids = BUILD_ORDER.filter(id => BDEFS[id].cat === cat && (g.tut ? g.tut.allowed.has(id) : g.isUnlocked(id))); if (!ids.length) return null;
               const GI = GROUP_ICON[cat];
               return (
                 <section key={cat} className="mb-2 last:mb-0">
@@ -242,7 +242,7 @@ export function BuildPanel({ g }: { g: Game }) {
                   <div className="grid grid-cols-3 gap-1.5">
                     {ids.map(id => {
                       const d = BDEFS[id];
-                      const locked = !g.tut && !g.isUnlocked(id); // закрытые постройки видны, но серые и недоступные
+                      const locked = false; // закрытых построек в меню нет вовсе — они появляются, только когда открыты
                       const afford = !locked && g.canAfford(d.cost);
                       return (
                         <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}

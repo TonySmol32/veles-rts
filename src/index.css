@@ -89,10 +89,13 @@ canvas { outline: none; }
 .tb-btn.tb-pop { height: 36px; padding: 0 12px 0 9px; gap: 8px; border: 1px solid rgba(232, 194, 106, .28); background: rgba(232, 194, 106, .07); }
 .tb-btn.tb-pop:hover, .tb-btn.tb-pop.on { border-color: rgba(255, 220, 140, .6); }
 /* «Земли»: яркая красная кнопка — главное действие расширения (захват земель) */
-.tb-btn.tb-lands { height: 34px; padding: 0 13px 0 10px; gap: 6px; color: #fff3e0; font-size: 13.5px; letter-spacing: .02em; border: 1px solid rgba(255, 170, 140, .75); border-radius: 9px;
-  background: linear-gradient(180deg, #e0463a, #a5201a); box-shadow: 0 0 14px rgba(240, 70, 50, .55), inset 0 1px 0 rgba(255, 255, 255, .3); text-shadow: 0 1px 2px rgba(60, 0, 0, .6); }
-.tb-btn.tb-lands:hover { background: linear-gradient(180deg, #f2584a, #bd2a22); color: #fff; box-shadow: 0 0 20px rgba(255, 90, 60, .75), inset 0 1px 0 rgba(255, 255, 255, .35); }
-.tb-btn.tb-lands.on { background: linear-gradient(180deg, #ff6a58, #c8302a); color: #fff; box-shadow: 0 0 22px rgba(255, 100, 70, .85), inset 0 1px 0 rgba(255, 255, 255, .4); }
+/* «Земли» — цвета Велеса: тёмный багрянец с золотой каймой, без кричащего красного */
+.tb-btn.tb-lands { height: 34px; padding: 0 13px 0 10px; gap: 6px; color: #f3e2b8; font-size: 13.5px; letter-spacing: .02em; border: 1px solid rgba(226, 184, 100, .55); border-radius: 9px;
+  background: linear-gradient(180deg, #6e2420, #461512); box-shadow: 0 0 10px rgba(120, 30, 24, .45), inset 0 1px 0 rgba(255, 224, 160, .2); text-shadow: 0 1px 2px rgba(30, 0, 0, .7); }
+.tb-btn.tb-lands:hover { background: linear-gradient(180deg, #82302a, #561a16); color: #ffe9b8; border-color: rgba(240, 204, 120, .8); box-shadow: 0 0 14px rgba(150, 44, 34, .55), inset 0 1px 0 rgba(255, 224, 160, .28); }
+.tb-btn.tb-lands.on { background: linear-gradient(180deg, #8a342d, #5c1c17); color: #fff0c8; border-color: rgba(246, 212, 130, .9); box-shadow: 0 0 16px rgba(160, 50, 38, .6), inset 0 1px 0 rgba(255, 224, 160, .32); }
+.tb-btn.tb-lands:disabled, .tb-btn.tb-lands.off { cursor: not-allowed; opacity: .38; filter: grayscale(.55); box-shadow: none; pointer-events: auto; }
+.tb-btn.tb-lands:disabled:hover, .tb-btn.tb-lands.off:hover { background: linear-gradient(180deg, #6e2420, #461512); color: #f3e2b8; border-color: rgba(226, 184, 100, .55); box-shadow: none; }
 .tb-btn .badge { font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 99px; background: rgba(0, 0, 0, .4); color: #f0d78e; }
 
 /* ---- полоска скорости над миникартой ---- */

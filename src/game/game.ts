@@ -1,7 +1,7 @@
 import { markS2Won } from './mapState';
 import * as THREE from 'three';
 import {
-  BASE_BUILDINGS, BDEFS, DAY_LEN, MAPCFG, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  BASE_BUILDINGS, BDEFS, DAY_LEN, MAPCFG, banditZoneId, leshyZoneId, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
@@ -34,6 +34,7 @@ import { snowCover } from './snow';
 import { sfx } from './sfx';
 import { applyDamage, hittable, type CombatHost } from '../combat/combat';
 import { makeBeacon, updateBeacon } from './beacon';
+import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
 export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number; /** точка на карте: клик по уведомлению переносит туда камеру */ at?: { x: number; z: number } }
@@ -502,6 +503,7 @@ export class Game {
   buildingById(id: number) { return this.buildings.find(b => b.id === id); }
   spawnWorld() {
     if (this.tut) { this.tut.spawnWorld(); return; }
+    if (MAPCFG.sandbox === 'grad') { new Tutorial(this).spawnFreeWorld(true); spawnSandboxGrad(this); return; } // песочница: Первый Град с лагерем разбойников и волчьей пещерой
     if (MAPCFG.tutorial) { new Tutorial(this).spawnFreeWorld(); return; } // «Первый Град»: карта обучения без сценария
     const th = this.spawnBuilding('townhall', 18, 29, true);
     this.townhall = th;
@@ -535,6 +537,7 @@ export class Game {
     // барьер капища
     (this.world.specials.barrier as THREE.Object3D).visible = true;
     this.setShrineBlock(true);
+    if (MAPCFG.sandbox === 'grove') setupSandboxGrove(this); // песочница: капище открыто, Хозяин Рощи ждёт решения
   }
   setShrineBlock(on: boolean) {
     for (let cz = 0; cz < GH; cz++) for (let cx = 0; cx < GW; cx++) {
@@ -880,7 +883,7 @@ export class Game {
     this.stats.built[b.type] = (this.stats.built[b.type] ?? 0) + 1;
     if (this.flags.hl?.[b.type]) delete this.flags.hl[b.type]; // построили — подсвечивать больше не нужно
     if (b.zone !== 0 && b.def.cat === 'economy') this.stats.builtRemote++;
-    if (b.def.needs === 'water') b.spot = this.findFishSpot(b);
+    if (b.type === 'pier') b.spot = this.findFishSpot(b); // место лова нужно только пристани: рынок работает где угодно
     this.recalcCaps();
     if (!silent) { this.notify(`${b.def.name} построено`, 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); sfx.onBuilt(b); }
   }
@@ -970,7 +973,7 @@ export class Game {
 
   /* ---------- какие постройки открыты: сначала шесть основных, остальные открывает сюжет (story.ts → unlockBuilding); закрытые видны в меню серыми ---------- */
   isUnlocked(id: string): boolean {
-    return BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market');
+    return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market'); // песочница: открыто всё
   }
   /** Постройки «только одна на град» (рынок): если уже есть (или строится) — текст отказа, иначе null */
   uniqueMsg(id: string): string | null {
@@ -1008,7 +1011,7 @@ export class Game {
   /* ---------- работники ---------- */
   assign(u: Unit, b: Building) {
     if (!b.done || b.dead || !b.def.prof || b.workers.length >= b.slots || u.kind !== 'villager' || u.dead) return false;
-    if (b.def.needs === 'water' && !b.spot) { this.notify('У этой пристани нет доступа к воде', 'warn'); return false; }
+    if (b.type === 'pier' && !b.spot) { this.notify('У этой пристани нет доступа к воде', 'warn'); return false; }
     if (this.isCapturer(u)) { this.notify('Поселенец занят захватом земли — сначала отмените захват', 'warn'); return false; }
     this.unassign(u);
     u.job = b; b.workers.push(u); u.setProf(b.def.prof);
@@ -1058,15 +1061,15 @@ export class Game {
     if (z.owner === 1) return 'Уже ваша земля';
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return 'Захват уже идёт';
-    if (MAPCFG.tutorial && !this.tut) return 'Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.';
-    if (zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
+    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return 'Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.';
+    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return 'Нет границы с вашими землями';
     if (z.explored < 0.12) return 'Район не разведан — отправьте юнитов';
-    if (zi === 7 && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
+    if (zi === banditZoneId() && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
     if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
     if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
-    if (zi === 6 && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
+    if (zi === leshyZoneId() && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
     if (this.res.silver < z.def.cost) return `Нужно серебра: ${z.def.cost}`;
     if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return 'Нужен свободный крестьянин (поселенец)';
     return null;
@@ -1153,7 +1156,7 @@ export class Game {
   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   updateFog(force = false) {
     const f = this.world.fog;
-    if (MAPCFG.tutorial) { // в обучении (и в Первом Граде) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
+    if (MAPCFG.tutorial && !MAPCFG.sandbox) { // в обучении (и в Первом Граде) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
       const zg = this.world.zoneGrid;
       for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
       f.refresh(force);
@@ -1573,7 +1576,7 @@ export class Game {
       if (crops && b.model.userData.cropSeason !== season) { b.model.userData.cropSeason = season; for (const m of crops) toneColor([0x7ac04a, 0x7fbf3a, 0xd6b24a, 0xdfe8ee][season], m.color); }
     }
     for (const z of this.zones) {
-      if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === 6 && ['hostile'].includes(this.flags.leshy))); }
+      if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === banditZoneId() && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === leshyZoneId() && ['hostile'].includes(this.flags.leshy))); }
       if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
     for (const u of this.units) {

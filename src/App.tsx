@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { MainMenu } from './ui/MainMenu';
 import { WorldMap } from './ui/WorldMap';
 import { Loading } from './ui/Loading';
-import { LOAD_KEY, latestSaveId } from './game/saveStore';
+import { LOAD_KEY, latestSaveId, readMeta } from './game/saveStore';
+import { SB_KEY, type SbMap } from './game/sandboxInfo';
 import { hasMapProgress, SID_KEY, VIEW_KEY } from './game/mapState';
 import { NEW_KEY, SKIP_TUT, prepareEnter, resetWorldProgress } from './game/enter';
 import { startGameMusic, startMapMusic } from './game/music';
@@ -72,11 +73,18 @@ export default function App() {
     }).then(ok => { if (ok) doNew(); });
   };
   const launchLoad = (id: string) => { try { sessionStorage.setItem(LOAD_KEY, id); } catch { /* ignore */ } startGameMusic(); setView('game'); };
+  // песочница: карта выбрана — новая партия без сюжета, обучения и карты земель (прогресс сюжета не трогаем)
+  const launchSandbox = (map: SbMap) => {
+    try { sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT); sessionStorage.removeItem(SID_KEY); sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.setItem(SKIP_TUT, '1'); sessionStorage.setItem(SB_KEY, map); } catch { /* ignore */ }
+    startGameMusic(); setView('game');
+  };
   const enter = (sid: 's1' | 's2') => { prepareEnter(sid); startGameMusic(); setView('game'); };
   // «Продолжить»: если игрок уже дошёл до карты — открываем её с последним прогрессом; иначе, как раньше, последнее сохранение
   const onContinue = () => {
+    const last = latestSaveId();
+    if (last && readMeta(last)?.sb) { launchLoad(last); return; } // последней играли в песочнице — продолжаем её
     if (hasMapProgress()) { setView('map'); return; }
-    const id = latestSaveId(); if (id) launchLoad(id); else launchNew();
+    const id = last; if (id) launchLoad(id); else launchNew();
   };
 
   if (view === 'game') {
@@ -96,7 +104,7 @@ export default function App() {
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div className="absolute inset-0 pointer-events-auto">
-        <MainMenu started={false} onContinue={onContinue} onNew={launchNew} onLoad={launchLoad} />
+        <MainMenu started={false} onContinue={onContinue} onNew={launchNew} onLoad={launchLoad} onSandbox={launchSandbox} />
       </div>
     </div>
   );

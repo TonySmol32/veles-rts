@@ -9,6 +9,7 @@ import { orderMove } from './ai';
 import { dist } from './util';
 import { CS } from './world';
 import { sfx } from './sfx';
+import { sandboxObjectives, updateSandbox } from './sandbox';
 
 /** кто говорит в диалоговом окне (портрет и имя — ui/DialogueBox.tsx). Событие без `who` рисуется прежней карточкой. */
 export type DlgWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv';
@@ -73,6 +74,7 @@ export interface StoryState { t: number; chk: number; nextEvent: number; lastEv:
 
 export function initStory(g: Game) {
   (g as any).story = { t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
+  if (MAPCFG.sandbox) { g.objectives = sandboxObjectives(); return; } // песочница: свои задачи, без сюжета
   g.objectives = STAGES.map((s, i) => ({ stage: i, title: s.title, items: s.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
 }
 
@@ -115,7 +117,7 @@ export function unlockBuilding(g: Game, id: string) {
  *  Работает в обе стороны: что открыто здесь — уходит в карту мира (MapState.unlocked / told), что открыто в других градах — приходит сюда без подсветки и без диалога.
  *  Вызывается при входе в град, раз в полсекунды из updateStory и при выходе на карту (nav.returnToMap). Старые сохранения подтягиваются тем же путём. */
 export function syncGlobalUnlocks(g: Game) {
-  if (g.tut) return; // настоящее обучение идёт по своему сценарию
+  if (g.tut || MAPCFG.sandbox) return; // настоящее обучение идёт по своему сценарию; песочница не связана с картой земель
   const m = readMap(), un = { ...(m.unlocked ?? {}) }, told = { ...(m.told ?? {}) };
   let changed = false;
   for (const id of GLOBAL_UNLOCKS) {
@@ -328,7 +330,7 @@ function warehouseEvent(): GameEvent {
 }
 /** Вызывается каждый игровой тик из Game (и в «Первом Граде» тоже): склад открывается, когда игрок впервые упёрся в потолок какого-нибудь ресурса */
 export function checkWarehouse(g: Game) {
-  if (!g.flags.capHit || g.flags.warehouseTalk || g.tut || !g.started || g.over) return;
+  if (MAPCFG.sandbox || !g.flags.capHit || g.flags.warehouseTalk || g.tut || !g.started || g.over) return;
   if (g.events.some(e => e.who)) return; // идёт другой диалог — подождём
   g0 = g;
   syncGlobalUnlocks(g); // вдруг про склад уже говорили в другом граде — тогда он тихо открыт, а flags.warehouseTalk выставлен
@@ -393,6 +395,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
 
 /* ---------- основной цикл сюжета ---------- */
 export function updateStory(g: Game, dt: number) {
+  if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
   if (g.tut || MAPCFG.tutorial) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)

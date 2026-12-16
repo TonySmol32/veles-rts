@@ -1,6 +1,6 @@
 import type { Game } from './game';
 import { Unit, Building, setUid, getUid, type WallSeg } from './entities';
-import { DAY_LEN, START_RES, MAPCFG, type Res } from './defs';
+import { DAY_LEN, START_RES, MAPCFG, banditZoneId, leshyZoneId, type Res } from './defs';
 import { settlementName, type Sid } from './mapState';
 import { restoreEvent } from './story';
 import { releaseName, reserveName } from './names';
@@ -39,6 +39,8 @@ export interface SaveData {
   clock?: number;
   /** поселение (карта мира) и тип карты: main — основная, grad1 — обучающая карта без сценария («Первый Град») */
   sid?: Sid | null; map?: 'main' | 'grad1';
+  /** песочница: какая карта (без сюжета, все постройки открыты) */
+  sandbox?: 'grad' | 'grove' | null;
   time: number; speed: number; res: Record<string, number>; techs: string[];
   nums: Record<string, number>;
   stats: any; flags: any; story: any; objectives: boolean[][]; events: { id: string; arg?: number; expire?: number }[];
@@ -89,7 +91,7 @@ function dec(v: any, m: Maps): any {
 const bag = (src: Record<string, number>, digits: number) => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(digits) : 0]));
 function metaOf(g: Game, id: string): SaveMeta {
   return {
-    id, sid: g.sid, label: settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
+    id, sid: g.sid, label: MAPCFG.sandbox ? `Песочница: ${MAPCFG.sandbox === 'grad' ? 'Первый Град' : 'Участок с рощей'}` : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: MAPCFG.sandbox ?? undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
     pop: g.units.filter(u => !u.dead && u.team === 'player').length,
     buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
     zones: g.zonesOwned(),
@@ -132,7 +134,7 @@ export function snapshot(g: Game): SaveData {
   for (const k of NUM_KEYS) nums[k] = (g as any)[k];
   const c = g.cam;
   return {
-    v: SAVE_VERSION, clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
+    v: SAVE_VERSION, clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
     stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
     objectives: g.objectives.map(o => o.items.map(i => i.done)),
     events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
@@ -253,7 +255,7 @@ export function applySave(g: Game, d: SaveData): void {
   g.updateFog(true);
   for (const z of g.zones) z.hostile = 0;
   for (const u of g.units) if (!u.dead && (u.team === 'enemy' || u.kind === 'bear' || (u.kind === 'leshy' && ['hostile', 'wary'].includes(g.flags.leshy)))) g.zones[u.zone].hostile++;
-  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === 7 && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === 6 && g.flags.leshy === 'hostile')));
+  g.world.setBorderColors(g.zones.map(q => q.ownBlend), g.zones.map(q => (q.def.id === banditZoneId() && q.owner === 0 && q.hostile > 0 && q.explored > 0.1) || (q.def.id === leshyZoneId() && g.flags.leshy === 'hostile')));
   g.seasonKey = -1; g.shForce = true; g.world.forestDirty = true;
   g.updateInvaders();
   applyOffscreenWork(g); // что деревня добыла, пока игрока не было (лес, жилы)

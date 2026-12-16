@@ -126,7 +126,7 @@ export class Tutorial {
   }
   /** «Первый Град»: та же карта, но без сценария. Видимая градница, берег с ладьёй, стартовый отряд, захваченная поляна.
    *  Если поселение загружается из сохранения, applySave заменит юнитов и здания; ландшафт, ладья и невидимые стены остаются. */
-  spawnFreeWorld() {
+  spawnFreeWorld(sandbox = false) {
     const g = this.g, w = g.world;
     let xs = 26; for (let x = 12; x < 70; x += 0.5) if (w.heightAt(x, 56) > 0.3) { xs = x; break; }
     this.shoreX = xs;
@@ -134,7 +134,7 @@ export class Tutorial {
     g.townhall = th;
     this.buildShore(rng(77));
     // дальше поляны не пройти: вокруг дремучий лес
-    for (let i = 0; i < GW * GH; i++) if (w.landGrid[i] && w.zoneGrid[i] > 1) w.block[i] |= 4;
+    if (!sandbox) for (let i = 0; i < GW * GH; i++) if (w.landGrid[i] && w.zoneGrid[i] > 1) w.block[i] |= 4; // в песочнице леса открыты
     // поляна — уже наша (идол Велеса)
     const z = g.zones[1], p = g.zonePoint(1);
     z.owner = 1; z.ownBlend = 1; z.capT = 1;

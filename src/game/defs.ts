@@ -72,7 +72,7 @@ export const BDEFS: Record<string, BDef> = {
   quarry: { id: 'quarry', name: 'Каменоломня', cat: 'economy', desc: 'Каменщики добывают камень из россыпей. Нужны орудия.', cost: { wood: 35, tools: 2 }, time: 22, size: [3, 3], slots: 2, prof: 'mason', needs: 'stone', hp: 260, output: 'Камень', vision: 10 },
   mine: { id: 'mine', name: 'Рудник', cat: 'economy', desc: 'Рудокопы добывают железную руду. Нужны орудия.', cost: { wood: 45, tools: 3 }, time: 26, size: [3, 2], slots: 2, prof: 'miner', needs: 'iron', hp: 260, output: 'Железо', vision: 10 },
   apiary: { id: 'apiary', name: 'Пасека', cat: 'economy', desc: 'Колоды с пчёлами. Мёд — ценный торговый товар. Нужны цветущие луга.', cost: { wood: 30 }, time: 16, size: [2, 2], slots: 1, prof: 'farmer', needs: 'flowers', hp: 160, output: 'Мёд', vision: 8 },
-  market: { id: 'market', name: 'Рынок', cat: 'economy', desc: 'Торговцы приносят немного серебра. Здесь можно менять товары. Строится в любом месте района побережья. Только один на град.', cost: { wood: 60, stone: 10 }, time: 28, size: [3, 3], slots: 2, prof: 'trader', needs: 'water', shoreZone: true, unique: true, hp: 280, output: 'Серебро', vision: 12 },
+  market: { id: 'market', name: 'Рынок', cat: 'economy', desc: 'Торговцы приносят немного серебра. Здесь можно менять товары. Строится в любом месте района побережья (в песочнице — где угодно) и работает не только у воды. Только один на град.', cost: { wood: 60, stone: 10 }, time: 28, size: [3, 3], slots: 2, prof: 'trader', needs: 'water', shoreZone: true, unique: true, hp: 280, output: 'Серебро', vision: 12 },
   warehouse: { id: 'warehouse', name: 'Склад', cat: 'economy', desc: '+150 к вместимости запасов. Рабочие района сдают добычу сюда без потерь.', cost: { wood: 40, stone: 5 }, time: 18, size: [2, 3], slots: 0, storage: 150, hp: 260, vision: 10 },
 
   barracks: { id: 'barracks', name: 'Казармы', cat: 'military', desc: 'Здесь обучают ополченцев, копейщиков и лучников. Каждый воин — бывший житель.', cost: { wood: 70, stone: 15 }, time: 30, size: [4, 2], slots: 0, hp: 420, trains: ['militia', 'spearman', 'archer'], vision: 12 },
@@ -197,7 +197,7 @@ export function unitTitle(kind: string, prof: ProfId, female: boolean) {
    Мир один и тот же (160×110), но «обучающий» режим подменяет список районов на месте (ZONES — общий массив, его читают все модули)
    и включает MAPCFG.tutorial: берег моря на западе, поле с редкими деревьями в центре и сплошной лес вокруг. */
 /** tutorial — карта обучения (берег + поляна); free — та же карта, но без сценария обучения: «Первый Град», в котором можно играть дальше */
-export const MAPCFG = { tutorial: false, free: false };
+export const MAPCFG: { tutorial: boolean; free: boolean; sandbox: null | 'grad' | 'grove' } = { tutorial: false, free: false, sandbox: null };
 const tz = (id: number, key: string, name: string, cx: number, cz: number, weight: number, color: [number, number, number], o: Partial<ZoneDef> = {}): ZoneDef => ({
   id, key, name, cx, cz, weight, color, treeDensity: 0.62, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 0, cost: 0, needsClear: false, magic: 1,
   desc: 'Дремучий лес. Пройти здесь пока нельзя.', threat: 'Неизвестно', features: ['Лес'], treeClear: 0, ...o,
@@ -213,8 +213,33 @@ export const TUT_ZONES: ZoneDef[] = [
   tz(7, 'forestNW', 'Прибрежная чаща (север)', 34, 12, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
   tz(8, 'forestSW', 'Прибрежная чаща (юг)', 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
 ];
+/* ---------- Песочница ----------
+   «grad» — карта Первого Града (побережье, поляна и лес вокруг), все районы открыты для захвата; в лесах — лагерь разбойников (район 5) и пещера волков (район 6).
+   «grove» — большая карта с рощей (Новая земля): те же районы, что в сюжетной игре, но без сюжета, только задачи. */
+export const SB_GRAD_BANDITS = { x: 114, z: 16 };
+export const SB_GRAD_DEN = { x: 112, z: 96 };
+export const SB_GRAD_ZONES: ZoneDef[] = [
+  tz(0, 'beach', 'Побережье', 40, 56, 1.0, [0.7, 0.64, 0.45], { treeDensity: 0.03, treeKind: 'mixed', slots: 10, desc: 'Песчаный берег, у которого стоит Первый Град. Здесь можно ловить рыбу и торговать.', threat: 'Тихо', features: ['Море', 'Рыба', 'Рынок'] }),
+  tz(1, 'field', 'Лесная поляна', 84, 56, 1.1, [0.5, 0.69, 0.25], { treeDensity: 0.22, treeKind: 'broad', fertility: 1.2, game: true, flowers: true, slots: 12, treeClear: 9, desc: 'Широкая поляна среди леса: плодородная земля, редкие дубы и россыпи камня.', threat: 'Тихо', features: ['Плодородная земля', 'Камень', 'Лес'] }),
+  tz(2, 'forestN', 'Северная чаща', 66, 14, 1.0, [0.16, 0.4, 0.22], { slots: 6, cost: 30, game: true, desc: 'Густой лес с каменными россыпями. Много дерева и дичи.', threat: 'Тихо', features: ['Много дерева', 'Дичь', 'Камень'] }),
+  tz(3, 'forestS', 'Южная чаща', 66, 98, 1.0, [0.16, 0.4, 0.22], { slots: 6, cost: 30, game: true, flowers: true, treeDensity: 0.4, treeKind: 'broad', desc: 'Светлый лиственный лес с полянами цветов и дичью.', threat: 'Тихо', features: ['Дерево', 'Дичь', 'Цветущие луга'] }),
+  tz(4, 'forestE', 'Восточный бор', 140, 56, 1.0, [0.18, 0.4, 0.24], { slots: 6, cost: 50, desc: 'Бор у подножия скал: железная руда и камень.', threat: 'Тихо', features: ['Железная руда', 'Камень'] }),
+  tz(5, 'bandits', 'Лагерь разбойников', 114, 16, 1.0, [0.5, 0.4, 0.28], { treeDensity: 0.1, treeKind: 'pine', slots: 6, cost: 60, needsClear: true, treeClear: 0, desc: 'Укреплённая стоянка шайки, что промышляет на тропах. Пока цел их тотем, лагерь не взять.', threat: 'Разбойники', features: ['Шайка атамана', 'Тотем разбойников'] }),
+  tz(6, 'wolves', 'Волчья пещера', 112, 96, 1.0, [0.17, 0.38, 0.22], { treeDensity: 0.3, slots: 5, cost: 50, needsClear: true, game: true, desc: 'Глухой бор с пещерой, где обосновалась волчья стая.', threat: 'Волчья стая', features: ['Волчье логово', 'Дичь', 'Дерево'] }),
+  tz(7, 'forestNW', 'Прибрежная чаща (север)', 34, 12, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed', treeDensity: 0.3, slots: 5, cost: 30, game: true, desc: 'Лес у северного берега: дерево и звери.', threat: 'Тихо', features: ['Дерево', 'Дичь'] }),
+  tz(8, 'forestSW', 'Прибрежная чаща (юг)', 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed', treeDensity: 0.3, slots: 5, cost: 30, desc: 'Лес у южного берега с галечными отмелями.', threat: 'Тихо', features: ['Дерево', 'Камень'] }),
+];
+/** район лагеря разбойников и пещеры волков / Хозяина Рощи: на большой карте — 7 и 6, на карте Первого Града в песочнице — 5 и 6 */
+export const banditZoneId = () => (MAPCFG.sandbox === 'grad' ? 5 : 7);
+export const leshyZoneId = () => (MAPCFG.tutorial ? -1 : 6);
+export function enableSandbox(map: 'grad' | 'grove') {
+  if (map === 'grad') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...SB_GRAD_ZONES); }
+  else { MAPCFG.tutorial = false; MAPCFG.free = false; ZONES.splice(0, ZONES.length, ...BASE_ZONES); }
+  MAPCFG.sandbox = map;
+}
+
 /** подменить районы обучающими (вызывать до создания Game) */
-export function enableTutorialMap(free = false) { MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }
+export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }
 
 /** Снимок большого мира, каким он был при загрузке модуля. Обстановка обучения подменяет ZONES
  *  НА МЕСТЕ, поэтому, когда в том же окне потом играют обычное поселение (вход с карты земель
@@ -223,6 +248,6 @@ const BASE_ZONES = ZONES.slice();
 
 /** Обычный большой мир: снимаем настройки обучающего лагеря. */
 export function resetMapConfig() {
-  MAPCFG.tutorial = false; MAPCFG.free = false;
+  MAPCFG.tutorial = false; MAPCFG.free = false; MAPCFG.sandbox = null;
   ZONES.splice(0, ZONES.length, ...BASE_ZONES);
 }

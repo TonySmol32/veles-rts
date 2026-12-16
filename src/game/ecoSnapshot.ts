@@ -1,7 +1,7 @@
 /* МИР-ПОДСЧЁТ, сторона игры: снимок экономики поселения для карты земель и применение того, что деревня «наработала» без игрока.
    Сам подсчёт лет — в worldSim.ts (лёгкий модуль без three.js). Здесь — только то, что нужно знать о живой игре. */
 import type { Game } from './game';
-import { RES_LIST, seasonMulOf, type Res } from './defs';
+import { MAPCFG, RES_LIST, seasonMulOf, type Res } from './defs';
 import { readMap, writeMap } from './mapState';
 import { KINDS, NAT_RES, type Eco, type Kind, type NatRes } from './worldTypes';
 import { forecast, stateFromMeta } from './worldSim';
@@ -91,6 +91,6 @@ export function applyOffscreenWork(g: Game): void {
 
 /** Для новой партии без сохранения (например, первый вход в Град у рощи): часы деревни идут по календарю мира */
 export function initCalendar(g: Game): void {
-  if (g.tut) { g.calOff = 0; return; }
+  if (g.tut || MAPCFG.sandbox) { g.calOff = 0; return; } // обучение и песочница живут своим календарём
   g.calOff = readMap().clock - g.time;
 }

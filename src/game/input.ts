@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { Building, Unit, wallRot } from './entities';
-import { BDEFS, BUILD_ORDER, NEED_TEXT, RES_NAME, SHORE_ZONE_KEYS, ZONES, type BDef, type Cost, type Res } from './defs';
+import { BDEFS, BUILD_ORDER, MAPCFG, NEED_TEXT, RES_NAME, SHORE_ZONE_KEYS, ZONES, type BDef, type Cost, type Res } from './defs';
 import { WallOverlay, slotKey, RUN_MAX, SNAP_R, type WallChain } from './walls';
 import { onModelLoaded } from './assets';
 import { CS, GW, GH, W, H } from './world';
@@ -321,7 +321,7 @@ export class Input {
         case 'tree': ok = !!g.world.nearestTree(x, z, 16, t => g.zones[t.zone].owner === 1); break;
         case 'iron': case 'stone': ok = g.world.nodes.some(n => n.kind === def.needs && n.amt > 0 && g.zones[n.zone].owner === 1 && dist(n.x, n.z, x, z) < 15); break;
         case 'water':
-          if (def.shoreZone && SHORE_ZONE_KEYS.includes(ZONES[zone].key)) { ok = true; break; } // рынок: можно в любом месте района побережья
+          if (def.shoreZone && (MAPCFG.sandbox || SHORE_ZONE_KEYS.includes(ZONES[zone].key))) { ok = true; break; } // рынок: в любом месте района побережья, а в песочнице — где угодно
           for (let a = 0; a < 16 && !ok; a++) for (let r = 3; r <= 8; r += 1.5) if (g.world.heightAt(x + Math.cos(a * 0.39) * r, z + Math.sin(a * 0.39) * r) < 0.0) { ok = true; break; }
           break;
         case 'game': ok = ZONES[zone].game; break;

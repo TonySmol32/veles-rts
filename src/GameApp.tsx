@@ -18,7 +18,7 @@ import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
 import { FpsCounter } from './ui/FpsCounter';
-import { enableTutorialMap, resetMapConfig } from './game/defs';
+import { MAPCFG, enableSandbox, enableTutorialMap, resetMapConfig } from './game/defs';
 import { SKIP_TUT_KEY } from './game/tutorial';
 import { requestReturnToMap } from './game/nav';
 import { ReturnToMapDialog } from './ui/ReturnToMap';
@@ -27,6 +27,7 @@ import { bootHold } from './boot';
 import { warmupImages } from './game/imageWarmup';
 import { resetWorldProgress } from './game/enter';
 import { SID_KEY, type Sid } from './game/mapState';
+import { SB_KEY, isSbMap, type SbMap } from './game/sandboxInfo';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
 import { isDialogOpen } from './ui/dialog';
 import { showMarketIntro, syncGlobalUnlocks } from './game/story';
@@ -45,7 +46,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   const [panel, setPanel] = useState<Panel>(null);
   useEffect(() => {
     try {
-      sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT_KEY); sessionStorage.removeItem(SID_KEY);
+      sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT_KEY); sessionStorage.removeItem(SID_KEY); sessionStorage.removeItem(SB_KEY);
       if (sessionStorage.getItem(FAIL_KEY)) { sessionStorage.removeItem(FAIL_KEY); g.notify('Не удалось загрузить сохранение — начата новая игра', 'warn', true); }
     } catch { /* ignore */ }
   }, [g]);
@@ -70,8 +71,9 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   // перезапуск страницы с новой партией / загруженным сохранением: автосохранение старой партии не пишем (игрок сам решил её оставить)
   const restart = (loadId?: string) => {
     autosaveGuard.off = true;
-    if (!loadId) resetWorldProgress(); // новая игра начинается с обучения, карта мира и оба града — с нуля
-    try { if (loadId) { sessionStorage.setItem(LOAD_KEY, loadId); sessionStorage.removeItem(NEW_KEY); } else { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.removeItem(LOAD_KEY); } } catch { /* ignore */ }
+    const sb = MAPCFG.sandbox; // песочница перезапускается на той же карте и не трогает прогресс сюжета
+    if (!loadId && !sb) resetWorldProgress(); // новая игра начинается с обучения, карта мира и оба града — с нуля
+    try { if (loadId) { sessionStorage.setItem(LOAD_KEY, loadId); sessionStorage.removeItem(NEW_KEY); } else { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.removeItem(LOAD_KEY); if (sb) { sessionStorage.setItem(SB_KEY, sb); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } } } catch { /* ignore */ }
     // страница сейчас перезагрузится — показываем ту же заставку, что и на входе, чтобы не было пустого экрана
     bootHold(loadId ? 'Загружаем поселение…' : 'Начинаем новую партию…');
     location.reload();
@@ -143,6 +145,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
       {g.over && <EndScreen g={g} />}
       {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
         onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}
+        onHome={MAPCFG.sandbox && g.started ? () => { autosave(g); autosaveGuard.off = true; bootHold('Возвращаемся в меню…'); location.reload(); } : undefined}
         onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
       {g.mapPrompt && g.sid && <ReturnToMapDialog g={g} />}
     </div>
@@ -157,19 +160,22 @@ export default function GameApp() {
   const [prog, setProg] = useState(0);
   // что запускаем: сохранение (loadId) или новую партию; sid — какое поселение с карты мира («Первый Град» / «Град с Рощей»); free — обучающая карта без сценария
   const [boot] = useState(() => {
-    let loadId: string | null = null, sid: Sid | null = null, data: (SaveData & { v: number }) | null = null;
+    let loadId: string | null = null, sid: Sid | null = null, data: (SaveData & { v: number }) | null = null, sandbox: SbMap | null = null;
     try { loadId = sessionStorage.getItem(LOAD_KEY); } catch { /* ignore */ }
     if (loadId) {
       data = readSave<SaveData>(loadId);
       sid = data?.sid ?? (loadId === 's1' || loadId === 's2' ? loadId : null);
     } else { try { const s = sessionStorage.getItem(SID_KEY); sid = s === 's1' || s === 's2' ? s : null; } catch { /* ignore */ } }
+    if (data) sandbox = isSbMap(data.sandbox) ? data.sandbox : null;
+    else if (!loadId) { try { const v = sessionStorage.getItem(SB_KEY); sandbox = isSbMap(v) ? v : null; } catch { /* ignore */ } }
+    if (sandbox) sid = null;
     const free = data ? data.map === 'grad1' : sid === 's1';
-    return { loadId, sid, data, free };
+    return { loadId, sid, data, free, sandbox };
   });
   const { loadId } = boot;
   const [resumed, setResumed] = useState(false);
   // новая игра начинается с обучающего уровня; из обучения («Далее») и при загрузке сохранения он пропускается
-  const [tutorial] = useState(() => { try { return sessionStorage.getItem(LOAD_KEY) === null && sessionStorage.getItem(SKIP_TUT_KEY) !== '1'; } catch { return true; } });
+  const [tutorial] = useState(() => { if (boot.sandbox) return false; try { return sessionStorage.getItem(LOAD_KEY) === null && sessionStorage.getItem(SKIP_TUT_KEY) !== '1'; } catch { return true; } });
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
   // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
   // вместе с моделями и стилизацией иконок ждём картинки интерфейса (портреты, иконки, фон меню):
@@ -182,7 +188,8 @@ export default function GameApp() {
     try {
       // пришли на карту без перезагрузки: снимаем прошлые настройки мира (см. defs.resetMapConfig)
       autosaveGuard.off = false;
-      if (tutorial) { enableTutorialMap(); autosaveGuard.off = true; } // обучение: своя карта и без автосохранений
+      if (boot.sandbox) enableSandbox(boot.sandbox); // песочница: своя карта, все постройки открыты, без сюжета
+      else if (tutorial) { enableTutorialMap(); autosaveGuard.off = true; } // обучение: своя карта и без автосохранений
       else if (boot.free) enableTutorialMap(true); // Первый Град: та же карта, но без сценария — играем дальше
       else resetMapConfig(); // обычный большой мир: снимаем обстановку обучения, если в этом окне её уже играли
       g = new Game(ref.current!); (window as any).__game = g; g.sid = boot.sid; g.onShown = () => requestAnimationFrame(() => setShown(true));
@@ -192,11 +199,12 @@ export default function GameApp() {
         try { if (!data) throw new Error('сохранение не найдено или повреждено'); applySave(g, data); setResumed(true); }
         catch (e) { console.error('Не удалось применить сохранение', e); failed = true; }
       }
-      if (!failed && !loadId && boot.free && !tutorial) { g.started = true; g.paused = false; setResumed(true); } // свежий Первый Град (обучение пропущено): без брифинга
+      if (!failed && !loadId && boot.sandbox) { g.started = true; g.paused = false; setResumed(true); } // песочница: сразу в игру, без брифинга
+      else if (!failed && !loadId && boot.free && !tutorial) { g.started = true; g.paused = false; setResumed(true); } // свежий Первый Град (обучение пропущено): без брифинга
       if (!failed) setGame(g);
     } catch (e: any) { console.error(e); setErr(String(e?.stack ?? e)); }
     if (failed) { // сохранение битое: начинаем новую партию (старый мир наполовину разобран — перезагрузка надёжнее)
-      try { sessionStorage.removeItem(LOAD_KEY); sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.setItem(FAIL_KEY, '1'); if (boot.sid) { sessionStorage.setItem(SID_KEY, boot.sid); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } } catch { /* ignore */ }
+      try { sessionStorage.removeItem(LOAD_KEY); sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.setItem(FAIL_KEY, '1'); if (boot.sid) { sessionStorage.setItem(SID_KEY, boot.sid); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } if (boot.sandbox) { sessionStorage.setItem(SB_KEY, boot.sandbox); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } } catch { /* ignore */ }
       autosaveGuard.off = true; location.reload();
       return;
     }

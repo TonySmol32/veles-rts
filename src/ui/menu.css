@@ -263,3 +263,21 @@
 .lands-map .vm-btn { width: 300px; flex: none; animation: none; }
 .lands-map-note { font-size: 12.5px; line-height: 1.35; color: #a89f8a; max-width: 380px; }
 @media (max-width: 640px) { .lands-map { flex-direction: column; align-items: stretch; } .lands-map .vm-btn { width: 100%; } }
+
+/* ---------- Песочница: выбор карты ---------- */
+.sb-lead { margin: 0 0 14px; color: #cdbf9a; font-size: 14px; line-height: 1.45; }
+.sb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 720px) { .sb-grid { grid-template-columns: 1fr; } }
+.sb-card { display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; cursor: pointer; border-radius: 12px; color: #eadfc0;
+  background: linear-gradient(180deg, rgba(58, 22, 20, .75), rgba(20, 10, 10, .92)); border: 1px solid rgba(226, 184, 100, .35); transition: transform .15s, border-color .15s, box-shadow .15s; }
+.sb-card:hover, .sb-card:focus-visible { transform: translateY(-2px); border-color: rgba(246, 212, 130, .9); box-shadow: 0 8px 28px rgba(0, 0, 0, .55), 0 0 18px rgba(170, 60, 40, .35); outline: none; }
+.sb-img { position: relative; display: block; aspect-ratio: 16 / 8.5; background-size: cover; background-position: center; }
+.sb-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(20, 8, 8, .85)); }
+.sb-body { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px 14px; }
+.sb-title { font-family: Podkova, Georgia, serif; font-weight: 800; font-size: 21px; color: #f3dca0; }
+.sb-sub { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #c58a6a; }
+.sb-desc { font-size: 13px; line-height: 1.4; color: #d6cba8; margin: 2px 0 4px; }
+.sb-tasks { display: flex; flex-direction: column; gap: 3px; }
+.sb-task { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #e4d8b4; }
+.sb-task i { width: 6px; height: 6px; transform: rotate(45deg); background: #d9a441; flex: none; }
+.sb-go { margin-top: 8px; font-weight: 700; font-size: 13px; color: #f0c050; }
