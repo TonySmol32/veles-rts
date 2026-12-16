@@ -285,6 +285,32 @@ export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok:
   writeMap({ convoys: [...map.convoys, convoy], nextId: map.nextId + 1 });
   return { ok: true, convoy };
 }
+/* ---------- очередь поставок: что, откуда и куда приедет ---------- */
+export interface QueueItem {
+  c: Convoy;
+  /** сколько «Концов года» осталось до прибытия (1 — приедет в конце текущего года) */
+  yearsLeft: number;
+  thisYear: boolean;
+}
+/** Все запланированные и идущие обозы / дружины: сначала те, что приедут в конце этого года, потом те, что ещё в дороге */
+export function deliveryQueue(map: MapState = readMap()): QueueItem[] {
+  return map.convoys
+    .map(c => { const yearsLeft = Math.max(1, c.path.length - 1 - c.leg); return { c, yearsLeft, thisYear: yearsLeft <= 1 }; })
+    .sort((a, b) => a.yearsLeft - b.yearsLeft || a.c.id - b.c.id);
+}
+/** сколько всего ресурсов и воинов везёт обоз (для строки очереди) */
+export const convoyLoad = (c: Pick<Convoy, 'res' | 'troops'>) => ({
+  res: RES_LIST.reduce((n, r) => n + (c.res[r.id] ?? 0), 0),
+  troops: Object.values(c.troops).reduce((n, k) => n + k, 0),
+});
+
+/** Сколько можно отправить за один приказ: не больше запаса в отправляющем граде (за вычетом уже запланированного) и не больше свободного места в принимающем */
+export function sendLimits(from: Sid, to: Sid, map: MapState = readMap()): { res: ResBag; troops: Record<string, number>; people: number } | null {
+  const a = viewVillage(from, map), b = viewVillage(to, map); if (!a || !b) return null;
+  const res = zeroBag(); for (const r of RES_LIST) res[r.id] = Math.max(0, Math.min(a.give[r.id], b.room[r.id]));
+  return { res, troops: { ...a.giveTroops }, people: b.roomPeople };
+}
+
 export function cancelConvoy(id: number): void {
   const map = readMap(); writeMap({ convoys: map.convoys.filter(c => !(c.id === id && !c.loaded)) });
 }

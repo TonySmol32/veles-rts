@@ -51,7 +51,13 @@ export interface BDef {
   size: [number, number]; slots: number; prof?: ProfId; housing?: number; storage?: number;
   needs?: Need; hp: number; research?: 'farm' | 'war' | 'spirit' | 'signal'; trains?: string[]; vision?: number;
   tower?: boolean; wall?: boolean; gate?: boolean; output?: string; spiritCap?: number; key?: string;
+  /** в поселении может стоять только одна такая постройка (рынок) */
+  unique?: boolean;
+  /** условие «нужна вода» выполнено на всей земле района побережья, а не только у самой кромки воды (рынок) */
+  shoreZone?: boolean;
 }
+/** районы-побережья: «Каменистый берег» большого мира и «Побережье» Первого Града */
+export const SHORE_ZONE_KEYS = ['shore', 'beach'];
 
 export const BDEFS: Record<string, BDef> = {
   townhall: { id: 'townhall', name: 'Градница', cat: 'main', desc: 'Сердце поселения. Здесь живут первые поселенцы, хранятся припасы и рождаются новые жители.', cost: {}, time: 1, size: [4, 4], slots: 0, housing: 6, storage: 200, hp: 1000, vision: 22 },
@@ -66,7 +72,7 @@ export const BDEFS: Record<string, BDef> = {
   quarry: { id: 'quarry', name: 'Каменоломня', cat: 'economy', desc: 'Каменщики добывают камень из россыпей. Нужны орудия.', cost: { wood: 35, tools: 2 }, time: 22, size: [3, 3], slots: 2, prof: 'mason', needs: 'stone', hp: 260, output: 'Камень', vision: 10 },
   mine: { id: 'mine', name: 'Рудник', cat: 'economy', desc: 'Рудокопы добывают железную руду. Нужны орудия.', cost: { wood: 45, tools: 3 }, time: 26, size: [3, 2], slots: 2, prof: 'miner', needs: 'iron', hp: 260, output: 'Железо', vision: 10 },
   apiary: { id: 'apiary', name: 'Пасека', cat: 'economy', desc: 'Колоды с пчёлами. Мёд — ценный торговый товар. Нужны цветущие луга.', cost: { wood: 30 }, time: 16, size: [2, 2], slots: 1, prof: 'farmer', needs: 'flowers', hp: 160, output: 'Мёд', vision: 8 },
-  market: { id: 'market', name: 'Рынок', cat: 'economy', desc: 'Торговцы приносят серебро. Здесь можно менять товары. Строится только на побережье.', cost: { wood: 60, stone: 10 }, time: 28, size: [3, 3], slots: 2, prof: 'trader', needs: 'water', hp: 280, output: 'Серебро', vision: 12 },
+  market: { id: 'market', name: 'Рынок', cat: 'economy', desc: 'Торговцы приносят немного серебра. Здесь можно менять товары. Строится в любом месте района побережья. Только один на град.', cost: { wood: 60, stone: 10 }, time: 28, size: [3, 3], slots: 2, prof: 'trader', needs: 'water', shoreZone: true, unique: true, hp: 280, output: 'Серебро', vision: 12 },
   warehouse: { id: 'warehouse', name: 'Склад', cat: 'economy', desc: '+150 к вместимости запасов. Рабочие района сдают добычу сюда без потерь.', cost: { wood: 40, stone: 5 }, time: 18, size: [2, 3], slots: 0, storage: 150, hp: 260, vision: 10 },
 
   barracks: { id: 'barracks', name: 'Казармы', cat: 'military', desc: 'Здесь обучают ополченцев, копейщиков и лучников. Каждый воин — бывший житель.', cost: { wood: 70, stone: 15 }, time: 30, size: [4, 2], slots: 0, hp: 420, trains: ['militia', 'spearman', 'archer'], vision: 12 },

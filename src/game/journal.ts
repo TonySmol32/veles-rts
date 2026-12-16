@@ -13,7 +13,7 @@
       Если запись закрывает не постройка, а ответ игрока, поставьте `closeOnPick: true`.
    2. Запись «из кода» (не диалог) — addJournal({...}) из любого места; закрыть — closeJournal(id).
    ===================================================================== */
-import { readMap, writeMap, yearOf, type Sid } from './mapState';
+import { GLOBAL_UNLOCKS, readMap, writeMap, yearOf, type Sid } from './mapState';
 
 export type JournalKind = 'build' | 'threat' | 'info';
 export type JournalWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv' | 'chronicle';
@@ -60,10 +60,6 @@ export const JOURNAL_NOTES: Record<string, JournalNote> = {
   warehouseTalk: {
     kind: 'build', title: 'Можно построить Склад', build: 'warehouse',
     meaning: 'В граде «{city}» открыт Склад: товаров становится много, а склады полны. Построив его, град сможет хранить больше припасов.',
-  },
-  nameTalk: {
-    kind: 'info', title: 'Можно назвать град',
-    meaning: 'Земли у рощи обжиты — первая постройка стоит. Выйдите на карту земель и дайте этому месту имя: оно станет настоящим градом, и между градами пойдут припасы и люди.',
   },
   wolfpack: {
     kind: 'threat', title: 'Волки у околицы', closeOnPick: true, doneNote: 'Решение принято',
@@ -113,7 +109,7 @@ export function closeJournal(id: string, note?: string, year?: number): void {
 /** Закрыть записи града, которые требовали постройки: вызывается, пока игрок в поселении (story.ts) и при выходе на карту */
 export function syncJournalBuilds(sid: Sid, built: Record<string, number>, year?: number): void {
   const j = readJournal();
-  const hit = j.filter(x => !x.done && x.sid === sid && x.build && (built[x.build] ?? 0) >= 1);
+  const hit = j.filter(x => !x.done && x.build && (x.sid === sid || (GLOBAL_UNLOCKS as readonly string[]).includes(x.build)) && (built[x.build] ?? 0) >= 1); // пристань и склад общие: построили в любом граде — запись закрыта
   if (!hit.length) return;
   const m = readMap();
   save(j.map(x => (hit.includes(x) ? { ...x, done: true, doneYear: year ?? yearOf(m.clock), doneNote: 'Построено' } : x)));

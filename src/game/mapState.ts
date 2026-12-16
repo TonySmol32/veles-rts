@@ -31,6 +31,12 @@ export interface MapState {
   marketTip?: boolean;
   /** в Граде у рощи уже что-то достроено: с этого момента ему можно дать имя и сделать градом (передача припасов между градами) — победа над разбойниками для этого не нужна */
   s2Built?: boolean;
+  /** игрок уже побывал на участке с рощей (вошёл в него с карты). До этого карта молчит про рынок, а после выхода из рощи просит дать граду имя */
+  s2Visited?: boolean;
+  /** постройки, открытые сюжетом в одном граде, но доступные во ВСЕХ градах (пристань рыбака, склад) — см. story.syncGlobalUnlocks */
+  unlocked?: Record<string, boolean>;
+  /** разговоры, которые уже прозвучали в каком-то граде и не должны повторяться в других (shoreTalk, warehouseTalk) */
+  told?: Record<string, boolean>;
   shown: Reveal[];
   /** где игрок был в последний раз */
   current: Sid | null;
@@ -79,7 +85,7 @@ export function readMap(): MapState {
     const r = localStorage.getItem(MAP_KEY);
     if (!r) return blank();
     const d = JSON.parse(r) as MapState;
-    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [] } : blank();
+    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [], unlocked: d.unlocked ?? {}, told: d.told ?? {} } : blank();
   } catch { return blank(); }
 }
 export function writeMap(patch: Partial<MapState>): MapState {
@@ -89,6 +95,16 @@ export function writeMap(patch: Partial<MapState>): MapState {
 }
 export function clearMap(): void { try { localStorage.removeItem(MAP_KEY); } catch { /* ignore */ } }
 export const hasMapProgress = () => readMap().tutorialDone;
+
+/** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
+export const GLOBAL_UNLOCKS = ['pier', 'warehouse'] as const;
+/** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
+export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
+
+/** Игрок уже бывал на участке с рощей? (старые сохранения: достаточно любого следа — постройки, победы, совета или сохранения самого града) */
+export function groveVisitedIn(m: MapState, hasSave: boolean): boolean {
+  return !!m.s2Visited || !!m.s2Built || m.s2Won || !!m.councilDone || hasSave;
+}
 
 /** Победа в Граде с Рощей: на карте можно дать имя городу и открывается третья точка */
 export function markS2Won(): void { writeMap({ s2Won: true }); }

@@ -513,3 +513,45 @@
 .wm-jr-mean b { display: block; margin-bottom: 1px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: #ffb08a; }
 .wm-jr-e footer { display: flex; align-items: center; gap: 6px; margin-top: 7px; padding-top: 6px; border-top: 1px dashed rgba(111, 174, 120, .4); font-size: 12.5px; color: #8fdc9a; }
 @media (max-width: 760px) { .wm-jr { top: 76px; right: 12px; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 76px - 150px); } }
+
+/* ---------- Очередь поставок (слева над календарём): что, откуда и куда приедет ---------- */
+/* голова панели — внизу, раскрытый список растёт вверх (column-reverse), чтобы не наезжать на «Казну» сверху */
+.wm-dq { left: 22px; bottom: 262px; width: min(370px, calc(100vw - 44px)); display: flex; flex-direction: column-reverse; z-index: 24; transition: opacity .3s; }
+.wm-dq.hide { opacity: 0; pointer-events: none; }
+.wm-dq-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; cursor: pointer; font: inherit; text-align: left; color: #f1cf86;
+  background: linear-gradient(180deg, rgba(34, 24, 16, .94), rgba(14, 10, 8, .96)); border: 1px solid rgba(232, 194, 106, .5); border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
+.wm-dq-head:hover { border-color: #f1cf86; }
+.wm-dq-head.has { border-color: rgba(241, 207, 134, .8); }
+.wm-dq.open .wm-dq-head { border-top-left-radius: 0; border-top-right-radius: 0; }
+.wm-dq-hico { display: inline-flex; color: #e8c26a; }
+.wm-dq-title { flex: 1; min-width: 0; }
+.wm-dq-title b { display: block; font-family: 'Podkova', Georgia, serif; font-size: 17px; line-height: 1.1; color: #f8e9c4; letter-spacing: .03em; font-weight: 800; }
+.wm-dq-title i { display: block; margin-top: 2px; font-style: normal; font-size: 11px; letter-spacing: .06em; color: #cdb88a; }
+.wm-dq-count { flex: none; min-width: 24px; text-align: center; font-size: 13px; font-weight: 800; color: #3a2600; background: linear-gradient(180deg, #ffe08a, #e8b84a); padding: 1px 8px; border-radius: 10px; }
+.wm-dq-chev { flex: none; transition: transform .25s; transform: rotate(180deg); }
+.wm-dq.open .wm-dq-chev { transform: none; }
+.wm-dq-body { max-height: max(160px, calc(100vh - 262px - 56px - 96px)); overflow-y: auto; padding: 8px 10px 10px; scrollbar-width: thin; scrollbar-color: rgba(232, 194, 106, .4) transparent;
+  background: linear-gradient(180deg, rgba(24, 10, 8, .97), rgba(10, 6, 6, .98)); border: 1px solid rgba(232, 194, 106, .55); border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5); }
+.wm-dq-body h4 { margin: 8px 2px 6px; font-family: 'Podkova', Georgia, serif; font-size: 14px; color: #f1cf86; letter-spacing: .03em; }
+.wm-dq-body h4:first-child { margin-top: 2px; }
+.wm-dq-empty { margin: 4px 2px; font-size: 13px; line-height: 1.5; color: #a89f8a; font-style: italic; }
+.wm-dq-dst { margin-bottom: 8px; border: 1px solid rgba(232, 194, 106, .18); border-radius: 6px; background: rgba(255, 255, 255, .025); overflow: hidden; }
+.wm-dq-dst > header { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px 6px; background: rgba(232, 194, 106, .1); border-bottom: 1px solid rgba(232, 194, 106, .18); }
+.wm-dq-dst > header span { font-size: 13.5px; font-weight: 700; color: #f8e9c4; }
+.wm-dq-dst > header em { font-style: normal; font-size: 12.5px; color: #8fe08f; }
+.wm-dq-row { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-left: 3px solid #e8c26a; font-size: 13.5px; }
+.wm-dq-row + .wm-dq-row { border-top: 1px solid rgba(232, 194, 106, .12); }
+.wm-dq-row.going { border-left-color: #8fd3e6; }
+.wm-dq-row b { color: #f3e3bd; font-weight: 700; }
+.wm-dq-ico { flex: none; display: flex; gap: 3px; min-width: 24px; color: #e8c26a; }
+.wm-dq-txt { flex: 1; min-width: 0; }
+.wm-dq-txt .wm-conv-sub { overflow-wrap: anywhere; }
+.wm-dq-inline { margin-top: 6px; }
+.wm-dq-inline .wm-dq-row { margin-bottom: 5px; background: rgba(0, 0, 0, .25); border-radius: 0 4px 4px 0; }
+.wm-sr-av.lim, .wm-namehint.lim { color: #ffb86a; }
+.wv-travel { font-size: 13.5px; color: #ffd98a; padding: 6px 10px; border: 1px dashed rgba(255, 217, 138, .5); border-radius: 4px; background: rgba(255, 217, 138, .07); }
+.wm-num:disabled, .wm-sendrow input[type=range]:disabled { opacity: .4; cursor: not-allowed; }
+@media (max-width: 760px) {
+  .wm-dq { left: 12px; bottom: 186px; width: calc(100vw - 24px); }
+  .wm-dq-body { max-height: max(140px, calc(100vh - 186px - 56px - 120px)); }
+}

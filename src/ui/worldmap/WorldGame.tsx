@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RES_LIST, SEASONS, UDEFS, type Res } from '../../game/defs';
 import { IDLE_LIMIT, readMap, seasonOf, yearOf, type MapState, type Sid } from '../../game/mapState';
-import { activeVillages, cancelConvoy, findPath, neighbors, planConvoy, resName, unitName, villageName, viewVillage, type VillageView } from '../../game/worldSim';
-import { ArrowLeftRight } from 'lucide-react';
+import { activeVillages, cancelConvoy, deliveryQueue, findPath, neighbors, planConvoy, resName, sendLimits, unitName, villageName, viewVillage, type QueueItem, type VillageView } from '../../game/worldSim';
+import { ArrowLeftRight, ChevronDown } from 'lucide-react';
 import { CartIcon, HornIcon, SquadIcon } from './icons';
 import { readMeta } from '../../game/saveStore';
 import type { Convoy, MoveRep, WorldReport } from '../../game/worldTypes';
@@ -37,7 +37,7 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, trans
     <div data-ui className="wm-ui wm-year">
       <div className="wm-year-cal"><span className="wm-year-ico">{SEASON_ICON[s]}</span><b>Год {y}</b><span>· {SEASONS[s]}</span></div>
       <div className="wm-year-sub" title="Сколько лет подряд вы пролистали на карте, не заходя ни в одну деревню">
-        Без вас: {map.idle} из {IDLE_LIMIT} лет{planned > 0 ? ` · обозов в плане: ${planned}` : ''}
+        Без вас: {map.idle} из {IDLE_LIMIT} лет{planned > 0 ? ` · поставок в очереди: ${planned}` : ''}
       </div>
       <button className={`wm-btn wm-end ${blocked ? 'warn' : ''}`} disabled={busy} onClick={blocked ? onHelp : onEnd}>
         {blocked ? 'Деревня просит помощи' : `Конец года ${y}`}
@@ -79,9 +79,89 @@ function ConvoyRow({ c, onCancel }: { c: Convoy; onCancel: () => void }) {
   );
 }
 
+/** «1 год», «2 года», «5 лет» */
+export const yearsWord = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'года' : 'лет'}`;
+
+/* ---------- очередь поставок: что, откуда и куда приедет ---------- */
+const loadText = (c: Pick<Convoy, 'res' | 'troops'>) => [resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—';
+const statusOf = (i: QueueItem, year: number) => {
+  const { c, yearsLeft } = i;
+  if (c.loaded) return yearsLeft <= 1 ? `В пути · прибудет в конце года ${year}` : `В пути · прибудет через ${yearsWord(yearsLeft)}`;
+  return yearsLeft <= 1 ? `Выедет и прибудет в конце года ${year}` : `Выедет в конце года ${year} · дорога ${yearsWord(yearsLeft)}`;
+};
+function QueueRow({ i, year, onCancel, showTo }: { i: QueueItem; year: number; onCancel?: (id: number) => void; showTo?: boolean }) {
+  const { c } = i;
+  return (
+    <div className={`wm-dq-row ${c.loaded ? 'going' : ''}`}>
+      <span className="wm-dq-ico">{Object.keys(c.res).length > 0 && <CartIcon size={20} />}{Object.keys(c.troops).length > 0 && <SquadIcon size={20} />}</span>
+      <div className="wm-dq-txt">
+        <b>{showTo ? <>«{villageName(c.from)}» → «{villageName(c.to)}»</> : <>из «{villageName(c.from)}»</>}</b>
+        <div className="wm-conv-sub">{loadText(c)}</div>
+        <div className="wm-conv-sub">{statusOf(i, year)}</div>
+      </div>
+      {!c.loaded && onCancel && <button className="vm-cbtn dark sm" onClick={() => onCancel(c.id)} title="Убрать поставку из очереди">Отменить</button>}
+    </div>
+  );
+}
+
+/** Панель «Поставки» на карте: очередь обозов и дружин — что, откуда и куда приедет в этом году, и что ещё в дороге. Отправлять можно сколько угодно, из разных градов. */
+export function DeliveryQueue({ map, hide, onCancel }: { map: MapState; hide?: boolean; onCancel: (id: number) => void }) {
+  const q = useMemo(() => deliveryQueue(map), [map]);
+  /* свёрнута, пока пуста; когда в очереди появилась первая поставка — раскрывается сама (на широком экране), чтобы игрок увидел, что она встала в очередь */
+  const [open, setOpen] = useState(() => q.length > 0 && typeof window !== 'undefined' && window.innerWidth > 1100);
+  const prevN = useRef(q.length);
+  useEffect(() => { if (prevN.current === 0 && q.length > 0 && window.innerWidth > 1100) setOpen(true); prevN.current = q.length; }, [q.length]);
+  const year = yearOf(map.clock);
+  const now = q.filter(i => i.thisYear), later = q.filter(i => !i.thisYear);
+  /* приезжающее в этом году — по получателям, с итогом: «в град X приедет ...» */
+  const dsts = Array.from(new Set(now.map(i => i.c.to)));
+  const total = (list: QueueItem[]) => {
+    const res: Partial<Record<Res, number>> = {}, troops: Record<string, number> = {};
+    for (const { c } of list) { for (const r of RES_LIST) if (c.res[r.id]) res[r.id] = (res[r.id] ?? 0) + (c.res[r.id] ?? 0); for (const k in c.troops) troops[k] = (troops[k] ?? 0) + c.troops[k]; }
+    return loadText({ res, troops });
+  };
+  return (
+    <div data-ui className={`wm-ui wm-dq ${open ? 'open' : ''} ${hide ? 'hide' : ''}`}>
+      <button className={`wm-dq-head ${q.length ? 'has' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <span className="wm-dq-hico"><CartIcon size={22} /></span>
+        <span className="wm-dq-title"><b>Поставки</b><i>{q.length ? `в очереди: ${q.length} · приедет в этом году: ${now.length}` : 'очередь пуста'}</i></span>
+        {q.length > 0 && <span className="wm-dq-count">{q.length}</span>}
+        <ChevronDown size={18} className="wm-dq-chev" />
+      </button>
+      {open && (
+        <div className="wm-dq-body" onWheel={e => e.stopPropagation()}>
+          {q.length === 0 && <p className="wm-dq-empty">Здесь будет очередь поставок: что, откуда и куда приедет за год. Нажмите «Передача» и отправляйте обозы и дружины — хоть из нескольких градов сразу: все они уйдут в конце года.</p>}
+          {now.length > 0 && (
+            <>
+              <h4>Приедет в конце года {year}</h4>
+              {dsts.map(d => {
+                const list = now.filter(i => i.c.to === d);
+                return (
+                  <section key={d} className="wm-dq-dst">
+                    <header><span>В град «{villageName(d)}»</span><em>{total(list)}</em></header>
+                    {list.map(i => <QueueRow key={i.c.id} i={i} year={year} onCancel={onCancel} />)}
+                  </section>
+                );
+              })}
+            </>
+          )}
+          {later.length > 0 && (
+            <>
+              <h4>Ещё в дороге</h4>
+              <section className="wm-dq-dst">{later.map(i => <QueueRow key={i.c.id} i={i} year={year} onCancel={onCancel} showTo />)}</section>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Одно большое окно града: описание места, состояние, прогноз на год, обозы — и все действия (обоз, дружина, вход в град). */
-export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, refresh }: {
+export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, refresh, travel }: {
   sid: Sid; place: Place; map: MapState; onClose: () => void; onTransfer: (tab: 'cart' | 'squad') => void; onEnter: () => void; refresh: () => void;
+  /** в этот град идти из другого: перед входом пройдёт год */
+  travel?: boolean;
 }) {
   const view = useMemo<VillageView | null>(() => viewVillage(sid, map), [sid, map]);
   const mine = map.convoys.filter(c => c.from === sid || c.to === sid);
@@ -132,6 +212,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
           <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title="Отправить припасы в другой град — выедут в конце года"><CartIcon size={24} /> Отправить обоз</button>
           <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title="Отправить воинов в другой град — выступят в конце года"><SquadIcon size={24} /> Отправить дружину</button>
           <span className="wv-grow" />
+          {travel && <span className="wv-travel" title="Вы пришли из другого града: пока вы добираетесь, проходит год — все грады живут, обозы идут, потом вы входите">⏳ В дороге пройдёт год</span>}
           <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? 'Войти в град'}</button>
         </div>
       </div>
@@ -143,9 +224,12 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
 const linksOf = (s: Sid) => neighbors(s).filter(n => !!readMeta(n));
 export const canTransfer = (): boolean => activeVillages().some(v => linksOf(v).length > 0);
 
-/** Одно окно передачи: «Обоз» (ресурсы) и «Дружина» (воины) отправляются вместе, одним приказом. Откуда/куда можно поменять местами. */
+/** Одно окно передачи: «Обоз» (ресурсы) и «Дружина» (воины) отправляются вместе, одним приказом. Откуда/куда можно поменять местами.
+ *  Больше, чем есть в отправляющем граде (за вычетом уже запланированного), и больше, чем поместится в принимающем, выбрать нельзя:
+ *  ползунки и числа ограничены, а кнопка «Отправить» гаснет, если что-то не сходится. Окно можно открывать снова и снова —
+ *  поставок в очереди может быть сколько угодно, из любых градов (см. DeliveryQueue). */
 export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDone }: { from: Sid; to?: Sid; tab?: 'cart' | 'squad'; onClose: () => void; onDone: () => void }) {
-  const map = readMap();
+  const map = useMemo(() => readMap(), []);
   const [from, setFrom] = useState<Sid>(from0);
   const [to, setTo] = useState<Sid>(to0 ?? linksOf(from0)[0]);
   const [tab, setTab] = useState<'cart' | 'squad'>(tab0 ?? 'cart');
@@ -154,21 +238,27 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
   const [err, setErr] = useState('');
   const a = useMemo(() => viewVillage(from, map), [from, map]);
   const b = useMemo(() => (to ? viewVillage(to, map) : null), [to, map]);
-  if (!a || !b) return null;
-  const nRes = RES_LIST.reduce((x, r) => x + (res[r.id] ?? 0), 0);
-  const nTroops = Object.values(troops).reduce((x, y) => x + y, 0);
-  const warn: string[] = [];
-  for (const r of RES_LIST) if ((res[r.id] ?? 0) > b.room[r.id]) warn.push(`В «${b.name}» нет места: «${r.name}» — не больше ${b.room[r.id]}.`);
-  if (nTroops > b.roomPeople) warn.push(`В «${b.name}» негде расселить людей (свободно ${b.roomPeople}) — дружину не отправить.`);
+  const lim = useMemo(() => (to ? sendLimits(from, to, map) : null), [from, to, map]);
+  if (!a || !b || !lim) return null;
+  /* что реально уйдёт: выбранное, но не больше предела (предел мог сузиться, если игрок сменил «куда») */
+  const effRes: Partial<Record<Res, number>> = {};
+  for (const r of RES_LIST) { const n = Math.min(Math.max(0, Math.floor(res[r.id] ?? 0)), lim.res[r.id]); if (n > 0) effRes[r.id] = n; }
+  const effTroops: Record<string, number> = {};
+  let left = lim.people;
+  for (const k of Object.keys(lim.troops)) { const n = Math.min(Math.max(0, Math.floor(troops[k] ?? 0)), lim.troops[k], left); if (n > 0) { effTroops[k] = n; left -= n; } }
+  const nRes = RES_LIST.reduce((x, r) => x + (effRes[r.id] ?? 0), 0);
+  const nTroops = Object.values(effTroops).reduce((x, y) => x + y, 0);
   const years = Math.max(1, (findPath(from, to)?.length ?? 2) - 1);
   const canSwap = linksOf(to).includes(from);
   const swap = () => { if (!canSwap) return; setFrom(to); setTo(from); setRes({}); setTroops({}); setErr(''); };
   const send = () => {
-    const r = planConvoy({ from, to, res, troops });
+    const r = planConvoy({ from, to, res: effRes, troops: effTroops });
     if (!r.ok) { setErr(r.error); return; }
     onDone();
   };
   const targets = linksOf(from);
+  const queue = deliveryQueue(map);
+  const year = yearOf(map.clock);
   return (
     <Shell title="Передача между градами" onClose={onClose} width={680}
       foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>Отмена</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />} Отправить{nRes ? ` · ресурсов ${nRes}` : ''}{nTroops ? ` · воинов ${nTroops}` : ''}</button></div>}>
@@ -180,7 +270,7 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
           {targets.length > 1 ? <select className="wm-input" value={to} onChange={e => { setTo(e.target.value as Sid); setErr(''); }}>{targets.map(t => <option key={t} value={t}>{villageName(t)}</option>)}</select> : <b>«{b.name}»</b>}
         </div>
       </div>
-      <p className="wm-namehint" style={{ marginTop: 8 }}>Ничего не уходит сразу: обоз и дружина выступят, когда вы нажмёте «Конец года». Дорога — {years} {years === 1 ? 'год' : 'года'}.</p>
+      <p className="wm-namehint" style={{ marginTop: 8 }}>Ничего не уходит сразу: обоз и дружина выступят, когда пройдёт год («Конец года»). Дорога — {yearsWord(years)}. Поставок можно отправить сколько угодно, из разных градов — они встанут в очередь.</p>
 
       <div className="wm-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'cart'} className={`wm-tab ${tab === 'cart' ? 'on' : ''}`} onClick={() => setTab('cart')}><CartIcon size={22} /> Обоз{nRes > 0 && <em>{nRes}</em>}</button>
@@ -190,37 +280,47 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
       {tab === 'cart' ? (
         <div className="wm-sendgrid">
           {RES_LIST.filter(r => a.give[r.id] > 0).map(r => {
-            const v = res[r.id] ?? 0;
+            const max = lim.res[r.id], v = effRes[r.id] ?? 0, noRoom = b.room[r.id] < a.give[r.id];
+            const set = (n: number) => { setRes({ ...res, [r.id]: Math.max(0, Math.min(max, Math.floor(n || 0))) }); setErr(''); };
             return (
               <div key={r.id} className="wm-sendrow">
                 <span className="wm-sr-name"><i style={{ background: r.color }} />{r.name}</span>
-                <input type="range" min={0} max={a.give[r.id]} step={a.give[r.id] > 300 ? 10 : a.give[r.id] > 60 ? 5 : 1} value={v} onChange={e => { setRes({ ...res, [r.id]: +e.target.value }); setErr(''); }} />
-                <input className="wm-num" type="number" min={0} max={a.give[r.id]} value={v} onChange={e => { setRes({ ...res, [r.id]: Math.max(0, Math.min(a.give[r.id], Math.floor(+e.target.value || 0))) }); setErr(''); }} />
-                <span className="wm-sr-av">из {a.give[r.id]} · там место: {b.room[r.id]}</span>
+                <input type="range" min={0} max={max} step={max > 300 ? 10 : max > 60 ? 5 : 1} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
+                <input className="wm-num" type="number" min={0} max={max} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
+                <span className={`wm-sr-av ${noRoom ? 'lim' : ''}`}>
+                  в наличии {a.give[r.id]}{a.give[r.id] !== a.v.res[r.id] ? ` (ещё ${Math.floor(a.v.res[r.id]) - a.give[r.id]} уже в очереди)` : ''} · «{b.name}» примет не больше {b.room[r.id]}{noRoom ? ' — места не хватает' : ''}
+                </span>
               </div>
             );
           })}
-          {RES_LIST.every(r => a.give[r.id] <= 0) && <p className="wm-namehint">На складах пусто.</p>}
+          {RES_LIST.every(r => a.give[r.id] <= 0) && <p className="wm-namehint">В «{a.name}» нечего отправлять: всё на складе уже занято другими поставками или склад пуст.</p>}
         </div>
       ) : (
         <div className="wm-sendgrid">
           {Object.entries(a.giveTroops).filter(([, n]) => n > 0).map(([k, n]) => {
-            const v = troops[k] ?? 0;
+            const v = effTroops[k] ?? 0, others = nTroops - v, max = Math.min(n, Math.max(0, lim.people - others));
+            const set = (x: number) => { setTroops({ ...troops, [k]: Math.max(0, Math.min(max, Math.floor(x || 0))) }); setErr(''); };
             return (
               <div key={k} className="wm-sendrow">
                 <span className="wm-sr-name"><i style={{ background: '#b8372d' }} />{UDEFS[k]?.name ?? k}</span>
-                <input type="range" min={0} max={n} step={1} value={v} onChange={e => { setTroops({ ...troops, [k]: +e.target.value }); setErr(''); }} />
-                <input className="wm-num" type="number" min={0} max={n} value={v} onChange={e => { setTroops({ ...troops, [k]: Math.max(0, Math.min(n, Math.floor(+e.target.value || 0))) }); setErr(''); }} />
-                <span className="wm-sr-av">из {n}</span>
+                <input type="range" min={0} max={max} step={1} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
+                <input className="wm-num" type="number" min={0} max={max} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
+                <span className="wm-sr-av">в наличии {n}</span>
               </div>
             );
           })}
           {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">В «{a.name}» нет воинов, которых можно отправить.</p>}
-          <p className="wm-namehint">Свободного жилья в «{b.name}»: {b.roomPeople}.</p>
+          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>Свободного жилья в «{b.name}»: {lim.people}{lim.people <= 0 ? ' — расселить дружину негде' : ''}.</p>
         </div>
       )}
-      {warn.map((w, i) => <div key={i} className="wm-warn">⚠ {w}</div>)}
       {err && <div className="wm-warn strong">⛔ {err}</div>}
+
+      {queue.length > 0 && (
+        <div className="wm-dq-inline">
+          <h3 className="wm-h3">Уже в очереди поставок ({queue.length})</h3>
+          {queue.map(i => <QueueRow key={i.c.id} i={i} year={year} showTo />)}
+        </div>
+      )}
     </Shell>
   );
 }
@@ -258,12 +358,12 @@ function useSeq(vals: number[], delay = 300, seg = 1100): number {
 }
 function Num({ vals, plain }: { vals: number[]; plain?: boolean }) { const v = useSeq(vals); return <b className="tabular-nums">{plain ? Math.round(v) : Math.floor(v + 0.001)}</b>; }
 
-export function ReportModal({ report, onClose }: { report: WorldReport; onClose: () => void }) {
+export function ReportModal({ report, onClose, nextLabel }: { report: WorldReport; onClose: () => void; nextLabel?: string }) {
   const away = report.kind === 'away';
   const y0 = yearOf(report.fromClock), y1 = yearOf(report.toClock - 1);
   const title = away ? `Пока вас не было: ${fmtSpan(report.years).replace('≈ ', '')}` : `Год ${y0} завершён — наступает год ${yearOf(report.toClock)}`;
   return (
-    <Shell title={title} onClose={onClose} width={820} foot={<div className="wm-foot-row"><button className="vm-cbtn wm-ok" onClick={onClose}>Дальше</button></div>}>
+    <Shell title={title} onClose={onClose} width={820} foot={<div className="wm-foot-row"><button className="vm-cbtn wm-ok" onClick={onClose}>{nextLabel ?? 'Дальше'}</button></div>}>
       {away && <p className="wm-namehint" style={{ marginTop: 0 }}>Прошли годы {y0 === y1 ? y0 : `${y0}–${y1}`}. Другие грады жили сами по себе — вот что в них изменилось.</p>}
       {report.moves.length > 0 && (
         <div className="wm-moves">

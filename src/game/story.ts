@@ -1,6 +1,7 @@
 import type { Game } from './game';
 import { MAPCFG, type Cost } from './defs';
-import { readMap, writeMap } from './mapState';
+import { GLOBAL_TALKS, GLOBAL_UNLOCKS, readMap, writeMap } from './mapState';
+import { groveVisited } from './enter';
 import { MARKET_TALK } from './dialogTexts';
 import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
 import { Unit } from './entities';
@@ -105,7 +106,28 @@ export function pushEvent(g: Game, ev: GameEvent) {
 
 /* ---------- открытие построек ---------- */
 /** Открыть постройку и подсветить её в меню строительства (подсветка гаснет, когда игрок нажмёт на неё — Game.seeBuilding) */
-export function unlockBuilding(g: Game, id: string) { (g.flags.unlock ??= {})[id] = true; (g.flags.hl ??= {})[id] = true; }
+export function unlockBuilding(g: Game, id: string) {
+  (g.flags.unlock ??= {})[id] = true; (g.flags.hl ??= {})[id] = true;
+  if ((GLOBAL_UNLOCKS as readonly string[]).includes(id)) syncGlobalUnlocks(g);
+}
+
+/** Общие для всех градов открытия. Пристань рыбака и склад, открытые в одном граде, открыты везде; их разговоры звучат один раз на весь мир.
+ *  Работает в обе стороны: что открыто здесь — уходит в карту мира (MapState.unlocked / told), что открыто в других градах — приходит сюда без подсветки и без диалога.
+ *  Вызывается при входе в град, раз в полсекунды из updateStory и при выходе на карту (nav.returnToMap). Старые сохранения подтягиваются тем же путём. */
+export function syncGlobalUnlocks(g: Game) {
+  if (g.tut) return; // настоящее обучение идёт по своему сценарию
+  const m = readMap(), un = { ...(m.unlocked ?? {}) }, told = { ...(m.told ?? {}) };
+  let changed = false;
+  for (const id of GLOBAL_UNLOCKS) {
+    if (g.flags.unlock?.[id] && !un[id]) { un[id] = true; changed = true; }
+    if (un[id] && !g.flags.unlock?.[id]) (g.flags.unlock ??= {})[id] = true; // тихо: «Новое» здесь не нужно, игрок об этой постройке уже знает
+  }
+  for (const t of GLOBAL_TALKS) {
+    if (g.flags[t] && !told[t]) { told[t] = true; changed = true; }
+    if (told[t] && !g.flags[t]) g.flags[t] = true; // уже рассказали в другом граде — не повторяем
+  }
+  if (changed) writeMap({ unlocked: un, told });
+}
 
 /** Точка рядом с (cx, cz), где можно появиться налётчику (не наша земля, не неразведанная, не вода). Сама (cx, cz) уже проверена. */
 function landPoint(g: Game, cx: number, cz: number, r: number): { x: number; z: number } {
@@ -285,14 +307,6 @@ function councilEvent(): GameEvent {
     options: [{ label: 'Отправимся на карту земель', sub: 'Меню (Esc) → «На карту земель».', act: () => g0.notify('Откройте меню (Esc) и выберите «На карту земель».', 'info') }],
   };
 }
-/** первая постройка в Граде у рощи готова: крестьянин говорит, что месту можно дать имя (имя даётся на карте земель) */
-function nameEvent(): GameEvent {
-  return {
-    id: 'nameTalk', title: 'Первая постройка', icon: '🏡', kind: 'good', who: 'peasant',
-    text: 'Первая постройка стоит — вот и обжили мы это место! Теперь ему можно дать имя, и оно станет настоящим градом. Выйдем на карту земель: там и назовём наш град, а между градами пойдут припасы и люди.',
-    options: [{ label: 'Назовём наш град', sub: 'Меню (Esc) → «На карту земель».', act: () => g0.notify('Откройте меню (Esc) и выберите «На карту земель» — там можно дать граду имя.', 'info') }],
-  };
-}
 /** первое появление в Первом Граде: крестьянин говорит о рынке; рынок подсвечивается в меню строительства */
 export function marketIntroEvent(): GameEvent {
   return {
@@ -301,7 +315,8 @@ export function marketIntroEvent(): GameEvent {
     options: [{ label: 'Построим рынок на берегу', sub: 'Рынок подсвечен в меню строительства.', act: () => g0.notify('Рынок можно ставить у воды — он подсвечен в меню строительства.', 'info') }],
   };
 }
-export function showMarketIntro(g: Game) { g0 = g; if (!g.flags.marketIntro) { g.flags.marketIntro = true; (g.flags.hl ??= {}).market = true; pushEvent(g, marketIntroEvent()); } }
+/** Про рынок крестьянин заговаривает только после того, как игрок побывал на участке с рощей (то же правило, что и на карте земель) */
+export function showMarketIntro(g: Game) { g0 = g; if (!g.flags.marketIntro && groveVisited()) { g.flags.marketIntro = true; (g.flags.hl ??= {}).market = true; pushEvent(g, marketIntroEvent()); } }
 
 /** Склад: первый раз упёрлись в потолок запасов — крестьянин говорит, что хранить негде, и склад открывается (подсвечен в меню строительства) */
 function warehouseEvent(): GameEvent {
@@ -316,6 +331,8 @@ export function checkWarehouse(g: Game) {
   if (!g.flags.capHit || g.flags.warehouseTalk || g.tut || !g.started || g.over) return;
   if (g.events.some(e => e.who)) return; // идёт другой диалог — подождём
   g0 = g;
+  syncGlobalUnlocks(g); // вдруг про склад уже говорили в другом граде — тогда он тихо открыт, а flags.warehouseTalk выставлен
+  if (g.flags.warehouseTalk) return;
   g.flags.warehouseTalk = true; unlockBuilding(g, 'warehouse');
   pushEvent(g, warehouseEvent());
 }
@@ -367,7 +384,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'berryTalk': return berryEvent();
     case 'tribute': return tributeEvent(g);
     case 'council': return councilEvent();
-    case 'nameTalk': return nameEvent();
+    case 'nameTalk': return null; // старые сохранения: диалога «назовём град» больше нет, имя просят на карте при выходе из рощи
     case 'marketIntro': return marketIntroEvent();
     case 'warehouseTalk': return warehouseEvent();
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
@@ -377,7 +394,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
 /* ---------- основной цикл сюжета ---------- */
 export function updateStory(g: Game, dt: number) {
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
-  if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); } }
+  if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
   if (g.tut || MAPCFG.tutorial) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
   const s = (g as any).story as StoryState;
   g0 = g;
@@ -400,17 +417,13 @@ export function updateStory(g: Game, dt: number) {
 
   // захват побережья и ягодной поляны: крестьянин подсказывает, что здесь строить; здание открывается
   if (g.zones[4].owner === 1 && !g.flags.shoreTalk && !talking) {
-    g.flags.shoreTalk = true; g.flags.pierOpen = true; unlockBuilding(g, 'pier'); pushEvent(g, shoreEvent());
+    g.flags.shoreTalk = true; g.flags.pierOpen = true; unlockBuilding(g, 'pier'); pushEvent(g, shoreEvent()); syncGlobalUnlocks(g);
   } else if (g.zones[1].owner === 1 && !g.flags.berryTalk && !talking) {
     g.flags.berryTalk = true; g.flags.apiaryOpen = true; unlockBuilding(g, 'apiary'); pushEvent(g, berryEvent());
   }
-  // Град у рощи: первая достроенная постройка — на карте земель можно дать месту имя и сделать его градом (передача припасов между градами).
-  // Об этом говорит крестьянин — диалогом внизу (раньше было только короткое уведомление, и его легко было пропустить)
+  // Град у рощи: первая достроенная постройка запоминается на карте. Имя граду просит сама карта — окном при выходе из рощи (диалога в самой роще нет).
   if (g.sid === 's2' && !g.flags.s2Built && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) {
     g.flags.s2Built = true; writeMap({ s2Built: true });
-  }
-  if (g.sid === 's2' && g.flags.s2Built && !g.flags.nameTalk && !talking && !readMap().s2Name) {
-    g.flags.nameTalk = true; pushEvent(g, nameEvent());
   }
   // построили пасеку — к поселению пришёл посланец разбойников
   if (has(g, 'apiary') && !g.flags.banditsMet && !talking && g.events.length === 0 && !g.over) {

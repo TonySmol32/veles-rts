@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { Building, Unit, wallRot } from './entities';
-import { BDEFS, BUILD_ORDER, NEED_TEXT, RES_NAME, ZONES, type BDef, type Cost, type Res } from './defs';
+import { BDEFS, BUILD_ORDER, NEED_TEXT, RES_NAME, SHORE_ZONE_KEYS, ZONES, type BDef, type Cost, type Res } from './defs';
 import { WallOverlay, slotKey, RUN_MAX, SNAP_R, type WallChain } from './walls';
 import { onModelLoaded } from './assets';
 import { CS, GW, GH, W, H } from './world';
@@ -220,6 +220,7 @@ export class Input {
     this.cancelPlacing();
     const def = BDEFS[id]; if (!def) return;
     if (!this.g.tut && !this.g.isUnlocked(id)) { this.g.notify('Эта постройка пока недоступна', 'warn'); return; }
+    const lim = this.g.uniqueMsg(id); if (lim) { this.g.notify(lim, 'warn'); return; } // рынок: второй строить нельзя
     if (this.g.tut) this.placeRot = 0;
     this.placing = def; this.attackMode = false; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
     if (this.touchMode) this.centerMouse();
@@ -296,6 +297,7 @@ export class Input {
     const g = this.g, [w, h] = this.footprint(def);
     if (g.tut) { const te = g.tut.placementError(def, cx, cz); if (te) return te; }
     if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return 'За пределами карты';
+    const once = g.uniqueMsg(def.id); if (once) return once;
     let zone = -1, hmin = 99, hmax = -99;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const idx = (cz + j) * GW + cx + i;
@@ -318,13 +320,16 @@ export class Input {
       switch (def.needs) {
         case 'tree': ok = !!g.world.nearestTree(x, z, 16, t => g.zones[t.zone].owner === 1); break;
         case 'iron': case 'stone': ok = g.world.nodes.some(n => n.kind === def.needs && n.amt > 0 && g.zones[n.zone].owner === 1 && dist(n.x, n.z, x, z) < 15); break;
-        case 'water': for (let a = 0; a < 16 && !ok; a++) for (let r = 3; r <= 8; r += 1.5) if (g.world.heightAt(x + Math.cos(a * 0.39) * r, z + Math.sin(a * 0.39) * r) < 0.0) { ok = true; break; } break;
+        case 'water':
+          if (def.shoreZone && SHORE_ZONE_KEYS.includes(ZONES[zone].key)) { ok = true; break; } // рынок: можно в любом месте района побережья
+          for (let a = 0; a < 16 && !ok; a++) for (let r = 3; r <= 8; r += 1.5) if (g.world.heightAt(x + Math.cos(a * 0.39) * r, z + Math.sin(a * 0.39) * r) < 0.0) { ok = true; break; }
+          break;
         case 'game': ok = ZONES[zone].game; break;
         case 'fertile': ok = ZONES[zone].fertility > 0; break;
         case 'flowers': ok = ZONES[zone].flowers; break;
         default: ok = true;
       }
-      if (!ok) return `${NEED_TEXT[def.needs]} (район «${ZONES[zone].name}»)`;
+      if (!ok) return def.shoreZone ? 'Рынок строится только в районе побережья' : `${NEED_TEXT[def.needs]} (район «${ZONES[zone].name}»)`;
     }
     if (!g.canAfford(def.cost)) return 'Не хватает ресурсов';
     return null;

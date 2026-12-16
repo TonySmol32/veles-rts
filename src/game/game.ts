@@ -972,6 +972,11 @@ export class Game {
   isUnlocked(id: string): boolean {
     return BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market');
   }
+  /** Постройки «только одна на град» (рынок): если уже есть (или строится) — текст отказа, иначе null */
+  uniqueMsg(id: string): string | null {
+    const d = BDEFS[id];
+    return d?.unique && this.buildings.some(b => b.type === id && !b.dead) ? `«${d.name}» уже есть — второй строить нельзя` : null;
+  }
   /** постройка только что открыта сюжетом и ещё не «замечена» игроком: в меню строительства она подсвечена (flags.hl) */
   isHighlighted(id: string): boolean { return !!this.flags.hl?.[id] && this.isUnlocked(id); }
   /** игрок заметил подсвеченную постройку (нажал на неё) — подсветка гаснет */

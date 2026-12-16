@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mountain, Waves } from 'lucide-react';
-import { availableReveals, readMap, writeMap, yearOf, type MapState, type Reveal, type Sid } from '../game/mapState';
+import { IDLE_LIMIT, availableReveals, groveVisitedIn, readMap, writeMap, yearOf, type MapState, type Reveal, type Sid } from '../game/mapState';
 import { hasSettlementSave } from '../game/enter';
-import { activeVillages, endYear, neighbors } from '../game/worldSim';
+import { activeVillages, cancelConvoy, endYear, neighbors } from '../game/worldSim';
 import type { WorldReport } from '../game/worldTypes';
-import { ConvoyLayer, HelpModal, ReportModal, TransferBanner, TransferDialog, VillageWindow, YearPanel, useAlive } from './worldmap/WorldGame';
+import { ConvoyLayer, DeliveryQueue, HelpModal, ReportModal, TransferBanner, TransferDialog, VillageWindow, YearPanel, useAlive } from './worldmap/WorldGame';
 import { isDialogOpen } from './dialog';
 import { fontsReady } from '../fonts';
 import { describeMeta, readMeta } from '../game/saveStore';
@@ -200,6 +200,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const [xfer, setXfer] = useState<null | { step: 'from' | 'to'; from?: Sid; note?: string }>(null);
   const [report, setReport] = useState<WorldReport | null>(null);
   const [anim, setAnim] = useState<WorldReport | null>(null);
+  /** град, в который игрок идёт: пока в пути проходит год, а отчёт закрыт — входим (см. go / runYear) */
+  const afterReport = useRef<Sid | null>(null);
   const alive = useAlive();
   const refreshWorld = () => { setMap(readMap()); setStatsKey(k => k + 1); };
   const [loaded, setLoaded] = useState(false);
@@ -253,11 +255,13 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   /* Очередь сообщений при выходе на карту — строго по порядку: 1) имя града, 2) «пока вас не было», 3) «можно построить рынок».
      Каждое следующее ждёт, пока закрыто предыдущее (раньше имя и сводка выскакивали одновременно, а сообщение про рынок терялось). */
   const calm = loaded && !playing && pending.length === 0;
+  /* Побывал ли игрок на участке с рощей. Пока нет — карта молчит про рынок; как только вышли из рощи — сразу просим назвать град (диалога об этом в самой роще нет). */
+  const groveSeen = useMemo(() => groveVisitedIn(map, hasSettlementSave('s2')), [map]);
   const needName1 = calm && map.tutorialDone && !map.s1Name && map.shown.includes('p1');
-  const needName2 = calm && (!!map.s2Built || map.s2Won || !!map.councilDone) && !map.s2Name && map.shown.includes('p2'); // сперва доигрывается раскрытие Белого Хребта, потом просим имя
+  const needName2 = calm && groveSeen && !map.s2Name && map.shown.includes('p2'); // сперва доигрывается раскрытие Белого Хребта, потом просим имя
   const needNameAny = needName1 || needName2;
   const reportDue = calm && !needNameAny && !!map.report && !report;
-  const tipMarket = calm && map.tutorialDone && map.shown.includes('p1') && !map.marketTip && !needNameAny && !map.report && !report && !anim;
+  const tipMarket = calm && map.tutorialDone && map.shown.includes('p1') && groveSeen && !map.marketTip && !needNameAny && !map.report && !report && !anim;
   const naming = needNameAny || tipMarket;
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
@@ -267,7 +271,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       p1: { id: 'p1', kind: 'city', state: 'settled', name: map.s1Name ?? 'Первый Град', sub: 'Первый град', labeled: settled1, kicker: 'Первый град на землях Велеса', text: TEXT.p1, sid: 's1', action: 'Продолжить развитие града', hint: metaLine('s1') },
       p2: settled2
         ? { id: 'p2', kind: 'city', state: 'settled', name: map.s2Name!, sub: 'Град у рощи', labeled: true, kicker: 'Град у рощи', text: TEXT.p2Done, sid: 's2', action: 'Вернуться в град', hint: metaLine('s2') }
-        : { id: 'p2', kind: 'city', state: 'open', name: 'Участок с рощей', sub: 'Земли для освоения', labeled: true, kicker: 'Земли для освоения', text: TEXT.p2Open, sid: 's2', action: has2 ? 'Вернуться в град' : 'Основать град', hint: has2 ? metaLine('s2') : 'Побывайте здесь и поставьте первую постройку — тогда месту можно будет дать имя и сделать его градом. Дальше: договориться с Хозяином Рощи, разбить разбойников, посетить древнее капище.' },
+        : { id: 'p2', kind: 'city', state: 'open', name: 'Участок с рощей', sub: 'Земли для освоения', labeled: true, kicker: 'Земли для освоения', text: TEXT.p2Open, sid: 's2', action: has2 ? 'Вернуться в град' : 'Основать град', hint: has2 ? metaLine('s2') : 'Побывайте здесь — когда вы выйдете на карту, месту можно будет дать имя и сделать его градом. Дальше: договориться с Хозяином Рощи, разбить разбойников, посетить древнее капище.' },
       p3: { id: 'p3', kind: 'city', state: 'locked', name: 'Тёмные скалы', sub: 'Путь к скалам', labeled: true, kicker: 'Тропа к скалам', text: TEXT.p3, hint: 'Заглушка: земли ещё не готовы к заселению — продолжение следует.' },
       p4: { id: 'p4', kind: 'city', state: 'locked', name: 'Широкие поля', sub: 'Путь к полям', labeled: true, kicker: 'Тропа к полям', text: TEXT.p4, hint: 'Заглушка: земли ещё не готовы к заселению — продолжение следует.' },
       mt: { id: 'mt', kind: 'landmark', state: 'known', name: 'Белый Хребет', sub: 'Весть от богов', labeled: true, kicker: 'Открыто на древнем капище', text: TEXT.mt, hint: 'Путь в горы закрыт — продолжение следует.' },
@@ -688,7 +692,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const esc = useRef<() => void>(() => {});
   esc.current = () => {
     if (isDialogOpen() || naming || anim) return;
-    if (report) { setReport(null); return; }
+    if (report) { closeReport(); return; }
     if (dlg) { if (dlg.k === 'send') setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null); else closeVillage(); return; }
     if (xfer) { setXfer(null); return; }
     if (sel) setSel(null); else onBack();
@@ -740,7 +744,16 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     api.current?.jumpTo(((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H);
     markTouched();
   };
-  const go = (sid: Sid) => { setLeaving(true); window.setTimeout(() => onEnter(sid), 650); };
+  const enterNow = (sid: Sid) => { setLeaving(true); window.setTimeout(() => onEnter(sid), 650); };
+  /** В град, из которого мы только что вышли, возвращаемся сразу. В другой град дорога занимает год: сначала проходит «Конец года»
+   *  (грады живут, обозы идут — смотрим отчёт об изменениях), и только потом входим. Если лет без игры уже предел (IDLE_LIMIT) — вход без года:
+   *  именно этого от нас и просят. */
+  const needsYear = (sid: Sid): boolean => { const m = readMap(); return !!m.current && m.current !== sid && m.idle < IDLE_LIMIT; };
+  const go = (sid: Sid) => {
+    if (busy || playing) return;
+    if (needsYear(sid)) { runYear(sid); return; }
+    enterNow(sid);
+  };
   /* «Пока вас не было»: отчёт о том, что изменилось в других градах, пока игрок был в поселении (его кладёт worldSim.leaveSettlement).
      Показывается после того, как граду дано имя (если это нужно), и до сообщения про рынок. */
   useEffect(() => {
@@ -749,15 +762,23 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     return () => window.clearTimeout(t);
   }, [reportDue]);
   /** «Конец года»: обозы выезжают, деревни проживают год; на карте — анимация, потом отчёт с цифрами */
-  const pressEnd = () => {
-    if (busy || naming || playing) return;
+  const pressEnd = () => { if (busy || naming || playing) return; runYear(); };
+  /** Год проходит: обозы выезжают, грады живут. then — в какой град войти, когда игрок закроет отчёт (дорога в другой град) */
+  const runYear = (then?: Sid) => {
     const r = endYear();
-    if (!r.ok) { setDlg({ k: 'help', sid: r.help }); refreshWorld(); return; }
+    if (!r.ok) { if (then) enterNow(then); else { setDlg({ k: 'help', sid: r.help }); refreshWorld(); } return; }
+    afterReport.current = then ?? null;
     setSel(null); setDlg(null); setXfer(null); refreshWorld();
     const mv = r.report.moves.find(m => !!m.hopFrom);
     if (mv) { const a = POINTS[VILLAGE_POINT[mv.hopFrom]], b = POINTS[VILLAGE_POINT[mv.hopTo]]; api.current?.flyTo((a.x + b.x) / 2, (a.y + b.y) / 2, 1.9, 0.5, 0.5, 1.6); }
     setAnim(r.report);
     window.setTimeout(() => { if (!alive.current) return; setAnim(null); setReport(r.report); }, r.report.moves.length ? 4600 : 1300);
+  };
+  /** отчёт закрыт: если мы шли в другой град — теперь входим в него */
+  const closeReport = () => {
+    setReport(null);
+    const to = afterReport.current; afterReport.current = null;
+    if (to) enterNow(to);
   };
   const nameDone = (name: string) => {
     if (needName1) setMap(writeMap({ s1Name: name }));
@@ -885,6 +906,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           <h2>{card.name}</h2>
           <p>{card.text}</p>
           {card.hint && <div className="wm-hintline">{card.hint}</div>}
+          {card.sid && needsYear(card.sid) && <div className="wm-hintline">⏳ Дорога займёт год: перед входом пройдёт «Конец года», и вы увидите, как изменились грады.</div>}
           <div className="wm-card-actions">
             {card.sid ? <button className="wm-btn primary" onClick={() => go(card.sid!)}>{card.action}</button> : <button className="wm-btn" disabled={card.state === 'locked'} onClick={() => setSel(null)}>{card.state === 'locked' ? 'Путь закрыт' : 'Закрыть'}</button>}
           </div>
@@ -895,17 +917,24 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         text={MARKET_TALK.map}
         options={[{ label: 'Построим рынок на берегу', onPick: marketTold }]} />}
       {needName1 && <NameDialog title="Имя первого града" lead="Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса." onDone={nameDone} />}
-      {needName2 && <NameDialog title="Имя нового града" lead={map.s2Won ? "Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." : "Мы побывали на землях у рощи и уже поставили здесь первые постройки — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. Новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть."} onDone={nameDone} />}
+      {needName2 && <NameDialog title="Имя нового града" lead={map.s2Won ? "Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." : "Мы побывали на землях у рощи — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. Новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть."} onDone={nameDone} />}
 
       {loaded && map.tutorialDone && !naming && (
-        <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.filter(c => !c.loaded).length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} onTransfer={startTransfer} transferOn={!!xfer} />
+        <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} onTransfer={startTransfer} transferOn={!!xfer} />
       )}
       {xfer && !anim && <TransferBanner step={xfer.step} from={xfer.from} note={xfer.note} onCancel={() => setXfer(null)} />}
       {anim && <div className="wm-yearbanner" key={anim.toClock}><span>Конец года</span><b>Год {yearOf(anim.fromClock)} → {yearOf(anim.toClock)}</b></div>}
-      {dlg?.k === 'village' && !anim && <VillageWindow sid={dlg.sid} place={places[VILLAGE_POINT[dlg.sid]]} map={map} onClose={closeVillage} onTransfer={tab => setDlg({ k: 'send', sid: dlg.sid, tab, back: true })} onEnter={() => { setDlg(null); setSel(null); go(dlg.sid); }} refresh={refreshWorld} />}
-      {dlg?.k === 'send' && <TransferDialog from={dlg.sid} to={dlg.to} tab={dlg.tab} onClose={() => setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null)} onDone={() => { refreshWorld(); setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null); }} />}
+      {dlg?.k === 'village' && !anim && <VillageWindow sid={dlg.sid} place={places[VILLAGE_POINT[dlg.sid]]} map={map} onClose={closeVillage} onTransfer={tab => setDlg({ k: 'send', sid: dlg.sid, tab, back: true })} onEnter={() => { setDlg(null); setSel(null); go(dlg.sid); }} refresh={refreshWorld} travel={needsYear(dlg.sid)} />}
+      {dlg?.k === 'send' && <TransferDialog from={dlg.sid} to={dlg.to} tab={dlg.tab} onClose={() => setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null)}
+        onDone={() => {
+          refreshWorld();
+          if (dlg.back) { setDlg({ k: 'village', sid: dlg.sid }); return; }
+          /* пришли из режима «Передача» — остаёмся в нём: можно сразу отправить ещё одну поставку из другого града */
+          setDlg(null); setXfer({ step: 'from' }); note('Поставка добавлена в очередь. Выберите следующий град «откуда» или нажмите «Отмена».');
+        }} />}
+      <DeliveryQueue map={map} hide={!!card || !!naming || !!dlg || !!report || !!anim} onCancel={id => { cancelConvoy(id); refreshWorld(); }} />
       {dlg?.k === 'help' && <HelpModal sid={dlg.sid} onClose={() => setDlg(null)} onEnter={() => { setDlg(null); go(dlg.sid); }} />}
-      {report && <ReportModal report={report} onClose={() => setReport(null)} />}
+      {report && <ReportModal report={report} onClose={closeReport} nextLabel={afterReport.current ? `Войти в «${villageName(afterReport.current)}»` : undefined} />}
 
       <div className="wm-loader"><span>Земли Велеса…</span></div>
       <div className="wm-fade" />

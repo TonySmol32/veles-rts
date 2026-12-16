@@ -20,6 +20,7 @@ import { autosave, autosaveGuard, writeSave } from './save';
 import { FIRST_CLOCK, VIEW_KEY, writeMap } from './mapState';
 import { leaveSettlement } from './worldSim';
 import { closeJournal, syncJournalBuilds } from './journal';
+import { syncGlobalUnlocks } from './story';
 import { deleteSave } from './saveStore';
 import { bootHold } from '../boot';
 
@@ -49,6 +50,7 @@ export function returnToMap(g: Game): void {
   // побывали у рощи и что-то построили — на карте можно назвать град (страховка: обычно флаг уже выставил story.updateStory)
   if (g.sid === 's2' && g.started && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) { g.flags.s2Built = true; writeMap({ s2Built: true }); }
   if (g.sid && g.started) {
+    syncGlobalUnlocks(g); // пристань и склад, открытые здесь, станут доступны и в других градах
     syncJournalBuilds(g.sid, g.stats.built, g.year); // что построили — уходит из «Актуального» дневника в архив
     if (g.sid === 's2' && g.flags.councilDone) closeJournal('council:s2', 'Совет созван', g.year);
     autosave(g); writeMap({ current: g.sid });
@@ -68,7 +70,7 @@ export function requestReturnToMap(g: Game): void {
 export function finishTutorial(g: Game | null): void {
   deleteSave('s1'); deleteSave('s2');
   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, s2Built: false, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [] });
+  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [] });
   if (g) { g.sid = 's1'; writeSave(g, 's1', true); }
   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
   goMap();
