@@ -1,7 +1,8 @@
 import type { Game } from './game';
 import { MAPCFG, type Cost } from './defs';
-import { writeMap } from './mapState';
+import { readMap, writeMap } from './mapState';
 import { MARKET_TALK } from './dialogTexts';
+import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
 import { Unit } from './entities';
 import { orderMove } from './ai';
 import { dist } from './util';
@@ -84,12 +85,20 @@ export function resolveEvent(g: Game, ev: GameEvent, i: number) {
   if (o.need) g.pay(o.need, 'event');
   g.events = g.events.filter(e => e !== ev);
   releasePause(g);
+  const jn = JOURNAL_NOTES[ev.id]; // дневник: на карте земель запись об этом решении уходит в архив
+  if (jn?.closeOnPick && g.sid) closeJournal(`${ev.id}:${g.sid}`, `${jn.doneNote ?? 'Ответ дан'}: ${o.label}`, g.year);
   o.act(); g.stats.eventsDone++; g.emit();
+}
+/** Дневник: всё, что нам сказали люди (game/journal.ts → JOURNAL_NOTES), записывается — на карте земель это раздел «Дневник» */
+function noteJournal(g: Game, ev: GameEvent) {
+  const n = JOURNAL_NOTES[ev.id]; if (!n || !g.sid) return;
+  addJournal({ id: `${ev.id}:${g.sid}`, sid: g.sid, kind: n.kind, title: n.title, who: ev.who ?? 'chronicle', said: ev.text, meaning: n.meaning, build: n.build, year: g.year });
 }
 export function pushEvent(g: Game, ev: GameEvent) {
   if (g.events.some(e => e.id === ev.id)) return;
   if (ev.who) { ev.expire = undefined; ev.defaultOpt = undefined; holdPause(g); } // диалог без таймера: решает игрок
   g.events.push(ev);
+  noteJournal(g, ev);
   if (!ev.who) g.notify(`Событие: ${ev.title}`, ev.kind === 'bad' ? 'warn' : 'info', true);
   sfx.onEvent(ev.kind);
 }
@@ -276,6 +285,14 @@ function councilEvent(): GameEvent {
     options: [{ label: 'Отправимся на карту земель', sub: 'Меню (Esc) → «На карту земель».', act: () => g0.notify('Откройте меню (Esc) и выберите «На карту земель».', 'info') }],
   };
 }
+/** первая постройка в Граде у рощи готова: крестьянин говорит, что месту можно дать имя (имя даётся на карте земель) */
+function nameEvent(): GameEvent {
+  return {
+    id: 'nameTalk', title: 'Первая постройка', icon: '🏡', kind: 'good', who: 'peasant',
+    text: 'Первая постройка стоит — вот и обжили мы это место! Теперь ему можно дать имя, и оно станет настоящим градом. Выйдем на карту земель: там и назовём наш град, а между градами пойдут припасы и люди.',
+    options: [{ label: 'Назовём наш град', sub: 'Меню (Esc) → «На карту земель».', act: () => g0.notify('Откройте меню (Esc) и выберите «На карту земель» — там можно дать граду имя.', 'info') }],
+  };
+}
 /** первое появление в Первом Граде: крестьянин говорит о рынке; рынок подсвечивается в меню строительства */
 export function marketIntroEvent(): GameEvent {
   return {
@@ -350,6 +367,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'berryTalk': return berryEvent();
     case 'tribute': return tributeEvent(g);
     case 'council': return councilEvent();
+    case 'nameTalk': return nameEvent();
     case 'marketIntro': return marketIntroEvent();
     case 'warehouseTalk': return warehouseEvent();
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
@@ -358,6 +376,8 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
 
 /* ---------- основной цикл сюжета ---------- */
 export function updateStory(g: Game, dt: number) {
+  // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
+  if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); } }
   if (g.tut || MAPCFG.tutorial) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
   const s = (g as any).story as StoryState;
   g0 = g;
@@ -384,10 +404,13 @@ export function updateStory(g: Game, dt: number) {
   } else if (g.zones[1].owner === 1 && !g.flags.berryTalk && !talking) {
     g.flags.berryTalk = true; g.flags.apiaryOpen = true; unlockBuilding(g, 'apiary'); pushEvent(g, berryEvent());
   }
-  // Град у рощи: первая достроенная постройка — на карте земель можно дать месту имя и сделать его градом (передача припасов между градами)
+  // Град у рощи: первая достроенная постройка — на карте земель можно дать месту имя и сделать его градом (передача припасов между градами).
+  // Об этом говорит крестьянин — диалогом внизу (раньше было только короткое уведомление, и его легко было пропустить)
   if (g.sid === 's2' && !g.flags.s2Built && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) {
     g.flags.s2Built = true; writeMap({ s2Built: true });
-    g.notify('Первая постройка готова! На карте земель этому месту можно дать имя — оно станет градом, и между градами пойдут припасы.', 'good', true);
+  }
+  if (g.sid === 's2' && g.flags.s2Built && !g.flags.nameTalk && !talking && !readMap().s2Name) {
+    g.flags.nameTalk = true; pushEvent(g, nameEvent());
   }
   // построили пасеку — к поселению пришёл посланец разбойников
   if (has(g, 'apiary') && !g.flags.banditsMet && !talking && g.events.length === 0 && !g.over) {

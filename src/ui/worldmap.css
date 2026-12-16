@@ -473,3 +473,43 @@
 /* пока открывается новое место (камера летит, туман расступается), фоновые слои стоят: дымка, рябь, тени облаков и бегущие штрихи троп — их кадры не нужны, а сил хватает на главное */
 .wm-busy .wm-mist .wm-bil, .wm-busy .wm-mist .wm-mz, .wm-busy .wm-rip, .wm-busy .wm-sh, .wm-busy .wm-hz, .wm-busy .wm-water.breath { animation-play-state: paused; }
 .wm-busy .wm-road:not(.draw) .wm-road-line, .wm-busy .wm-road:not(.draw) .wm-road-glow2 { animation-play-state: paused; }
+
+/* ---------- Дневник (справа): записи о том, что говорили в градах и что это значит ---------- */
+.wm-jr { right: 22px; top: 176px; width: min(350px, calc(100vw - 44px)); max-height: calc(100vh - 176px - 168px); display: flex; flex-direction: column; z-index: 24; transition: opacity .3s; }
+.wm-jr.hide { opacity: 0; pointer-events: none; }
+.wm-jr-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; cursor: pointer; font: inherit; text-align: left; color: #f1cf86;
+  background: linear-gradient(180deg, rgba(34, 14, 10, .94), rgba(14, 8, 7, .96)); border: 1px solid rgba(232, 194, 106, .55); border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
+.wm-jr-head:hover { border-color: #f1cf86; }
+.wm-jr.open .wm-jr-head { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.wm-jr-title { flex: 1; min-width: 0; }
+.wm-jr-title b { display: block; font-family: 'Podkova', Georgia, serif; font-size: 17px; line-height: 1.1; color: #f8e9c4; letter-spacing: .03em; font-weight: 800; }
+.wm-jr-title i { display: block; margin-top: 2px; font-style: normal; font-size: 11px; letter-spacing: .08em; color: #cdb88a; }
+.wm-jr-new { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #3a2600; background: linear-gradient(180deg, #ffe08a, #e8b84a); padding: 2px 8px; border-radius: 10px; animation: wm-jr-pulse 1.6s ease-in-out infinite; }
+.wm-jr-head.fresh { border-color: #ffd070; box-shadow: 0 0 18px rgba(255, 200, 100, .4), 0 6px 22px rgba(0, 0, 0, .5); }
+.wm-jr-chev { flex: none; transition: transform .25s; }
+.wm-jr.open .wm-jr-chev { transform: rotate(180deg); }
+@keyframes wm-jr-pulse { 50% { filter: brightness(1.25); transform: scale(1.06); } }
+.wm-jr-body { display: flex; flex-direction: column; min-height: 0; background: linear-gradient(180deg, rgba(24, 10, 8, .97), rgba(10, 6, 6, .98)); border: 1px solid rgba(232, 194, 106, .55); border-top: 0; border-radius: 0 0 8px 8px; box-shadow: 0 12px 30px rgba(0, 0, 0, .55); }
+.wm-jr-tabs { display: flex; gap: 6px; padding: 8px 10px 6px; border-bottom: 1px solid rgba(232, 194, 106, .2); }
+.wm-jr-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; cursor: pointer; font: inherit; font-size: 13.5px; color: #cdb88a; background: rgba(0, 0, 0, .25); border: 1px solid rgba(232, 194, 106, .18); border-radius: 6px; }
+.wm-jr-tabs button span { font-size: 11px; padding: 0 6px; border-radius: 9px; background: rgba(232, 194, 106, .16); color: #f1cf86; }
+.wm-jr-tabs button.on { color: #fff3d0; background: linear-gradient(180deg, rgba(150, 40, 30, .75), rgba(90, 18, 14, .8)); border-color: rgba(241, 207, 134, .7); }
+.wm-jr-list { overflow-y: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: rgba(232, 194, 106, .4) transparent; }
+.wm-jr-empty { padding: 14px 6px; font-size: 13.5px; line-height: 1.5; color: #a89f8a; font-style: italic; text-align: center; }
+.wm-jr-e { padding: 9px 11px 10px; border-radius: 7px; cursor: pointer; background: rgba(255, 255, 255, .035); border: 1px solid rgba(232, 194, 106, .2); border-left: 3px solid #e8c26a; }
+.wm-jr-e.build { border-left-color: #e8c26a; } .wm-jr-e.threat { border-left-color: #e0584a; } .wm-jr-e.info { border-left-color: #8fd3e6; }
+.wm-jr-e:hover { background: rgba(255, 255, 255, .06); }
+.wm-jr-e.done { opacity: .72; border-left-color: #6fae78; }
+.wm-jr-e header { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em; color: #cdb88a; text-transform: uppercase; }
+.wm-jr-ico { display: inline-flex; color: #f1cf86; }
+.wm-jr-city { font-weight: 700; color: #f1cf86; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-jr-kind { opacity: .7; } .wm-jr-year { margin-left: auto; white-space: nowrap; opacity: .7; }
+.wm-jr-e h4 { margin: 5px 0 5px; font-family: 'Podkova', Georgia, serif; font-weight: 800; font-size: 16px; line-height: 1.2; color: #f8e9c4; }
+.wm-jr-e blockquote { margin: 0 0 6px; padding: 5px 9px; font-size: 13px; line-height: 1.45; color: #e5d9bd; font-style: italic; border-left: 2px solid rgba(232, 194, 106, .35); background: rgba(0, 0, 0, .22);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.wm-jr-e.wide blockquote { -webkit-line-clamp: unset; display: block; }
+.wm-jr-e blockquote span { display: block; margin-bottom: 1px; font-style: normal; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: #f1cf86; }
+.wm-jr-mean { margin: 0; font-size: 13.5px; line-height: 1.5; color: #eadfc6; }
+.wm-jr-mean b { display: block; margin-bottom: 1px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: #ffb08a; }
+.wm-jr-e footer { display: flex; align-items: center; gap: 6px; margin-top: 7px; padding-top: 6px; border-top: 1px dashed rgba(111, 174, 120, .4); font-size: 12.5px; color: #8fdc9a; }
+@media (max-width: 760px) { .wm-jr { top: 76px; right: 12px; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 76px - 150px); } }

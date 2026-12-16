@@ -4,6 +4,7 @@
 
 import { YEAR_LEN } from './defs';
 import type { Convoy, Sid, WorldReport } from './worldTypes';
+import type { JournalEntry } from './journal';
 export type { Sid };
 
 export const MAP_KEY = 'veles-map';
@@ -50,6 +51,8 @@ export interface MapState {
   deplete: Partial<Record<Sid, { wood?: number; stone?: number; iron?: number }>>;
   /** отчёт «пока вас не было» — показывается один раз, когда игрок вышел на карту */
   report: WorldReport | null;
+  /** дневник: что нам говорили в градах и что это значит (game/journal.ts) */
+  journal?: JournalEntry[];
 }
 
 /** Больше стольких лет подряд проматывать на карте нельзя: нужно вернуться в игру («Вашей деревне требуется помощь») */
@@ -65,7 +68,7 @@ export const LINKS: [Sid, Sid][] = [['s1', 's2']];
 export const FIRST_CLOCK = YEAR_LEN;
 const blank = (): MapState => ({
   v: 1, tutorialDone: false, s1Name: null, s2Name: null, s2Won: false, shown: [], current: null,
-  clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null,
+  clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [],
 });
 /** календарь мира: номер года (1 — обучение) и сезон 0–3 */
 export const yearOf = (clock: number) => Math.floor(clock / YEAR_LEN) + 1;
@@ -76,7 +79,7 @@ export function readMap(): MapState {
     const r = localStorage.getItem(MAP_KEY);
     if (!r) return blank();
     const d = JSON.parse(r) as MapState;
-    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {} } : blank();
+    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [] } : blank();
   } catch { return blank(); }
 }
 export function writeMap(patch: Partial<MapState>): MapState {

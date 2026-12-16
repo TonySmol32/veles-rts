@@ -14,6 +14,8 @@ import { OrnBand, SvgDefs } from './MainMenu';
 import { DialogueBox } from './DialogueBox';
 import { MARKET_TALK } from '../game/dialogTexts';
 import { Treasury } from './worldmap/Treasury';
+import { Journal } from './worldmap/Journal';
+import { JOURNAL_NOTES, addJournal, closeJournal } from '../game/journal';
 import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState, type RoadId } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
@@ -248,10 +250,15 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
 
   const settled1 = !!map.s1Name, settled2 = !!map.s2Name;
-  const tipMarket = loaded && map.tutorialDone && map.shown.includes('p1') && !map.marketTip && !playing && pending.length === 0; // сперва крестьянин говорит про рынок, потом просим имя
-  const needName1 = loaded && map.tutorialDone && !map.s1Name && map.shown.includes('p1') && !!map.marketTip && !playing && pending.length === 0;
-  const needName2 = loaded && (!!map.s2Built || map.s2Won || !!map.councilDone) && !map.s2Name && map.shown.includes('p2') && !playing && pending.length === 0; // сперва доигрывается раскрытие Белого Хребта, потом просим имя
-  const naming = needName1 || needName2 || tipMarket;
+  /* Очередь сообщений при выходе на карту — строго по порядку: 1) имя града, 2) «пока вас не было», 3) «можно построить рынок».
+     Каждое следующее ждёт, пока закрыто предыдущее (раньше имя и сводка выскакивали одновременно, а сообщение про рынок терялось). */
+  const calm = loaded && !playing && pending.length === 0;
+  const needName1 = calm && map.tutorialDone && !map.s1Name && map.shown.includes('p1');
+  const needName2 = calm && (!!map.s2Built || map.s2Won || !!map.councilDone) && !map.s2Name && map.shown.includes('p2'); // сперва доигрывается раскрытие Белого Хребта, потом просим имя
+  const needNameAny = needName1 || needName2;
+  const reportDue = calm && !needNameAny && !!map.report && !report;
+  const tipMarket = calm && map.tutorialDone && map.shown.includes('p1') && !map.marketTip && !needNameAny && !map.report && !report && !anim;
+  const naming = needNameAny || tipMarket;
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
   const places = useMemo<Record<PlaceId, Place>>(() => {
@@ -734,13 +741,13 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     markTouched();
   };
   const go = (sid: Sid) => { setLeaving(true); window.setTimeout(() => onEnter(sid), 650); };
-  /* «Пока вас не было»: отчёт о том, что изменилось в других градах, пока игрок был в поселении (его кладёт worldSim.leaveSettlement) */
+  /* «Пока вас не было»: отчёт о том, что изменилось в других градах, пока игрок был в поселении (его кладёт worldSim.leaveSettlement).
+     Показывается после того, как граду дано имя (если это нужно), и до сообщения про рынок. */
   useEffect(() => {
-    if (!loaded) return;
-    const r = readMap().report; if (!r) return;
-    const t = window.setTimeout(() => { setReport(r); setMap(writeMap({ report: null })); }, 1300);
+    if (!reportDue) return;
+    const t = window.setTimeout(() => { const r = readMap().report; if (!r) return; setReport(r); setMap(writeMap({ report: null })); }, 700);
     return () => window.clearTimeout(t);
-  }, [loaded]);
+  }, [reportDue]);
   /** «Конец года»: обозы выезжают, деревни проживают год; на карте — анимация, потом отчёт с цифрами */
   const pressEnd = () => {
     if (busy || naming || playing) return;
@@ -754,7 +761,12 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   };
   const nameDone = (name: string) => {
     if (needName1) setMap(writeMap({ s1Name: name }));
-    else if (needName2) setMap(writeMap({ s2Name: name }));
+    else if (needName2) { closeJournal('nameTalk:s2', `Назван: «${name}»`); setMap(writeMap({ s2Name: name })); }
+  };
+  const marketTold = () => {
+    const n = JOURNAL_NOTES.marketIntro;
+    addJournal({ id: 'marketIntro:s1', sid: 's1', kind: n.kind, title: n.title, who: 'peasant', said: MARKET_TALK.map, meaning: n.meaning, build: n.build });
+    setMap(writeMap({ marketTip: true }));
   };
 
   const isVillage = (pl: Place) => pl.state === 'settled' && !!POINT_VILLAGE[pl.id];
@@ -843,6 +855,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       {/* интерфейс */}
       <button data-ui className="wm-ui wm-btn wm-back" onClick={onBack}><kbd>Esc</kbd> Назад</button>
 
+      <Journal entries={map.journal ?? []} names={{ s1: map.s1Name ?? 'Первый Град', s2: map.s2Name ?? 'Град у рощи' }} hide={!!card} />
+
       <Treasury stats={stats} names={{ s1: map.s1Name, s2: map.s2Name }} hide={!!card && window.innerWidth <= 760} />
 
       <div data-ui className={`wm-ui wm-zoom ${card ? 'hide' : ''}`}>
@@ -879,7 +893,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
       {tipMarket && <DialogueBox who="peasant" kicker="Первый град" z={95} bottom={28}
         text={MARKET_TALK.map}
-        options={[{ label: 'Построим рынок на берегу', sub: 'Рынок открыт в Первом Граде.', onPick: () => setMap(writeMap({ marketTip: true })) }]} />}
+        options={[{ label: 'Построим рынок на берегу', onPick: marketTold }]} />}
       {needName1 && <NameDialog title="Имя первого града" lead="Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса." onDone={nameDone} />}
       {needName2 && <NameDialog title="Имя нового града" lead={map.s2Won ? "Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." : "Мы побывали на землях у рощи и уже поставили здесь первые постройки — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. Новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть."} onDone={nameDone} />}
 

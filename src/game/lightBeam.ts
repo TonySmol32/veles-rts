@@ -22,6 +22,8 @@ export interface BeamOpts {
   dust?: number; flies?: number;
   /** цвет света */
   color?: number;
+  /** высота рельефа относительно центра луча в точке (dx, dz): кольцо ложится на землю, а не висит плоской плоскостью (на склоне берега плоское кольцо наполовину уходило в землю — выглядело обрезанным) */
+  ground?: (dx: number, dz: number) => number;
 }
 
 export class LightBeam {
@@ -145,8 +147,15 @@ export class LightBeam {
             gl_FragColor = vec4(mix(uColor, vec3(1.0, 0.96, 0.8), 0.35), a * uK);
           }`,
       });
-      const ring = new THREE.Mesh(new THREE.PlaneGeometry(ringR * 2.1, ringR * 2.1).rotateX(-Math.PI / 2), rm);
-      ring.position.y = 0.2; ring.renderOrder = 9; ring.frustumCulled = false;
+      const SEG = o.ground ? 36 : 1;
+      const rg = new THREE.PlaneGeometry(ringR * 2.1, ringR * 2.1, SEG, SEG).rotateX(-Math.PI / 2);
+      if (o.ground) { // каждая вершина кольца идёт по рельефу + небольшой запас, чтобы не «тонуть» в неровностях
+        const pa = rg.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pa.count; i++) pa.setY(i, o.ground(pa.getX(i), pa.getZ(i)) + 0.22);
+        rg.computeBoundingSphere();
+      }
+      const ring = new THREE.Mesh(rg, rm);
+      ring.position.y = o.ground ? 0 : 0.2; ring.renderOrder = 9; ring.frustumCulled = false;
       this.group.add(ring); this.disposables.push(ring.geometry, rm);
     }
   }

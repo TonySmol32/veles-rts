@@ -73,6 +73,8 @@ export class Tutorial {
   private holdCapture = false;
   private bandits: Unit[] = []; private militia: Unit[] = []; private villagers: Unit[] = []; private druz!: Unit;
   private fightOn = false; private fightAcc = 0; private fightStart = 0;
+  /** жители, отбегающие от места схватки (после остановки замирают до конца боя) */
+  private retreat: { u: Unit; t: number }[] = [];
   private counters: { wood: number; stone: number; food: number } | null = null;
   private smokeSaved: number[][] = [];
   private started = false;
@@ -280,8 +282,9 @@ export class Tutorial {
   private hideSpot(id: string) { this.dropGlow(this.spotObj[id]); delete this.spotObj[id]; delete this.spotGhost[id]; }
   private beam(x: number, z: number): Glow {
     const g = this.g, grp = new THREE.Group();
-    const fx = new LightBeam({ radius: 1.05, height: 22, ring: 2.7, dust: 80, flies: 14 });
-    grp.add(fx.group); grp.position.set(x, g.world.heightAt(x, z), z); g.scene.add(grp);
+    const h0 = g.world.heightAt(x, z), WATER = 0.3; // кольцо стелется по склону берега и не уходит ни под землю, ни под воду
+    const fx = new LightBeam({ radius: 1.05, height: 22, ring: 2.7, dust: 80, flies: 14, ground: (dx, dz) => Math.max(g.world.heightAt(x + dx, z + dz), WATER) - h0 });
+    grp.add(fx.group); grp.position.set(x, h0, z); g.scene.add(grp);
     return this.glow(grp, [], fx);
   }
   /* ===================================================================== асинхронные помощники ===== */
@@ -363,7 +366,7 @@ export class Tutorial {
       const set = (i: number, label: string, cur: number, goal: number) => { if (it[i]) { it[i].text = `${label}: ${Math.floor(cur)} / ${goal}`; it[i].done = cur >= goal; } };
       set(1, 'Дерево', g.res.wood, c.wood); set(2, 'Камень', g.res.stone, c.stone); set(3, 'Еда', g.res.food, c.food);
     }
-    this.fightTick(real);
+    this.fightTick(real); this.retreatTick();
     // ожидания сценария
     if (this.waiters.length) {
       const ready = this.waiters.filter(w => { try { return w.cond(); } catch { return true; } });
@@ -443,7 +446,7 @@ export class Tutorial {
     await this.wait(0.3);
     const fire = this.campP;
     await this.wait(1.0);
-    await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 14);
+    await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 9); // быстрее прежних 14 с
     this.gatherAtBorder(bp); // пока камера далеко, отряд встаёт у самой границы — до поляны идти недалеко
     await this.wait(0.8);
     await this.say([{ who: 'druzhinnik', text: 'Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!' }]);
@@ -465,7 +468,7 @@ export class Tutorial {
     /* ---------- 4. Бой: воины сами бросаются в схватку (это сцена, а не задание), жизней не видно ---------- */
     this.beginFight();
     await this.until(() => this.bandits.every(b => b.dead));
-    this.fightOn = false; this.follow = null;
+    this.fightOn = false; this.follow = null; this.retreat = [];
     for (const u of g.units) if (u.flags.noBar) u.flags.noBar = false;
     delete this.druz.flags.minHp; this.druz.flags.noKnock = false; this.holdUnits(false);
     await this.wait(2.5);
@@ -792,6 +795,44 @@ export class Tutorial {
     return best;
   }
 
+  /** Когда начинается схватка, жители (все, кроме воинов — в том числе мастер у идола) немного отбегают от неё и там замирают. */
+  private scatterCivilians(fighters: Unit[]) {
+    const g = this.g, w = g.world;
+    const civ = g.units.filter(u => !u.dead && u.team === 'player' && !fighters.includes(u));
+    const foes = this.bandits.filter(b => !b.dead);
+    if (!civ.length || !foes.length) return;
+    let bx = 0, bz = 0; for (const b of foes) { bx += b.x; bz += b.z; } bx /= foes.length; bz /= foes.length;
+    const taken: { x: number; z: number }[] = [];
+    const ok = (x: number, z: number) => !g.blockedFor(x, z, false) && w.heightAt(x, z) > 0.45 && w.zoneAt(x, z) <= 1 && taken.every(t => dist(t.x, t.z, x, z) > 1.3);
+    civ.forEach((u, i) => {
+      let ax = u.x - bx, az = u.z - bz; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; // направление «от драки»
+      let spot: { x: number; z: number } | null = null;
+      for (const d of [6 + (i % 3) * 0.9, 5, 4, 7.5, 3]) {
+        for (const da of [0, 0.45, -0.45, 0.9, -0.9]) {
+          const ca = Math.cos(da), sa = Math.sin(da), x = u.x + (ax * ca - az * sa) * d, z = u.z + (ax * sa + az * ca) * d;
+          if (ok(x, z)) { spot = { x, z }; break; }
+        }
+        if (spot) break;
+      }
+      u.flags.hold = false; u.flags.capturing = false; u.flags.fleeing = false;
+      if (spot) { taken.push(spot); orderMove(g, u, spot.x, spot.z); this.retreat.push({ u, t: this.clock }); }
+      else u.flags.hold = true;
+    });
+  }
+  /** отбежавшие жители, дойдя до места, встают и смотрят на схватку */
+  private retreatTick() {
+    if (!this.retreat.length) return;
+    const foes = this.bandits.filter(b => !b.dead); let bx = 0, bz = 0;
+    for (const b of foes) { bx += b.x; bz += b.z; } if (foes.length) { bx /= foes.length; bz /= foes.length; }
+    this.retreat = this.retreat.filter(r => {
+      const u = r.u; if (u.dead) return false;
+      if (u.path.length && this.clock - r.t < 8) return true;
+      u.flags.hold = true; u.path = []; u.state = 'idle';
+      if (foes.length) u.rot = Math.atan2(bx - u.x, bz - u.z);
+      return false;
+    });
+  }
+
   private stopBandits() { for (const b of this.bandits) { b.path = []; b.order = { type: 'none' }; b.state = 'idle'; } }
   private beginFight() {
     const g = this.g;
@@ -807,6 +848,7 @@ export class Tutorial {
       b.target = nearest(b, mine);
     }
     for (const m of mine) { m.flags.noBar = true; m.selected = false; const t = nearest(m, this.bandits); if (t) orderAttack(g, m, t); }
+    this.scatterCivilians(mine);
     this.fightOn = true; this.fightAcc = 0; this.fightStart = this.clock;
     // камера приближается к месту битвы и следит за ней
     this.cine = true; this.task = null; g.emit();

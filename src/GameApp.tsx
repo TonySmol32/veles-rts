@@ -9,7 +9,7 @@ import { LandsModal } from './ui/LandsModal';
 import { DiplomacyModal } from './ui/Diplomacy';
 import { leshyKnown, banditsKnown } from './game/diplomacy';
 import type { Res } from './game/defs';
-import { AttackAlert, EndScreen, EventCard, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
+import { AttackAlert, EndScreen, EventCard, EventDialog, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
 import { allBuildingFiles, IDOL_FILE } from './game/buildings';
@@ -55,6 +55,8 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
   const ev = g.events[0];
+  const talkEv = g.events.find(e => e.who); // диалог людей: встаёт внизу на место информационной панели
+  const cardEv = g.events.find(e => !e.who);  // обычное событие: карточка сверху по центру
 
   // hideScene переключаем синхронно (до перерисовки React): иначе между меню и картой мелькает пустой кадр
   const openMenu = () => { g.uiHidden = false; wasPaused.current = g.paused; g.paused = true; g.input.cancelPlacing(); g.hideScene = true; setMenu(true); g.emit(); };
@@ -116,7 +118,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
             <AttackAlert g={g} />
-            {ev && g.started && <EventCard g={g} ev={ev} />}
+            {cardEv && g.started && !talkEv && <EventCard g={g} ev={cardEv} />}
             {g.paused && g.started && !g.over && !ev && <div className="panel panel-slim px-6 py-1.5 font-title text-xl text-amber-200 tracking-[.3em]">ПАУЗА</div>}
           </div>
           {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><PlacementBanner g={g} /></div>}
@@ -126,7 +128,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
               <SpeedStrip g={g} />
               <Minimap g={g} />
             </div>
-            <SelectionPanel g={g} />
+            {talkEv && g.started ? <EventDialog g={g} ev={talkEv} dock /> : <SelectionPanel g={g} />}
             <BuildPanel g={g} />
           </div>
         </>

@@ -25,6 +25,7 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
   const night = h >= 20 || h < 4;
   const seasonProg = g.seasonF % 1;
   const winterSoon = g.season === 2 && seasonProg > 0.4;
+  const peasants = g.free + g.working; // крестьяне: свободные и работающие (воины не в счёт)
   return (
     <div className="absolute top-2 inset-x-2 pointer-events-none">
       <div className="panel panel-gold panel-slim pointer-events-auto flex items-center gap-2.5 h-11 px-3.5">
@@ -58,9 +59,13 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
 
         <div className="hud-sep" />
 
-        {/* население и воины */}
-        <button className={`tb-btn ${popOpen ? 'on' : ''}`} title={`Население: ${g.pop} из ${g.housing} · свободных ${g.free} · работают ${g.working}`} onClick={onPop}>
-          <Users size={16} className="text-amber-200" /><span className="tabular-nums">{g.pop}<span className="text-[10px] text-slate-400 font-semibold">/{g.housing}</span></span>
+        {/* население и воины: сколько всего людей, сколько из них крестьян и сколько может жить (жилья) */}
+        <button className={`tb-btn tb-pop ${popOpen ? 'on' : ''}`} title={`Население: ${g.pop} из ${g.housing} мест · крестьян ${peasants} (свободных ${g.free}, работают ${g.working}) · воинов ${g.military}. Нажмите, чтобы открыть список жителей`} onClick={onPop}>
+          <Users size={18} className="text-amber-200 shrink-0" />
+          <span className="flex flex-col items-start leading-[1.12] text-left">
+            <span className="text-[13px] whitespace-nowrap">Людей <span className="tabular-nums text-white">{g.pop}</span><span className={`tabular-nums text-[12px] font-semibold ${g.pop >= g.housing ? 'text-red-300' : 'text-slate-400'}`}> / {g.housing}</span></span>
+            <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap">из них крестьян: <b className="tabular-nums text-amber-200">{peasants}</b></span>
+          </span>
         </button>
         <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title="Выделить всех воинов (повторный клик — показать их на карте)" onClick={() => g.input.selectArmy()}>
           <Swords size={16} className="text-amber-200" /><span className="tabular-nums">{g.military}</span>
@@ -69,7 +74,7 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
         <div className="hud-sep" />
 
         {/* земли и дипломатия */}
-        <button className={`tb-btn ${landsOpen ? 'on' : ''}`} title="Земли: что известно об исследованных территориях" onClick={onLands}><Globe2 size={17} /></button>
+        <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''}`} title="Земли: что известно об исследованных территориях" onClick={onLands}><Globe2 size={17} /><span>Земли</span></button>
         <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Хозяин Рощи, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
 
         <div className="hud-sep" />
@@ -160,13 +165,13 @@ export function AttackAlert({ g, compact = false }: { g: Game; compact?: boolean
 }
 
 /** Событие в виде диалога: говорит крестьянин / посланец / Хозяин Рощи, внизу — варианты ответа. Камера не двигается, игра ждёт ответа. */
-export function EventDialog({ g, ev }: { g: Game; ev: GameEvent }) {
+export function EventDialog({ g, ev, dock = false }: { g: Game; ev: GameEvent; dock?: boolean }) {
   const opts = ev.options.map((o, i) => ({
     label: o.label, sub: o.sub, cost: o.need ? <CostRow cost={o.need} g={g} /> : undefined,
     disabled: !!o.need && !g.canAfford(o.need), onPick: () => resolveEvent(g, ev, i),
   }));
   const bottom = typeof window !== 'undefined' && window.innerWidth < 900 ? 70 : DOCK_H + 16;
-  return <DialogueBox key={ev.id} who={ev.who!} name={ev.name} kicker={ev.title} text={ev.text} options={opts} bottom={bottom} />;
+  return <DialogueBox key={ev.id} who={ev.who!} name={ev.name} kicker={ev.title} text={ev.text} options={opts} bottom={bottom} dock={dock} />;
 }
 
 export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {

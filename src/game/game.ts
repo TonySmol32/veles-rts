@@ -1079,7 +1079,7 @@ export class Game {
     const p = this.zonePoint(zi);
     if (!this.tut) return { x: p.x, z: p.z, fx: p.x, fz: p.z };
     const yaw = this.cam.ty, lx = -Math.cos(yaw), lz = Math.sin(yaw); // «влево» на экране при текущем повороте камеры
-    for (const k of [2.3, 2.0, 2.7, 1.7]) {
+    for (const k of [1.55, 1.35, 1.8, 1.15]) { // идол стоит совсем рядом с мастером (раньше — в 2.3 ед.)
       const x = p.x + lx * k, z = p.z + lz * k;
       if (!this.blockedFor(x, z, false) && this.world.heightAt(x, z) > 0.3) return { x, z, fx: p.x, fz: p.z };
     }

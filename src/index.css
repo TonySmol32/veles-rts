@@ -85,6 +85,14 @@ canvas { outline: none; }
 .tb-btn:hover { background: rgba(255, 255, 255, .1); color: #ffe7a6; }
 .tb-btn.on { background: rgba(232, 194, 106, .18); color: #ffe7a6; }
 .tb-btn.dim { color: rgba(233, 223, 194, .6); min-width: 28px; padding: 0 5px; }
+/* «Люди»: широкая кнопка с двумя строками (всего людей / из них крестьян) */
+.tb-btn.tb-pop { height: 36px; padding: 0 12px 0 9px; gap: 8px; border: 1px solid rgba(232, 194, 106, .28); background: rgba(232, 194, 106, .07); }
+.tb-btn.tb-pop:hover, .tb-btn.tb-pop.on { border-color: rgba(255, 220, 140, .6); }
+/* «Земли»: яркая красная кнопка — главное действие расширения (захват земель) */
+.tb-btn.tb-lands { height: 34px; padding: 0 13px 0 10px; gap: 6px; color: #fff3e0; font-size: 13.5px; letter-spacing: .02em; border: 1px solid rgba(255, 170, 140, .75); border-radius: 9px;
+  background: linear-gradient(180deg, #e0463a, #a5201a); box-shadow: 0 0 14px rgba(240, 70, 50, .55), inset 0 1px 0 rgba(255, 255, 255, .3); text-shadow: 0 1px 2px rgba(60, 0, 0, .6); }
+.tb-btn.tb-lands:hover { background: linear-gradient(180deg, #f2584a, #bd2a22); color: #fff; box-shadow: 0 0 20px rgba(255, 90, 60, .75), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.tb-btn.tb-lands.on { background: linear-gradient(180deg, #ff6a58, #c8302a); color: #fff; box-shadow: 0 0 22px rgba(255, 100, 70, .85), inset 0 1px 0 rgba(255, 255, 255, .4); }
 .tb-btn .badge { font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 99px; background: rgba(0, 0, 0, .4); color: #f0d78e; }
 
 /* ---- полоска скорости над миникартой ---- */
