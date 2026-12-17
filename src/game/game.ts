@@ -150,7 +150,7 @@ export class Game {
     container.appendChild(this.floatLayer);
     this.scene.background = new THREE.Color(0x070b10);
     // лёгкая атмосферная дымка: даль чуть светлеет и голубеет (цвет и плотность меняются в updateLighting)
-    this.scene.fog = new THREE.FogExp2(0x9fb4c4, 0.0055);
+    this.scene.fog = new THREE.FogExp2(0x9fb4c4, 0.0025);
     this.rain = new Rain(this.scene, () => this.seasonF);
     this.post = new Post(this.renderer, this.scene, this.camera, msaaFor(settings.quality) || 2);
     this.shock = new Shockwaves(this.scene);
@@ -418,7 +418,7 @@ export class Game {
       const dusk = Math.max(0, 1 - Math.abs(d * 2 - 1)) * (d > 0.001 && d < 0.999 ? 1 : 0);
       _hz.setRGB(lerp(0.03, 0.56, d) + dusk * 0.2, lerp(0.045, 0.68, d) + dusk * 0.07, lerp(0.1, 0.8, d) - dusk * 0.1);
       const fg = this.scene.fog as THREE.FogExp2, winter = this.season === 3 ? 1 : 0;
-      fg.color.copy(_hz).lerp(_col.setRGB(0.7, 0.74, 0.8), winter * 0.35 * d); fg.density = lerp(0.0058, 0.0037, d) * (1 + winter * 0.18); // дымка отодвинута: далёкие дома дольше остаются чёткими
+      fg.color.copy(_hz).lerp(_col.setRGB(0.7, 0.74, 0.8), winter * 0.35 * d); fg.density = lerp(0.0030, 0.0016, d) * (1 + winter * 0.18); // дымка отодвинута дальше: дома на заднем плане и при отдалении камеры остаются чёткими
       (this.scene.background as THREE.Color).setRGB(0.011, 0.015, 0.032).multiplyScalar(lerp(0.42, 1, d)); // = цвет глубокого тумана войны (fog.ts): за краем карты — та же тьма, а не светлый прямоугольник
       // «лук» материалов: контровой небесный свет, тёплая подсветка со стороны солнца
       lookU.uRimCol.value.setRGB(lerp(0.045, 0.19, d), lerp(0.07, 0.27, d), lerp(0.16, 0.4, d));
