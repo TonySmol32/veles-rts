@@ -55,7 +55,7 @@ const _rt = new THREE.Vector3();
 const _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _q = new THREE.Quaternion(), _yAxis = new THREE.Vector3(0, 1, 0);
 const _pos = new THREE.Vector3(), _prev = new THREE.Vector3(), _look = new THREE.Vector3();
 const _hz = new THREE.Color();
-const LIGHT_TINT = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
+const LIGHT_TINT = [[1.0, 1.0, 0.98], [1.02, 1.0, 0.95], [1.04, 0.97, 0.9], [0.94, 0.99, 1.07]];
 const PUFF_COL = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a, water: 0x7fc8ff };
 
 export class Game {
@@ -162,7 +162,7 @@ export class Game {
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06; this.sun.shadow.radius = 3.6; // мягкая кромка (PCF), тень не отрывается от основания
     this.sun.shadow.autoUpdate = false; // карту теней обновляем сами и только когда что-то изменилось
     this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 1.0);
-    this.sun.shadow.intensity = 0.86; // тень пропускает немного света — не чёрная, а «глубокая» (заполняющий свет и небо добирают остальное)
+    this.sun.shadow.intensity = 0.8; // тень пропускает немного света — не чёрная, а «глубокая» (заполняющий свет и небо добирают остальное)
     // Заполняющий свет: холодный отражённый свет неба со стороны, противоположной солнцу. Без теней и без лишних draw-call'ов —
     // придаёт объём затенённым сторонам домов, стволам и юнитам и убирает «чёрные дыры» в тенях.
     this.fill = new THREE.DirectionalLight(0xaecbff, 0.0);
@@ -400,10 +400,10 @@ export class Game {
     _dir.copy(_dayDir).lerp(_moonDir, night).normalize();
     const f = this.seasonF % 4; const sIdx = Math.floor(f); const nx = (sIdx + 1) % 4; const sf = smooth(0.8, 1, f - sIdx);
     const ta = LIGHT_TINT[sIdx], tb = LIGHT_TINT[nx];
-    _col.setRGB(1, (0.6 + 0.4 * Math.min(1, elev * 1.4)) * 0.97, (0.34 + 0.66 * Math.min(1, elev * 1.6)) * 0.86).lerp(_moonCol, night);
+    _col.setRGB(1, (0.6 + 0.4 * Math.min(1, elev * 1.4)) * 0.97, (0.34 + 0.66 * Math.min(1, elev * 1.6)) * 0.92).lerp(_moonCol, night);
     _col.r *= lerp(ta[0], tb[0], sf); _col.g *= lerp(ta[1], tb[1], sf); _col.b *= lerp(ta[2], tb[2], sf);
     this.sun.color.copy(_col);
-    this.sun.intensity = lerp(1.0, 2.9 * (0.5 + 0.5 * Math.min(1, elev * 1.5)), d);
+    this.sun.intensity = lerp(1.0, 2.7 * (0.5 + 0.5 * Math.min(1, elev * 1.5)), d); // чуть мягче прежних 2.9: меньше разрыв света и тени
     // Положение солнца «прилипает» к сетке текселей карты теней: при движении камеры тени не плывут и не мерцают,
     // а карта пересчитывается только когда сетка сдвинулась или солнце заметно повернулось.
     const sc = this.sun.shadow.camera, texel = (2 * sc.right) / this.sun.shadow.mapSize.x;
@@ -417,8 +417,8 @@ export class Game {
     const golden = d * Math.max(0, 1 - elev * 1.5); // «золотой час»: чем ниже солнце, тем теплее небо и длиннее мягкий оранжевый свет
     this.hemi.color.setRGB(lerp(0.34, 0.62, d) + golden * 0.14, lerp(0.46, 0.8, d) + golden * 0.03, lerp(0.78, 1.0, d) - golden * 0.16); // небо — голубая тень, на закате — тёплая
     this.sun.intensity *= 1 + golden * 0.25;
-    this.hemi.groundColor.setRGB(lerp(0.17, 0.56, d), lerp(0.19, 0.49, d), lerp(0.24, 0.28, d)); // отсвет тёплой зелёно-бурой земли
-    this.hemi.intensity = lerp(0.85, 1.02, d) * (this.season === 3 ? 1.08 : 1);
+    this.hemi.groundColor.setRGB(lerp(0.17, 0.52, d), lerp(0.19, 0.48, d), lerp(0.24, 0.32, d)); // отсвет тёплой зелёно-бурой земли
+    this.hemi.intensity = lerp(0.85, 1.1, d) * (this.season === 3 ? 1.08 : 1);
     this.fill.position.set(this.sun.target.position.x - _dir.x * 60, 26, this.sun.target.position.z - _dir.z * 60);
     this.fill.target.position.copy(this.sun.target.position);
     this.fill.color.setRGB(lerp(0.5, 0.72, d), lerp(0.62, 0.82, d), 1.0);
@@ -457,7 +457,7 @@ export class Game {
     const sh = this.sun.shadow;
     if (!this.sun.castShadow) { this.shForce = true; return; }
     this.shAcc += real;
-    const interval = this.paused ? 0.25 : this.dynNow ? 0.028 : 0.1;
+    const interval = this.paused ? 0.25 : this.dynNow ? 0.033 : 0.1; // 30 обновлений/с вместо 36: на глаз не отличить, а карта теней (самый тяжёлый проход кадра) рисуется реже
     if (this.shForce || this.shAcc >= interval) { sh.needsUpdate = true; this.shAcc = 0; this.shForce = false; }
   }
 

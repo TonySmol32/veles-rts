@@ -100,12 +100,12 @@ const FINAL_FRAG = `
     c += bl_ * uBloom;
     c += vec3(1.0, 0.86, 0.56) * shGlow * 0.1; // гребень волны слегка светится тёплым
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    vec3 shT = mix(vec3(0.9, 0.985, 1.1), vec3(0.84, 0.94, 1.2), uNight);
-    vec3 ltT = vec3(1.07, 1.02, 0.9);
+    vec3 shT = mix(vec3(0.945, 0.99, 1.06), vec3(0.88, 0.95, 1.14), uNight); // тени — мягкий прохладный оттенок
+    vec3 ltT = vec3(1.04, 1.015, 0.955); // света — тёплые, но без «жёлтизны»
     c *= mix(shT, ltT, smoothstep(0.03, 0.85, l));
-    // виброанс: слабо насыщенные цвета (дерево, камень, земля) подтягиваются сильнее, уже «кислотные» (трава, хвоя) — слегка успокаиваются
+    // виброанс: слабо насыщенные цвета (дерево, камень, земля) подтягиваются слегка, уже «кислотные» (трава, хвоя, осенняя листва) — заметно успокаиваются
     float sv_ = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / (max(c.r, max(c.g, c.b)) + 1e-4);
-    c = mix(vec3(l), c, uSat * mix(1.14, 0.9, smoothstep(0.25, 0.8, sv_)));
+    c = mix(vec3(l), c, uSat * mix(1.1, 0.82, smoothstep(0.22, 0.75, sv_)));
     vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
     c *= mix(1.0 - uVig, 1.0, smoothstep(1.0, 0.26, length(d)));
     c += (hash(vUv * uRes + fract(uTime)) - 0.5) * 0.004;
@@ -115,15 +115,15 @@ const FINAL_FRAG = `
     // после тонмаппинга (в экранном пространстве): мягкая S-кривая контраста и «приподнятые» тени с холодным оттенком —
     // чёрное не проваливается в ноль, а светлые места остаются чистыми
     vec3 o_ = gl_FragColor.rgb;
-    o_ = mix(o_, o_ * o_ * (3.0 - 2.0 * o_), 0.2);
-    o_ = o_ * (1.0 - 0.018) + vec3(0.010, 0.014, 0.024) * (1.0 - 0.5 * uNight);
+    o_ = mix(o_, o_ * o_ * (3.0 - 2.0 * o_), 0.1); // контраст мягче (было 0.2)
+    o_ = o_ * (1.0 - 0.03) + vec3(0.016, 0.018, 0.026) * (1.0 - 0.5 * uNight);
     gl_FragColor.rgb = o_;
   }`;
 
 
 /** SSAO (полуразрешение): позиция и нормаль восстанавливаются из буфера глубины, 12 выборок по полусфере; в G — линейная глубина для размытия */
 const AO_FRAG = `
-  uniform sampler2D tDepth; uniform mat4 uProj; uniform mat4 uProjInv; uniform vec2 uPx; uniform vec3 uKernel[12]; uniform float uRadius, uStrength, uFar; varying vec2 vUv;
+  uniform sampler2D tDepth; uniform mat4 uProj; uniform mat4 uProjInv; uniform vec2 uPx; uniform vec3 uKernel[8]; uniform float uRadius, uStrength, uFar; varying vec2 vUv;
   uniform mat4 uCamW; uniform sampler2D uHeightTex; uniform vec2 uHWorld; uniform vec2 uHRange;
   vec3 vpos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
   float hsh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -151,7 +151,7 @@ const AO_FRAG = `
     vec3 Tt = rv - N * dot(rv, N);
     vec3 T = Tt / max(length(Tt), 1e-4); vec3 B = cross(N, T);
     float occ = 0.0, bias = 0.025 + 0.0016 * vz;
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < 8; i++) {
       vec3 k = uKernel[i];
       vec3 S = P + (T * k.x + B * k.y + N * k.z) * uRadius;
       vec4 c = uProj * vec4(S, 1.0);
@@ -160,7 +160,7 @@ const AO_FRAG = `
       float rc = smoothstep(0.0, 1.0, uRadius / max(abs(P.z - sz), 1e-3));
       occ += step(S.z + bias, sz) * rc;
     }
-    float ao = 1.0 - uStrength * occ / 12.0;
+    float ao = 1.0 - uStrength * occ / 8.0;
     ao = mix(ao, 1.0, smoothstep(uFar * 0.55, uFar, vz));
     // плавный вход AO выше 0.7 ед. над землёй (ниже — выход выше, см. ранний return). Контактную тень у зданий, стволов и камней даёт look.ts.
     ao = mix(1.0, ao, smoothstep(0.7, 1.7, hh));
@@ -194,7 +194,7 @@ export class Post {
   private aoA!: THREE.WebGLRenderTarget; private aoB!: THREE.WebGLRenderTarget; private mAO: THREE.ShaderMaterial; private mAOB: THREE.ShaderMaterial;
   private white = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
   /** SSAO включается настройкой качества (см. game.applySettings) */
-  aoOn = true; aoRadius = 1.4; aoStrength = 2.1;
+  aoOn = true; aoRadius = 1.4; aoStrength = 1.8;
   private w = 1; private h = 1;
   bloomStrength = 0.24; bloomThreshold = 0.84;
   /** 0 — камера близко, 1 — самый дальний зум (задаёт game.renderFrame): адаптивная резкость на дали подчёркивает «лесенки» и мерцание травы, там её ослабляем */
@@ -206,17 +206,17 @@ export class Post {
     this.mDown = mk(DOWN_FRAG, { tSrc: { value: null }, uHalf: { value: new THREE.Vector2() } });
     this.mUp = mk(UP_FRAG, { tCur: { value: null }, tLow: { value: null }, uHalf: { value: new THREE.Vector2() }, uWCur: { value: 1 }, uWLow: { value: 1 } });
     const kernel: THREE.Vector3[] = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 8; i++) {
       const u = (Math.sin(i * 91.7 + 1.3) * 43758.5453) % 1, v = (Math.sin(i * 57.3 + 7.1) * 24634.6345) % 1, q = (Math.sin(i * 13.9 + 3.7) * 12345.6789) % 1;
       const k = new THREE.Vector3(Math.abs(u) * 2 - 1, Math.abs(v) * 2 - 1, 0.25 + Math.abs(q) * 0.75).normalize();
-      const f = i / 12; k.multiplyScalar(0.18 + 0.82 * f * f); kernel.push(k);
+      const f = i / 8; k.multiplyScalar(0.18 + 0.82 * f * f); kernel.push(k);
     }
-    this.mAO = mk(AO_FRAG, { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uKernel: { value: kernel }, uRadius: { value: 1.4 }, uStrength: { value: 2.1 }, uFar: { value: 150 }, uCamW: { value: new THREE.Matrix4() }, uHeightTex: lookU.uHeightTex, uHWorld: lookU.uHWorld, uHRange: lookU.uHRange });
+    this.mAO = mk(AO_FRAG, { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uPx: { value: new THREE.Vector2() }, uKernel: { value: kernel }, uRadius: { value: 1.4 }, uStrength: { value: 1.8 }, uFar: { value: 150 }, uCamW: { value: new THREE.Matrix4() }, uHeightTex: lookU.uHeightTex, uHWorld: lookU.uHWorld, uHRange: lookU.uHRange });
     this.mAOB = mk(AOB_FRAG, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.mFinal = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: null }, tBloom: { value: null }, tAO: { value: null }, uAoK: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
-        uVig: { value: 0.3 }, uSat: { value: 1.18 }, uSoft: { value: 0.0 }, uSharp: { value: 0.85 }, uNight: { value: 0 }, uBloom: { value: 0.24 },
+        uVig: { value: 0.26 }, uSat: { value: 1.03 }, uSoft: { value: 0.0 }, uSharp: { value: 0.6 }, uNight: { value: 0 }, uBloom: { value: 0.24 },
         toneMappingExposure: { value: 1 },
         uVP: { value: new THREE.Matrix4() }, uInvVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
         uWA: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uWB: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
@@ -321,7 +321,7 @@ export class Post {
     f.tScene.value = this.sceneRT.texture; f.tBloom.value = U[0].texture; f.uBloom.value = this.bloomStrength;
     f.tAO.value = useAO ? this.aoA.texture : this.white; f.uAoK.value = useAO ? 1 : 0;
     f.toneMappingExposure.value = r.toneMappingExposure;
-    f.uSharp.value = 0.85 * (1 - 0.7 * this.farK);
+    f.uSharp.value = 0.6 * (1 - 0.7 * this.farK);
     const cam = this.camera as THREE.PerspectiveCamera;
     f.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); f.uInvVP.value.copy(f.uVP.value).invert(); f.uCam.value.setFromMatrixPosition(cam.matrixWorld);
     this.pass(this.mFinal, null);

@@ -17,8 +17,8 @@ import * as THREE from 'three';
    Управление — через lookU (меняется раз в кадр из game.ts → updateLighting).
    ===================================================================== */
 /* Чёткость текстур под наклонным взглядом (земля, крыши, стены): по умолчанию у всех текстур анизотропия 1 — под углом камеры они «мылятся».
-   Значение зажмёт сама видеокарта (максимум обычно 16). Модуль подключается раньше, чем создаются текстуры мира. */
-THREE.Texture.DEFAULT_ANISOTROPY = 16;
+   8× даёт практически ту же чёткость, что и 16× (разница заметна только на самых пологих углах), но заметно дешевле по выборкам текстур; видеокарта при необходимости зажмёт значение сама. Модуль подключается раньше, чем создаются текстуры мира. */
+THREE.Texture.DEFAULT_ANISOTROPY = 8;
 
 export const lookU = {
   uHeightTex: { value: null as unknown as THREE.Texture },
@@ -61,16 +61,16 @@ float lkN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f)
 const PAINT = `#include <map_fragment>
 #ifdef USE_MAP
 {
-  vec3 raw_ = sampledDiffuseColor.rgb;
-  vec3 soft_ = texture2D(map, vMapUv, 1.2).rgb;
-  vec3 p_ = mix(raw_, soft_, 0.13 * uPaint); // почти без растушёвки: резные узоры, брёвна и черепица остаются чёткими
+  // Раньше здесь была ещё одна выборка текстуры (с mip-смещением) ради растушёвки на 13 % — разницы на глаз нет, а выборка шла в каждом пикселе каждого здания и юнита.
+  vec3 p_ = sampledDiffuseColor.rgb;
   float L_ = dot(p_, vec3(0.2126, 0.7152, 0.0722));
-  p_ = mix(vec3(L_), p_, 1.0 + 0.08 * uPaint);
+  p_ = mix(vec3(L_), p_, 1.0 - 0.05 * uPaint); // чуть спокойнее по насыщенности: цвета резьбы и черепицы мягче, без «кислоты»
   float Lq_ = floor(L_ * 7.0 + 0.5) / 7.0;
-  p_ *= mix(1.0, (Lq_ + 0.02) / (L_ + 0.02), 0.2 * uPaint);
-  float br_ = lkN_(vWPos.xz * 1.1 + vWPos.y * 0.8) * 0.62 + lkN_(vWPos.xz * 3.3 - vWPos.y * 1.9) * 0.38;
-  p_ *= 1.0 + (br_ - 0.5) * 0.3 * uPaint;
-  p_ *= mix(vec3(0.95, 0.98, 1.04), vec3(1.08, 1.02, 0.9), smoothstep(0.06, 0.5, L_));
+  p_ *= mix(1.0, (Lq_ + 0.02) / (L_ + 0.02), 0.12 * uPaint);
+  // «мазки кисти» — две октавы шума из общей текстуры (2 выборки вместо 8 хэшей)
+  float br_ = texture2D(uNoiseT, (vWPos.xz * 1.1 + vWPos.y * 0.8) * 0.03125).b * 0.62 + texture2D(uNoiseT, (vWPos.xz * 3.3 - vWPos.y * 1.9) * 0.03125).a * 0.38;
+  p_ *= 1.0 + (br_ - 0.5) * 0.2 * uPaint;
+  p_ *= mix(vec3(0.96, 0.985, 1.03), vec3(1.05, 1.015, 0.93), smoothstep(0.06, 0.5, L_));
   diffuseColor.rgb = diffuse * p_;
 }
 #endif`;
@@ -79,7 +79,7 @@ const RIM_AO = `{
   float gh_ = texture2D(uHeightTex, (vWPos.xz + 0.5) / (uHWorld + 1.0)).r * uHRange.y + uHRange.x;
   float hy_ = vWPos.y - gh_;
   float up0_ = smoothstep(-0.1, 1.6, hy_);
-  float ao_ = mix(0.58, 1.0, up0_);
+  float ao_ = mix(0.66, 1.0, up0_); // мягкая контактная тень
   outgoingLight *= mix(1.0, ao_, uAoK);
   vec3 Vw_ = normalize(cameraPosition - vWPos);
   vec3 Nw_ = inverseTransformDirection(normal, viewMatrix);
@@ -89,7 +89,7 @@ const RIM_AO = `{
   // голубоватый налёт на крышах переднего плана выглядел как чужое отражение.
   float rimD_ = smoothstep(82.0, 158.0, distance(cameraPosition, vWPos));
   float rimK_ = mix(0.4, 1.0, rimD_) * mix(1.0, rimD_, smoothstep(0.3, 0.75, Nw_.y));
-  vec3 rim_ = uRimCol * (0.5 + 0.4 * Nw_.y * rimD_) + uSunC * (sunSide_ * sunSide_ * 0.2);
+  vec3 rim_ = uRimCol * (0.5 + 0.4 * Nw_.y * rimD_) + uSunC * (sunSide_ * sunSide_ * 0.14);
   outgoingLight += fr_ * rim_ * (0.3 + 0.7 * diffuseColor.rgb) * mix(0.3, 1.0, up0_) * rimK_;
   // дождь: цвет поверхностей не меняется — только мелкие полупрозрачные брызги капель, вспыхивающие на крышах, стенах и земле у построек
   if (uSplash > 0.01) {

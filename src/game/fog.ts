@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyLook } from './look';
+import { noiseTex, NOISE_CELLS } from './noiseTex';
 
 /* =====================================================================
    ТУМАН ВОЙНЫ.
@@ -40,6 +41,7 @@ export function installFogPatch() {
     shader.uniforms.fogTime = fogU.fogTime;
     shader.uniforms.fogLum = fogU.fogLum;
     shader.uniforms.uCloud = fogU.cloud;
+    shader.uniforms.uNoiseT = { value: noiseTex };
     shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace('#include <project_vertex>',
       `#include <project_vertex>
        vec4 _wp = vec4(transformed, 1.0);
@@ -47,18 +49,25 @@ export function installFogPatch() {
        _wp = instanceMatrix * _wp;
        #endif
        vWPos = (modelMatrix * _wp).xyz;`);
-    shader.fragmentShader = `uniform sampler2D fogTex; uniform vec2 fogSize; uniform float fogTime; uniform float fogLum; uniform float uCloud; varying vec3 vWPos;
+    shader.fragmentShader = `uniform sampler2D fogTex; uniform vec2 fogSize; uniform float fogTime; uniform float fogLum; uniform float uCloud; uniform sampler2D uNoiseT; varying vec3 vWPos;
       float fgH_(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float fgN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(fgH_(i), fgH_(i + vec2(1.0, 0.0)), f.x), mix(fgH_(i + vec2(0.0, 1.0)), fgH_(i + vec2(1.0, 1.0)), f.x), f.y); }
+      // value-noise вместе с ГРАДИЕНТОМ из одной решётки (x — значение, yz — производная): микро-рельеф земли без конечных разностей (в 3 раза меньше хэшей)
+        vec3 fgND_(vec2 x){ vec2 i = floor(x), f = fract(x); vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+          float a = fgH_(i), b = fgH_(i + vec2(1.0, 0.0)), c = fgH_(i + vec2(0.0, 1.0)), d = fgH_(i + vec2(1.0, 1.0));
+          return vec3(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), du.x * mix(b - a, d - c, u.y), du.y * mix(c - a, d - b, u.x)); }
       ` + shader.fragmentShader.replace('#include <dithering_fragment>',
       `#include <dithering_fragment>
        if (uCloud > 0.004) {
-         // ОБЛАЧНЫЕ ТЕНИ: две октавы мягкого шума медленно плывут по миру. Под облаком свет прохладнее и чуть темнее,
-         // на открытых местах — тёплый «солнечный» оттенок. Это оживляет большие ровные поляны и даёт ощущение воздуха.
-         float cl_ = fgN_(vWPos.xz * 0.017 + vec2(fogTime * 0.013, fogTime * 0.006)) * 0.6 + fgN_(vWPos.xz * 0.042 + vec2(-fogTime * 0.02, fogTime * 0.004) + 4.7) * 0.4;
-         float cs_ = smoothstep(0.44, 0.74, cl_) * uCloud;
-         gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.8, 0.875, 0.985), cs_) * mix(vec3(1.0), vec3(1.04, 1.012, 0.955), (1.0 - cs_) * uCloud);
+         // ОБЛАЧНЫЕ ТЕНИ: две октавы мягкого шума медленно плывут по миру (шум — из общей текстуры noiseTex: 2 выборки вместо 16 хэшей на пиксель).
+         // Под облаком свет чуть прохладнее и темнее, на открытых местах — тёплый «солнечный» оттенок. Эффект намеренно лёгкий и с широкой мягкой кромкой:
+         // оживляет большие ровные поляны, но не рябит и не давит на глаз.
+         vec4 nA_ = texture2D(uNoiseT, (vWPos.xz * 0.017 + vec2(fogTime * 0.013, fogTime * 0.006)) * ${(1 / NOISE_CELLS).toFixed(6)});
+         vec4 nB_ = texture2D(uNoiseT, (vWPos.xz * 0.042 + vec2(-fogTime * 0.02, fogTime * 0.004) + 4.7) * ${(1 / NOISE_CELLS).toFixed(6)});
+         float cl_ = nA_.r * 0.6 + nB_.g * 0.4;
+         float cs_ = smoothstep(0.4, 0.8, cl_) * uCloud;
+         gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.9, 0.93, 0.985), cs_) * mix(vec3(1.0), vec3(1.025, 1.008, 0.975), (1.0 - cs_) * uCloud);
        }
        {
          vec4 fs_ = texture2D(fogTex, vec2(vWPos.x / fogSize.x, vWPos.z / fogSize.y));
