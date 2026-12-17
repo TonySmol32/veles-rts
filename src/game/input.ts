@@ -119,6 +119,13 @@ export class Input {
     }
     return best;
   }
+  /** здание вражеского лагеря под курсором (костёр, стол и ящики не в счёт) */
+  pickEnemyBuilding(sx: number, sy: number): Building | null {
+    this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
+    const hits = this.raycaster.intersectObjects(this.g.enemyBuildings.filter(b => !b.dead && !b.def.decor && b.group.visible).map(b => b.group), true);
+    for (const h of hits) { let o: THREE.Object3D | null = h.object; while (o) { if (o.userData.enemyBuilding) return o.userData.enemyBuilding as Building; o = o.parent; } }
+    return null;
+  }
   pickBuilding(sx: number, sy: number): Building | null {
     this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
     const hits = this.raycaster.intersectObjects(this.g.buildings.filter(b => b.group.visible).map(b => b.group), true);
@@ -467,6 +474,13 @@ export class Input {
       sfx.onCommand(sold, 'attack');
       return;
     }
+    const eb = this.pickEnemyBuilding(sx, sy);
+    if (eb && sold.length) { // вражеское здание: бойцы идут с факелами и жгут его (мечом здание не сломать)
+      sold.forEach(u => orderAttack(g, u, eb));
+      vill.forEach(u => { u.ws = 'seek'; });
+      this.pulse(eb.x, eb.z, 0xff8a2a); sfx.onCommand(sold, 'attack');
+      return;
+    }
     const b = this.pickBuilding(sx, sy);
     if (b) {
       if (!b.done && vill.length) {
@@ -691,6 +705,7 @@ export class Input {
     if (own) { this.selectUnits([own]); return; }
     const foe = this.pickUnit(x, y, u => u.team !== 'player', 14);
     if (foe) { if (sold.length) this.commandAt(x, y); else this.leftClick(x, y, false); return; }
+    if (sold.length && this.pickEnemyBuilding(x, y)) { this.commandAt(x, y); return; }
     const b = this.pickBuilding(x, y);
     if (b) {
       if (!b.done && vill.length) this.commandAt(x, y);

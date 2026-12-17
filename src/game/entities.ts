@@ -12,7 +12,7 @@ import { newCombatState, type CombatState } from '../combat/combat';
 const BODY_R: Record<string, number> = { wolf: 0.3, boar: 0.32, bear: 0.55, leshy: 0.8, deer: 0.3 };
 
 export type Team = 'player' | 'enemy' | 'wild';
-export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard' | 'repair'; target?: any; x?: number; z?: number; zone?: number; fx?: number; fz?: number }
+export interface Order { type: 'none' | 'move' | 'attack' | 'attackmove' | 'build' | 'capture' | 'interact' | 'raid' | 'guard' | 'repair' | 'douse'; target?: any; x?: number; z?: number; zone?: number; fx?: number; fz?: number }
 
 let uid = 1;
 /** Счётчик id юнитов и зданий: сохранения выставляют его перед созданием сущности, чтобы она получила прежний id (см. save.ts) */
@@ -117,6 +117,7 @@ export class Unit {
   get isSoldier() { return this.team === 'player' && this.kind !== 'villager'; }
   animate(dt: number, mode: string) {
     if (this.kind === 'totem') return; // неподвижный столб
+    this.parts.rig?.setAlt((this.flags.alt as string | undefined) ?? null); // факел / ведро в руке
     if (this.parts.rig) { if (this.group.visible) this.parts.rig.step(dt, mode, this.def.speed * this.speedMul); return; }
     if (mode === 'attack' && this.cb.plan && !this.flags.bld) { pose(this.parts, 'attack', this.atkPh, undefined); return; } // удар зверя / Хозяина Рощи: фаза идёт от боевой очереди
     this.ph += dt * (mode === 'walk' ? (this.def.speed > 4 ? 13 : 10.5) * MOVE_K : mode === 'attack' ? 4.5 : mode === 'work' ? 5 : 2);
@@ -170,6 +171,12 @@ export class Building {
   cells: number[] = [];
   /** растяжение модели вдоль оси X (звено ограды подгоняется по длине хорды) */
   sx = 1;
+  /** чьё здание: вражеские (лагерь разбойников) лежат отдельно, в g.enemyBuildings; piece — имя узла в razboi-camp.glb */
+  team: 'player' | 'enemy' = 'player'; piece = '';
+  /** вышка разбойников: лучник на площадке (отдельный юнит со своим здоровьем) и высота площадки над основанием */
+  archer: Unit | null = null; floorY = 0;
+  /** горение: брошенные факелы (упавшие / в полёте), время с последнего, горит ли, заказано ли тушение, кто тушит, прогресс тушения; визуал пламени */
+  torches = 0; torchIn = 0; torchT = 0; burning = false; burnT = 0; douseReq = false; dousers: Unit[] = []; douseP = 0; flames: any = null;
   constructor(type: string, cx: number, cz: number, preDone = false, rot = 0, seg?: WallSeg) {
     this.type = type; this.def = BDEFS[type];
     this.rot = ((rot % 4) + 4) % 4;

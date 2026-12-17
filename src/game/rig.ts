@@ -195,8 +195,8 @@ function buildClip(d: CharData, name: string, dur: number, fn: (u: number) => { 
   return new THREE.AnimationClip(name, dur, tracks);
 }
 
-const GRIP: Record<string, number> = { sword: 0.8, bigsword: 0.35, axe: 0.3, hammer: 0.3, pick: 0.3, fork: 0, spear: 0, bow: 0, staff: 0, rod: -0.3, basket: 0, sack: 0, scythe: 0.15 };
-const LOWHOLD = new Set(['basket', 'sack']);
+const GRIP: Record<string, number> = { sword: 0.8, bigsword: 0.35, axe: 0.3, hammer: 0.3, pick: 0.3, fork: 0, spear: 0, bow: 0, staff: 0, rod: -0.3, basket: 0, sack: 0, scythe: 0.15, torch: 0.25, bucket: 0 };
+const LOWHOLD = new Set(['basket', 'sack', 'bucket']);
 const gripP = (tool?: string): Partial<PP> => !tool ? {} : LOWHOLD.has(tool) ? { a: 0.12, f: 0.5, pitch: 0 } : { a: 0.3, f: 1.1, pitch: GRIP[tool] ?? 0 };
 
 function clipFor(d: CharData, key: string): THREE.AnimationClip {
@@ -246,6 +246,11 @@ function clipFor(d: CharData, key: string): THREE.AnimationClip {
         case 'staff': c = buildClip(d, key, 3.2, u => mkPose({
           a: 0.3, f: 1.1, pitch: 0, lean: -0.05, la: 1.9 + 0.2 * S(u), lf: 0.3, lOut: 0.45, hx: -0.3, hy: 0.15 * S(u), hipY: 0.015 * S(u, 2), roll: 0.03 * S(u), twist: 0.08 * S(u),
         })); break;
+        case 'bucket': c = buildClip(d, key, 2.4, u => mkPose({ // тушение: зачерпнул у ног, поднял, выплеснул воду вперёд (≈1.3–1.7 с), выпрямился
+          a: kf(u, [[0, 0.25], [0.15, 0.15], [0.3, 0.9], [0.45, 1.35], [0.7, 1.35], [0.85, 0.5], [1, 0.25]]), f: kf(u, [[0, 0.5], [0.15, 0.3], [0.3, 0.8], [0.45, 0.35], [0.7, 0.35], [0.85, 0.7], [1, 0.5]]),
+          pitch: kf(u, [[0, 0], [0.3, 0], [0.45, 0], [0.55, 1.5], [0.72, 1.5], [0.85, 0], [1, 0]]), lean: kf(u, [[0, 0.1], [0.15, 0.55], [0.3, 0.2], [0.5, 0.2], [1, 0.1]]),
+          la: kf(u, [[0, 0.1], [0.15, 0.9], [0.4, 0.4], [1, 0.1]]), lf: 0.4, crouch: kf(u, [[0, 0.1], [0.15, 0.6], [0.35, 0.1], [0.8, 0.1], [1, 0.1]]),
+        })); break;
         case 'bow': c = buildClip(d, key, 2.4, u => mkPose({
           a: 1.45, f: 0.1, pitch: 0, lean: 0.0, la: kf(u, [[0, 0.4], [0.3, 1.4], [0.7, 1.4], [0.76, 0.5], [1, 0.4]]), lf: kf(u, [[0, 1.0], [0.3, 2.2], [0.7, 2.2], [0.76, 1.0], [1, 1.0]]), lOut: kf(u, [[0, 0.1], [0.3, -0.55], [0.7, -0.55], [0.76, 0.1], [1, 0.1]]), hy: -0.25, twist: -0.15,
         })); break;
@@ -263,6 +268,11 @@ function clipFor(d: CharData, key: string): THREE.AnimationClip {
       else if (spear) c = buildClip(d, key, 0.9, u => mkPose({
         a: kf(u, [[0, 0.5], [0.35, 0.3], [0.5, 1.2], [0.65, 1.25], [1, 0.5]]), f: kf(u, [[0, 1.2], [0.35, 1.8], [0.5, 0.2], [0.65, 0.2], [1, 1.2]]), pitch: kf(u, [[0, 1.2], [0.35, 1.3], [0.5, 1.4], [1, 1.2]]),
         lean: kf(u, [[0, 0.1], [0.35, -0.05], [0.5, 0.3], [0.65, 0.3], [1, 0.1]]), la: 0.9, lf: 1.2, crouch: 0.4, twist: kf(u, [[0, 0.2], [0.4, 0.3], [0.5, -0.2], [1, 0.2]]),
+      }));
+      else if (tool === 'torch') c = buildClip(d, key, 1.3, u => mkPose({ // бросок факела: замах за голову, выпад вперёд на 0.5 (≈0.65 с — момент броска), возврат
+        a: kf(u, [[0, 0.5], [0.38, 2.4], [0.5, 2.0], [0.6, 1.1], [0.8, 0.6], [1, 0.5]]), f: kf(u, [[0, 1.1], [0.38, 0.6], [0.5, 0.1], [0.6, 0.05], [0.8, 0.6], [1, 1.1]]),
+        pitch: kf(u, [[0, 0], [0.38, -0.4], [0.5, 0.6], [0.6, 0.8], [1, 0]]), lean: kf(u, [[0, 0.05], [0.38, -0.18], [0.5, 0.3], [0.62, 0.4], [1, 0.05]]),
+        la: kf(u, [[0, 0.1], [0.4, 1.3], [0.6, 0.4], [1, 0.1]]), lf: 0.4, crouch: kf(u, [[0, 0.1], [0.4, 0], [0.55, 0.4], [1, 0.1]]), twist: kf(u, [[0, 0], [0.38, -0.3], [0.55, 0.3], [1, 0]]),
       }));
       else if (tool) c = buildClip(d, key, 0.85, u => mkPose({
         a: kf(u, [[0, 0.4], [0.35, 2.2], [0.45, 2.2], [0.56, 0.5], [0.75, 0.55], [1, 0.4]]), f: kf(u, [[0, 1.1], [0.35, 0.7], [0.45, 0.7], [0.56, 0.1], [1, 1.1]]), pitch: kf(u, [[0, 0.5], [0.35, -0.5], [0.45, -0.6], [0.56, 1.3], [0.75, 1.1], [1, 0.5]]),
@@ -339,6 +349,14 @@ export class Rig {
   model: THREE.Object3D | null = null;
   ov: Override | null = null;
   rootOff = new THREE.Vector3();
+  /** временный предмет в руке (факел / ведро): прячет основное орудие и меняет набор клипов */
+  alt: string | null = null; items: { main?: THREE.Object3D; torch?: THREE.Object3D; bucket?: THREE.Object3D } = {}; flameT = Math.random() * 9;
+  setAlt(a: string | null) {
+    if (a === this.alt) return; this.alt = a;
+    if (this.items.main) this.items.main.visible = !a;
+    if (this.items.torch) this.items.torch.visible = a === 'torch';
+    if (this.items.bucket) this.items.bucket.visible = a === 'bucket';
+  }
   constructor(public d: CharData, root: THREE.Object3D, public tool?: string, public combat = false) { this.mixer = new THREE.AnimationMixer(root); }
   play(key: string, ts: number) {
     let a = this.acts.get(key);
@@ -384,20 +402,21 @@ export class Rig {
       if (ov.done && !ov.hold) this.ov = null;
     }
     if (!this.ov) {
-      const t = this.tool ? ':' + this.tool : '';
-      let key = this.combat ? 'stance' : 'idle' + t, ts = 1;
+      const tl = this.alt ?? this.tool, t = tl ? ':' + tl : '';
+      let key = this.combat && !this.alt ? 'stance' : 'idle' + t, ts = 1;
       if (mode === 'walk') {
         // фигурки стали мельче (≈ в 2.4 раза) — шаг короче, поэтому темп анимации чуть выше, чтобы ноги не «скользили»
         if (speed > 3.9) { key = 'run'; ts = Math.min(1.9, Math.max(0.9, (speed / 5.4) * 1.25)); }
-        else { key = this.tool ? 'walk:' + this.tool : 'walk:none'; ts = Math.min(2.3, Math.max(0.7, (speed / 2.1) * 1.25)); if (!this.tool) key = 'walk'; }
-      } else if (mode === 'work') key = 'work:' + (this.tool ?? 'none');
-      else if (mode === 'attack') key = 'attack:' + (this.tool ?? 'none');
-      else if (mode === 'forage') key = 'forage:' + (this.tool ?? 'none');
+        else { key = tl ? 'walk:' + tl : 'walk:none'; ts = Math.min(2.3, Math.max(0.7, (speed / 2.1) * 1.25)); if (!tl) key = 'walk'; }
+      } else if (mode === 'work') key = 'work:' + (tl ?? 'none');
+      else if (mode === 'attack') key = 'attack:' + (tl ?? 'none');
+      else if (mode === 'forage') key = 'forage:' + (tl ?? 'none');
       else if (mode === 'dance') key = 'dance';
       if (mode === 'walk') ts *= MOVE_K; // шаг синхронно с замедленным движением
       this.play(key, ts);
     }
     this.mixer.update(dt);
+    if (this.alt === 'torch') { const fl = (this.items.torch as any)?.userData.flame as THREE.Object3D | undefined; if (fl) { this.flameT += dt * 14; fl.scale.set(1 + 0.12 * Math.sin(this.flameT), 1 + 0.28 * Math.sin(this.flameT * 1.7 + 1), 1 + 0.12 * Math.cos(this.flameT)); } }
     // выпад: корневое смещение клипа (в осях модели: +Z — вперёд)
     if (this.model) {
       const o = this.ov; let tx = 0, tz = 0;
@@ -506,7 +525,12 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   const at = (k: K, x: number, y: number, z: number) => hold(k, [x - d.wp[k].x, y - d.wp[k].y, z - d.wp[k].z]);
 
   // орудие в правой руке
-  if (o.tool) { const h = o.tool === 'bow' && o.combat ? hold('lHand', [0, -0.09, 0.02]) : hold('rHand', [0, -0.09, 0.02]); const tg = new THREE.Group(); h.add(tg); buildTool(o.tool, tg); tg.scale.setScalar(1.0); tg.traverse(m => { (m as THREE.Mesh).castShadow = true; }); }
+  let mainTool: THREE.Object3D | null = null;
+  if (o.tool) { const h = o.tool === 'bow' && o.combat ? hold('lHand', [0, -0.09, 0.02]) : hold('rHand', [0, -0.09, 0.02]); const tg = new THREE.Group(); mainTool = tg; h.add(tg); buildTool(o.tool, tg); tg.scale.setScalar(1.0); tg.traverse(m => { (m as THREE.Mesh).castShadow = true; }); }
+  // временные предметы в правой руке: факел (бросают в здания) и ведро (тушат огонь) — показываются по требованию (Rig.setAlt)
+  const altH = hold('rHand', [0, -0.09, 0.02]), torchG = new THREE.Group(), bucketG = new THREE.Group();
+  buildTool('torch', torchG); buildTool('bucket', bucketG); torchG.visible = false; bucketG.visible = false; altH.add(torchG, bucketG);
+  torchG.traverse(m => { (m as THREE.Mesh).castShadow = false; });
   // шапка
   const hk = o.hatKind ?? 'none';
   if (['straw', 'fur', 'hood', 'cap', 'helmet', 'goldhelm', 'miner', 'wizard', 'merchant', 'iron'].includes(hk)) {
@@ -568,6 +592,7 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   setLod(0);
   const dummy = () => new THREE.Group();
   const rig = new Rig(d, model, o.tool, !!o.combat); rig.model = model;
+  rig.items = { main: mainTool ?? undefined, torch: torchG, bucket: bucketG };
   return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod };
 }
 

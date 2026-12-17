@@ -171,6 +171,13 @@ export function buildTool(kind: string, hand: THREE.Group) {
     case 'staff': a(cylG(0.035, 0.045, 1.9, 5), M.wood, 0, 0.45, 0.1); a(sphG(0.1, 1), cm(0x9fe3ff, 0.3, 0x3aaaff, 0.9), 0, 1.45, 0.1); a(cylG(0.015, 0.02, 0.4, 4), M.wood, 0.14, 1.4, 0.1, 0, 0, -0.7); a(cylG(0.015, 0.02, 0.4, 4), M.wood, -0.14, 1.4, 0.1, 0, 0, 0.7); break;
     case 'fork': a(cylG(0.03, 0.03, 1.5, 5), M.wood, 0, 0.35, 0.1); for (const x of [-0.1, 0, 0.1]) a(cylG(0.012, 0.012, 0.3, 3), M.iron, x, 1.2, 0.1); a(boxG(0.22, 0.03, 0.03), M.iron, 0, 1.08, 0.1); break;
     case 'sack': a(sphG(0.2, 1), cm(0xb89a60), 0, -0.1, 0.15); break;
+    case 'torch': { // факел: древко, просмоленная «голова» и огонь (flame — для мерцания, см. Rig.step)
+      a(cylG(0.03, 0.035, 0.78, 5), M.wood, 0, 0.3, 0.1); a(cylG(0.07, 0.05, 0.2, 6), cm(0x1c1410), 0, 0.72, 0.1);
+      const fl = a(coneG(0.1, 0.38, 6), cm(0xffa030, 0.5, 0xff7a10, 1.6), 0, 0.98, 0.1); fl.castShadow = false; hand.userData.flame = fl;
+      const fl2 = a(coneG(0.06, 0.26, 5), cm(0xffe08a, 0.5, 0xffd060, 2.0), 0, 0.95, 0.1); fl2.castShadow = false; break; }
+    case 'bucket': { // ведро с водой
+      a(cylG(0.15, 0.115, 0.24, 9), M.wood, 0, 0.0, 0.2); a(cylG(0.157, 0.157, 0.03, 9), M.iron, 0, 0.08, 0.2); a(cylG(0.125, 0.125, 0.03, 9), M.iron, 0, -0.07, 0.2);
+      a(cylG(0.135, 0.135, 0.01, 9), cm(0x4fa8e8, 0.2, 0x2a78c0, 0.5), 0, 0.1, 0.2); a(new THREE.TorusGeometry(0.15, 0.008, 4, 10, Math.PI), M.iron, 0, 0.12, 0.2); break; }
     case 'scythe': a(cylG(0.03, 0.03, 1.5, 5), M.wood, 0, 0.35, 0.1); a(boxG(0.5, 0.05, 0.03), M.iron, 0.25, 1.1, 0.1, 0, 0, 0.2); break;
   }
 }

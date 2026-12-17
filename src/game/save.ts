@@ -3,6 +3,7 @@ import { Unit, Building, setUid, getUid, type WallSeg } from './entities';
 import { DAY_LEN, START_RES, MAPCFG, banditZoneId, leshyZoneId, type Res } from './defs';
 import { settlementName, type Sid } from './mapState';
 import { restoreEvent } from './story';
+import { spawnCamp, clearCamp } from './camp';
 import { releaseName, reserveName } from './names';
 import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
 import { calendarOffset } from './worldSim';
@@ -35,6 +36,8 @@ interface BuildingSave {
 }
 export interface SaveData {
   v: number; uid: number;
+  /** лагерь разбойников: начало, состояние каждой постройки (прочность, огонь, сгорела ли) */
+  camp?: { ox: number; oz: number; pieces: { piece: string; id: number; hp: number; torches: number; burning: boolean; dead: boolean }[] };
   /** календарь мира (с) на момент записи: по нему деревня встаёт на общий год при входе (worldSim.calendarOffset). В обучении не пишется. */
   clock?: number;
   /** поселение (карта мира) и тип карты: main — основная, grad1 — обучающая карта без сценария («Первый Град») */
@@ -141,6 +144,7 @@ export function snapshot(g: Game): SaveData {
     cam: { x: c.x, z: c.z, tx: c.tx, tz: c.tz, yaw: c.yaw, ty: c.ty, pitch: c.pitch, tp: c.tp, dist: c.dist, td: c.td },
     zones: g.zones.map(z => ({ owner: z.owner, capUnit: z.capUnit && !z.capUnit.dead ? z.capUnit.id : null, capT: z.capT, banner: z.banner ? [z.banner.position.x, z.banner.position.z] as [number, number] : null, buildCount: z.buildCount, seen: z.seen })),
     buildings, units, trees, nodes, fog,
+    camp: g.enemyBuildings.length || g.campOrigin.x ? { ox: g.campOrigin.x, oz: g.campOrigin.z, pieces: g.campPieces() } : undefined,
   };
 }
 
@@ -151,8 +155,9 @@ export function applySave(g: Game, d: SaveData): void {
   const sc = g.scene;
   // 1. убрать стартовый мир
   for (const u of g.units) { sc.remove(u.group); releaseName(u.name); }
-  g.units = [];
+  g.units = []; g.campDead = [];
   for (const b of g.buildings) sc.remove(b.group);
+  clearCamp(g);
   g.buildings = []; g.occ.fill(0); g.wallSlots.clear();
   for (const p of g.projectiles) sc.remove(p.m);
   g.projectiles = []; g.events = []; g.notices = []; g.invaders = [];
@@ -190,6 +195,19 @@ export function applySave(g: Game, d: SaveData): void {
     }
     B.set(s.id, b);
   }
+  // лагерь разбойников: вышки / палатки / костёр — с прежними id, прочностью и огнём
+  if (d.camp) {
+    const ids: Record<string, number> = {}; for (const p of d.camp.pieces) ids[p.piece] = p.id;
+    spawnCamp(g, d.camp.ox, d.camp.oz, { units: false, ids });
+    for (const p of d.camp.pieces) {
+      const b = g.enemyBuildings.find(x => x.piece === p.piece);
+      if (!b) continue;
+      if (p.dead) { g.scene.remove(b.group); for (const idx of b.cells) if (g.occ[idx] === b.id) g.occ[idx] = 0; g.enemyBuildings = g.enemyBuildings.filter(x => x !== b); g.campDead.push(p.piece); continue; }
+      b.hp = p.hp; b.torches = p.torches;
+      if (p.burning) { g.burn.ignite(b); b.hp = p.hp; b.burnT = 3; }
+    }
+    for (const b of g.enemyBuildings) B.set(b.id, b);
+  }
   const th = [...B.values()].find(b => b.type === 'townhall');
   if (!th) throw new Error('В сохранении нет градницы');
   g.townhall = th;
@@ -220,6 +238,7 @@ export function applySave(g: Game, d: SaveData): void {
     u.provoked = dec(s.provoked, maps) ?? null;
     u.site = dec(s.site, maps) ?? null;
     u.flags = dec(s.flags, maps) ?? {};
+    if (u.flags.towerOf instanceof Building) { const tb = u.flags.towerOf; tb.archer = u; u.def = { ...u.def, range: 15, vision: 16 }; }
     if (s.job != null) { const b = B.get(s.job); if (b && !b.dead) { u.job = b; b.workers.push(u); } }
     if (u.order.type === 'build' && u.order.target instanceof Building && !u.order.target.builders.includes(u)) u.order.target.builders.push(u);
   }

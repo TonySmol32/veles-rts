@@ -7,7 +7,7 @@ import * as THREE from 'three';
    со светлой верхней и серой нижней частью (клуб дыма имеет объём), края всегда плавно растворяются.
    Текстуры белые/серые — цвет и прозрачность задаёт материал спрайта.
    ===================================================================== */
-export type PuffKind = 'smoke' | 'dust' | 'spark' | 'heal' | 'gold';
+export type PuffKind = 'smoke' | 'dust' | 'spark' | 'heal' | 'gold' | 'water';
 
 const cache = new Map<string, THREE.CanvasTexture>();
 const S = 128;

@@ -566,7 +566,15 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
             {b.type === 'volkhvhut' && <Abilities g={g} kind="hut" />}
             {b.type === 'shrine' && <Abilities g={g} kind="shrine" />}
             <div className="flex gap-1.5 pt-0.5 flex-wrap">
-              {b.hp < b.maxHp * 0.99 && (() => {
+              {b.burning && (
+                <Tip tip={<div>Здание горит — прочность падает. Свободный крестьянин прибежит с ведром и зальёт огонь (чем больше крестьян, тем быстрее). Пока здание горит, ремонтировать его нельзя.</div>}>
+                  <button className={`btn !text-xs ${b.douseReq ? 'off' : ''}`} onClick={() => {
+                    if (b.douseReq) return g.notify('Тушение уже идёт', 'warn');
+                    const e = g.burn.requestDouse(b); if (e) g.notify(e, 'warn'); g.emit();
+                  }}>{b.douseReq ? <>💧 Тушим… {Math.round(b.douseP * 100)}%</> : <>🔥 Потушить</>}</button>
+                </Tip>
+              )}
+              {!b.burning && b.hp < b.maxHp * 0.99 && (() => {
                 const repairCost: Record<string, number> = {};
                 const damageFrac = 1 - b.hp / b.maxHp;
                 for (const [k, v] of Object.entries(d.cost)) repairCost[k] = Math.ceil((v as number) * damageFrac * 0.5);

@@ -3,6 +3,7 @@
    · «grad»  — Первый Град (побережье, поляна, леса). В лесах: лагерь разбойников (район 5) и пещера волков (район 6).
    · «grove» — участок с рощей (Новая земля, 9 районов): лагерь разбойников (район 7) и Хозяин Рощи (район 6). */
 import type { Game } from './game';
+import { spawnCamp, spawnCampGuards } from './camp';
 import { MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, type Res } from './defs';
 import { rng } from './util';
 import { sfx } from './sfx';
@@ -105,15 +106,9 @@ export function spawnSandboxGrad(g: Game) {
   const r = rng(2024);
   Object.assign(g.res, SB_RES);
   const C = SB_GRAD_BANDITS, D = SB_GRAD_DEN;
-  scatter(g, 'bandit', 'enemy', 4, C.x, C.z, 5, 5, r);
-  scatter(g, 'banditarcher', 'enemy', 2, C.x, C.z - 1, 4, 5, r);
-  scatter(g, 'ataman', 'enemy', 1, C.x + 1, C.z - 2, 1, 5, r);
-  // тотем у входа в лагерь: пока он цел, лагерь не взять
-  for (const [dx, dz] of [[-4.5, 5.5], [5.5, 6], [-6.5, 0.5], [0, 7]]) {
-    const x = C.x + dx, z = C.z + dz;
-    if (g.world.heightAt(x, z) < 0.35 || g.world.zoneAt(x, z) !== 5) continue;
-    const t = g.spawnUnit('totem', 'enemy', x, z); t.home = { x, z }; t.rot = -0.7; break;
-  }
+  // лагерь разбойников (camp.ts): вышки, палатки, костёр и стража; пока стоят вышки и палатки, лагерь не взять
+  spawnCamp(g, C.x, C.z);
+  spawnCampGuards(g, [['bandit', 4], ['banditarcher', 2], ['ataman', 1]]);
   scatter(g, 'wolf', 'enemy', 5, D.x, D.z, 6, 6, r);
   // дичь: охотничьи дворы и пристани сразу найдут себе дело
   scatter(g, 'deer', 'wild', 4, 84, 58, 16, 1, r);

@@ -29,6 +29,8 @@ import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 import { Rain } from './rain';
 import { puffTexture, type PuffKind } from './smoke';
+import { Burn } from './burn';
+import { spawnCamp, spawnCampGuards, updateCamp, campStanding, onCampBuildingDestroyed } from './camp';
 import { Sky } from './air';
 import { snowCover } from './snow';
 import { sfx } from './sfx';
@@ -54,7 +56,7 @@ const _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _q = new THREE.Quate
 const _pos = new THREE.Vector3(), _prev = new THREE.Vector3(), _look = new THREE.Vector3();
 const _hz = new THREE.Color();
 const LIGHT_TINT = [[1.0, 1.0, 0.98], [1.03, 1.0, 0.92], [1.06, 0.95, 0.85], [0.92, 0.99, 1.1]];
-const PUFF_COL = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a };
+const PUFF_COL = { smoke: 0x9a9a9a, dust: 0xb8a888, spark: 0xd04030, heal: 0x7aff9a, gold: 0xffd24a, water: 0x7fc8ff };
 
 export class Game {
   container: HTMLElement;
@@ -82,6 +84,13 @@ export class Game {
   units: Unit[] = []; buildings: Building[] = [];
   villagePaths = new VillagePaths();
   occ = new Int32Array(GW * GH);
+  /** вражеские здания (лагерь разбойников) лежат отдельно от g.buildings: на них не распространяются экономика, обзор, ремонт и сохранение построек */
+  enemyBuildings: Building[] = []; campOrigin = { x: 0, z: 0 }; campDead: string[] = [];
+  campPieces() {
+    return [...this.enemyBuildings.map(b => ({ piece: b.piece, id: b.id, hp: b.hp, torches: b.torches, burning: b.burning, dead: false })), ...this.campDead.map(p => ({ piece: p, id: 0, hp: 0, torches: 0, burning: false, dead: true }))];
+  }
+  /** горение зданий: факелы, пламя, тушение (burn.ts) */
+  burn = new Burn(this);
   zones: ZoneState[] = [];
   techs = new Set<string>();
   projectiles: Projectile[] = [];
@@ -218,7 +227,7 @@ export class Game {
   /** Файл модели догрузился: здания, стоявшие с заглушкой, получают настоящую модель. */
   refreshModels(file: string) {
     let n = 0;
-    for (const b of this.buildings) if (!b.dead && buildingFile(b.type) === file && b.model.userData.standin && b.swapModel()) n++;
+    for (const b of [...this.buildings, ...this.enemyBuildings]) if (!b.dead && buildingFile(b.type) === file && b.model.userData.standin && b.swapModel()) n++;
     // файл идола догрузился — запасные флаги на захваченных землях заменяются идолами
     if (file === IDOL_FILE) for (const z of this.zones) if (z.banner?.userData.fallback) {
       const old = z.banner, nb = this.makeBanner(old.position.x, old.position.z, false);
@@ -500,7 +509,7 @@ export class Game {
     if (preDone) this.onBuilt(b, true);
     return b;
   }
-  buildingById(id: number) { return this.buildings.find(b => b.id === id); }
+  buildingById(id: number) { return this.buildings.find(b => b.id === id) ?? this.enemyBuildings.find(b => b.id === id); }
   spawnWorld() {
     if (this.tut) { this.tut.spawnWorld(); return; }
     if (MAPCFG.sandbox === 'grad') { new Tutorial(this).spawnFreeWorld(true); spawnSandboxGrad(this); return; } // песочница: Первый Град с лагерем разбойников и волчьей пещерой
@@ -524,13 +533,9 @@ export class Game {
     animals('wolf', 4, 92, 86, 5, 'enemy');
     animals('bear', 1, 94, 16, 3);
     animals('deer', 3, 108, 62, 12);
-    animals('bandit', 4, 116, 22, 5, 'enemy'); animals('banditarcher', 2, 116, 20, 4, 'enemy'); animals('ataman', 1, 117, 19, 1, 'enemy');
-    // тотем разбойников: стоит у входа в лагерь; пока он цел — захватить лагерь нельзя (captureCheck), воины разрушают его как любого врага
-    for (const [dx, dz] of [[-4.5, 5.5], [5.5, 6], [-6.5, 0.5], [0, 7]]) {
-      const x = ZONES[7].cx + dx, z = ZONES[7].cz + dz;
-      if (this.world.heightAt(x, z) < 0.3 || this.world.zoneAt(x, z) !== 7) continue;
-      const t = this.spawnUnit('totem', 'enemy', x, z); t.home = { x, z }; t.rot = -0.7; break;
-    }
+    // лагерь разбойников: вышки, палатки, костёр, стол (camp.ts) и стража вокруг костра; пока стоят вышки и палатки — лагерь не захватить (captureCheck)
+    spawnCamp(this, ZONES[7].cx, ZONES[7].cz);
+    spawnCampGuards(this, [['bandit', 4], ['banditarcher', 2], ['ataman', 1]]);
     const le = this.spawnUnit('leshy', 'wild', 114, 56); le.home = { x: 114, z: 56 }; le.flags.leshy = true;
     for (const u of this.units) if (u.team === 'enemy' && u.kind !== 'wolf') { u.order = { type: 'guard' }; }
     for (const u of this.units) if (u.kind === 'wolf') u.order = { type: 'guard' };
@@ -606,7 +611,7 @@ export class Game {
     const i = cz * GW + cx;
     const bl = this.world.block[i]; if (bl && !(enemy && bl === 4)) return false; // бит 4 — барьер обучения: своих не пускает, враги проходят
     const o = this.occ[i];
-    if (o) { if (enemy) return true; const b = this.buildingById(o); return !!b && b.def.gate === true && b.done; }
+    if (o) { const eb = this.buildingById(o); if (eb && eb.team === 'enemy') return false; if (enemy) return true; const b = this.buildingById(o); return !!b && b.def.gate === true && b.done; }
     return true;
   }
   cellCost(cx: number, cz: number, enemy: boolean) { return enemy && this.occ[cz * GW + cx] ? 14 : 1; }
@@ -714,6 +719,7 @@ export class Game {
   };
   damage(attacker: Unit | Building | null, target: Unit | Building, dmg: number, ranged = false) {
     if ((target as any).dead) return;
+    if (!(target instanceof Unit)) return; // здания не ломаются оружием — только огнём (burn.ts); звери зданиям вреда не наносят
     const isU = target instanceof Unit;
     const armor = isU ? this.armorOf(target as Unit) : 0;
     let d = Math.max(1, dmg - armor * 0.6);
@@ -726,12 +732,6 @@ export class Game {
       const t = target as Unit;
       if (!(attacker instanceof Unit)) { sfx.onHit(attacker, t, true); t.lastHit = 0; } // башня и прочие не-юниты
       applyDamage(this.chost, attacker instanceof Unit ? attacker : null, t, d, { ranged });
-    } else {
-      target.hp -= d;
-      sfx.onHit(attacker, target, ranged || (attacker !== null && !(attacker instanceof Unit)));
-      const b = target as Building;
-      this.puff(b.x + (Math.random() - 0.5) * 2, b.group.position.y + 1.5, b.z + (Math.random() - 0.5) * 2, 'dust', 2);
-      if (b.hp <= 0) this.destroyBuilding(b);
     }
   }
   /** pre — юнит уже помечен мёртвым боевой системой (она проиграла анимацию смерти): выполняем остальное — добычу, учёт, уведомления */
@@ -773,6 +773,21 @@ export class Game {
   destroyBuilding(b: Building, voluntary = false) {
     if (b.dead) return;
     b.dead = true;
+    this.burn.clear(b);
+    for (const u of b.dousers) { if (u.order.type === 'douse') u.order = { type: 'none' }; u.flags.dousing = false; }
+    b.dousers = [];
+    if (b.team === 'enemy') { // здание лагеря сгорело
+      for (const idx of b.cells) if (this.occ[idx] === b.id) this.occ[idx] = 0;
+      this.puff(b.x, b.group.position.y + 1.5, b.z, 'dust', 22); this.puff(b.x, b.group.position.y + 2.5, b.z, 'smoke', 8);
+      this.shock.add(b.x, b.group.position.y, b.z, 14, 2.2);
+      sfx.onCollapse(b);
+      this.scene.remove(b.group);
+      this.enemyBuildings = this.enemyBuildings.filter(x => x !== b); this.campDead.push(b.piece);
+      onCampBuildingDestroyed(this, b);
+      this.notify(`${b.def.name} сгорела дотла`, 'good', false, { x: b.x, z: b.z });
+      this.emit();
+      return;
+    }
     for (const idx of b.cells) if (this.occ[idx] === b.id) this.occ[idx] = 0;
     if (b.seg) {
       const c = this.walls.chains[b.seg.chain];
@@ -960,7 +975,7 @@ export class Game {
       }
     } else if (b.def.tower) this.updateTower(b, dt);
     if (b.buff > 0) b.buff -= dt;
-    if (b.hp < b.maxHp && b.hp > 0) b.hp = Math.min(b.maxHp, b.hp + dt * 0.8);
+    if (b.hp < b.maxHp && b.hp > 0 && !b.burning) b.hp = Math.min(b.maxHp, b.hp + dt * 0.8);
     b.smokeT -= dt;
     if (b.smokeT <= 0 && b.smokeAt.length) {
       const night = 1 - this.lightLevel, cold = this.season === 3 || night > 0.5;
@@ -996,6 +1011,7 @@ export class Game {
   /** Заказать ремонт. Возвращает текст ошибки или null. Ресурсы списываются сразу, здание чинится, пока рядом работает крестьянин. */
   requestRepair(b: Building): string | null {
     if (!b.done || b.dead) return 'Здание ещё не достроено';
+    if (b.burning) return 'Сначала потушите пожар';
     if (b.repairReq) return 'Ремонт уже идёт';
     if (b.hp >= b.maxHp * 0.99) return 'Здание целое';
     const cost = this.repairCost(b);
@@ -1066,7 +1082,7 @@ export class Game {
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return 'Нет границы с вашими землями';
     if (z.explored < 0.12) return 'Район не разведан — отправьте юнитов';
-    if (zi === banditZoneId() && this.banditTotemAlive()) return 'Сначала разрушьте тотем разбойников';
+    if (zi === banditZoneId() && this.banditTotemAlive()) return 'Сначала сожгите вышки и палатки разбойников';
     if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
     if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
     if (zi === leshyZoneId() && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
@@ -1075,7 +1091,7 @@ export class Game {
     return null;
   }
   /** тотем разбойников ещё стоит */
-  banditTotemAlive() { return this.units.some(u => u.kind === 'totem' && !u.dead); }
+  banditTotemAlive() { return campStanding(this) || this.units.some(u => u.kind === 'totem' && !u.dead); }
   zonePoint(zi: number) {
     const d = ZONES[zi];
     const c = this.world.zoneCells[zi]; let best = c[0], bd = 1e9;
@@ -1335,6 +1351,7 @@ export class Game {
     for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; }
     this.units = this.units.filter(u => !(u as any).gone);
     for (const b of this.buildings) this.updateBuilding(b, dt);
+    updateCamp(this, dt); this.burn.update(dt);
     this.updateProjectiles(dt);
     while (this.econT >= 1) { this.econT -= 1; this.econTick(); }
     // захват зон

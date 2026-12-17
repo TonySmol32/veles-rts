@@ -387,8 +387,13 @@ function soldierBase(kind: string): HumanOpts {
   }
   return { shirt: '#cccccc', pants: '#555555' };
 }
+const BANDIT_SHIRTS: [string, string?][] = [['#3a2415'], ['#241216', '#7a1418'], ['#4a2c18'], ['#2b0d10', '#9a1c1c'], ['#1a0c0e', '#a82020'], ['#33200f']];
 export function makeSoldierModel(kind: string, female = false, seed = 0): Parts {
   const p = soldierBase(kind);
+  if (kind === 'bandit' || kind === 'banditarcher' || kind === 'ataman') { // рубахи разбойников: тёмно-коричневые и чёрно-красные
+    const sh = kind === 'ataman' ? BANDIT_SHIRTS[4] : BANDIT_SHIRTS[seed % BANDIT_SHIRTS.length];
+    p.shirt = sh[0]; if (sh[1]) p.trim = sh[1];
+  }
   const skin = p.skin ?? ['#e8b890', '#dba67a', '#efc7a0'][seed % 3];
   const hair = HAIR_PALETTE[(seed * 3 + 1) % HAIR_PALETTE.length];
   const o: HumanOpts = { ...p, seed, skin, hair, combat: true }; // солдаты (и разбойники) стоят в боевой стойке

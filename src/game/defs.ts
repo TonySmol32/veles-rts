@@ -47,9 +47,11 @@ export type BCat = 'housing' | 'economy' | 'military' | 'magic';
 export const CAT_NAME: Record<BCat, string> = { housing: 'Жильё', economy: 'Хозяйство', military: 'Воинское дело', magic: 'Магия' };
 
 export interface BDef {
-  id: string; name: string; cat: BCat | 'main'; desc: string; cost: Cost; time: number;
+  id: string; name: string; cat: BCat | 'main' | 'camp'; desc: string; cost: Cost; time: number;
   size: [number, number]; slots: number; prof?: ProfId; housing?: number; storage?: number;
   needs?: Need; hp: number; research?: 'farm' | 'war' | 'spirit' | 'signal'; trains?: string[]; vision?: number;
+  /** здание вражеского лагеря (см. camp.ts): не входит в g.buildings, не строится игроком */
+  enemy?: boolean; /** неразрушаемая «мебель» лагеря: костёр, стол, ящики */ decor?: boolean; /** сколько факелов нужно, чтобы здание загорелось (по умолчанию — от прочности) */ ignite?: number;
   tower?: boolean; wall?: boolean; gate?: boolean; output?: string; spiritCap?: number; key?: string;
   /** в поселении может стоять только одна такая постройка (рынок) */
   unique?: boolean;
@@ -81,6 +83,16 @@ export const BDEFS: Record<string, BDef> = {
   tower: { id: 'tower', name: 'Дозорная башня', cat: 'military', desc: 'Открывает обзор и сообщает о врагах поблизости.', cost: { wood: 40, stone: 15 }, time: 22, size: [2, 2], slots: 1, prof: 'sentry', hp: 360, tower: true, vision: 24, output: 'Охрана', research: 'signal' },
   palisade: { id: 'palisade', name: 'Частокол', cat: 'military', desc: 'Звено ограды. Враги вынуждены ломать его.', cost: { wood: 6 }, time: 4, size: [1, 1], slots: 0, hp: 160, wall: true, vision: 3 },
   gate: { id: 'gate', name: 'Крепостные ворота', cat: 'military', desc: 'Проход в ограде для ваших; враги вынуждены ломать.', cost: { wood: 25, stone: 5 }, time: 10, size: [2, 1], slots: 0, hp: 260, gate: true, vision: 6 },
+
+  /* ---- лагерь разбойников (public/models/razboi-camp.glb режется на узлы, см. tools/camp/split-camp.mjs и camp.ts) ---- */
+  campTowerL: { id: 'campTowerL', name: 'Вышка разбойников', cat: 'camp', desc: 'Дозорная вышка шайки: лучник на площадке видит дальше, чем кажется. Стрелка могут снять только лучники, вышку — только огонь.', cost: {}, time: 1, size: [2, 2], slots: 0, hp: 420, vision: 16, enemy: true, ignite: 4 },
+  campTowerR: { id: 'campTowerR', name: 'Вышка разбойников', cat: 'camp', desc: 'Дозорная вышка шайки: лучник на площадке прикрывает лагерь. Стрелка могут снять только лучники, вышку — только огонь.', cost: {}, time: 1, size: [2, 2], slots: 0, hp: 420, vision: 16, enemy: true, ignite: 4 },
+  campTentA: { id: 'campTentA', name: 'Палатка разбойников', cat: 'camp', desc: 'Полотняная палатка шайки. Горит хорошо.', cost: {}, time: 1, size: [2, 2], slots: 0, hp: 260, enemy: true, ignite: 3 },
+  campTentB: { id: 'campTentB', name: 'Палатка разбойников', cat: 'camp', desc: 'Полотняная палатка шайки. Горит хорошо.', cost: {}, time: 1, size: [2, 2], slots: 0, hp: 260, enemy: true, ignite: 3 },
+  campFire: { id: 'campFire', name: 'Костёр разбойников', cat: 'camp', desc: 'Лагерный костёр.', cost: {}, time: 1, size: [1, 1], slots: 0, hp: 9999, enemy: true, decor: true },
+  campTable: { id: 'campTable', name: 'Стол', cat: 'camp', desc: 'Лагерный стол.', cost: {}, time: 1, size: [1, 1], slots: 0, hp: 9999, enemy: true, decor: true },
+  campCrates: { id: 'campCrates', name: 'Ящики', cat: 'camp', desc: 'Награбленное добро.', cost: {}, time: 1, size: [1, 1], slots: 0, hp: 9999, enemy: true, decor: true },
+  campProps: { id: 'campProps', name: 'Лагерный скарб', cat: 'camp', desc: 'Бочки, стойка с оружием, знамя.', cost: {}, time: 1, size: [1, 1], slots: 0, hp: 9999, enemy: true, decor: true },
 
   idol: { id: 'idol', name: 'Капище', cat: 'magic', desc: 'Резные идолы богов. Волхв приносит дары — духовная сила.', cost: { wood: 40, stone: 10 }, time: 20, size: [2, 2], slots: 1, prof: 'volkhv', hp: 200, output: 'Дух', vision: 10 },
   shrine: { id: 'shrine', name: 'Святилище', cat: 'magic', desc: 'Священное место. Много духовной силы. Здесь изучается ДУХОВНЫЙ ПУТЬ.', cost: { wood: 60, stone: 40, silver: 20 }, time: 34, size: [3, 3], slots: 2, prof: 'volkhv', hp: 320, research: 'spirit', spiritCap: 100, output: 'Дух', vision: 12 },

@@ -455,7 +455,22 @@ const GLB_FILE: Record<string, string> = {
   idol: 'kapish', shrine: 'svyat', volkhvhut: 'volhv',
   // ограда на границах районов (public/models/chastokol.glb, vorota.glb)
   palisade: 'chastokol', gate: 'vorota',
+  // лагерь разбойников: один GLB, разрезанный на узлы (см. campPiece)
+  campTowerL: 'razboi-camp', campTowerR: 'razboi-camp', campTentA: 'razboi-camp', campTentB: 'razboi-camp', campFire: 'razboi-camp', campTable: 'razboi-camp', campCrates: 'razboi-camp', campProps: 'razboi-camp',
 };
+const CAMP_NODE: Record<string, string> = { campTowerL: 'towerL', campTowerR: 'towerR', campTentA: 'tentA', campTentB: 'tentB', campFire: 'fire', campTable: 'table', campCrates: 'crates', campProps: 'props' };
+/** Кусок лагеря разбойников: узел razboi-camp.glb со своим материалом (зимой — снег на крышах, как у остальных зданий). Пивот — центр куска на земле. */
+function campPiece(id: string): G | null {
+  const gl = gltfOf('razboi-camp'); if (!gl) return null;
+  const src = gl.scene.getObjectByName(CAMP_NODE[id]); if (!src) return null;
+  const g = new THREE.Group(), m = src.clone(true); m.position.set(0, 0, 0); g.add(m);
+  g.traverse(o => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    const mat = (me.material as THREE.MeshStandardMaterial).clone(); mat.emissiveMap = null; mat.emissiveIntensity = 0; patchGlbMaterial(mat, false);
+    me.material = mat; me.castShadow = true; me.receiveShadow = true;
+  });
+  return g;
+}
 /** Растяжение модели по высоте относительно «родных» пропорций файла (1 — без растяжения).
  *  Ограда стала заметно ниже прежней процедурной (частокол был ≈ 2.9 ед., ворота ≈ 4.1): теперь частокол ≈ 1.5, ворота ≈ 2.3 ед.
  *  (крестьянин ≈ 1.05). Хотите ещё ниже / выше — меняйте эти числа. */
@@ -623,6 +638,7 @@ function snowy(m: THREE.Material) {
 }
 
 export function makeBuildingModel(id: string): G {
+  if (CAMP_NODE[id]) { const c = campPiece(id); if (c) return c; const s = new THREE.Group(); s.userData.standin = true; return s; }
   const glb = glbBuilding(id);
   if (glb) {
     glb.traverse(o => { if ((o as THREE.Mesh).isMesh && !o.userData.glass) { o.castShadow = true; o.receiveShadow = true; } });

@@ -8,6 +8,8 @@ import type { Res } from './defs';
 import { ZONES } from './defs';
 import { sfx } from './sfx';
 import { cancelSwing, tryAttack, updateCombat } from '../combat/combat';
+import { canTorch, TORCH_RANGE } from './burn';
+import { towerArcherAI } from './camp';
 
 const rnd = Math.random;
 function turn(a: number, b: number, k: number) {
@@ -48,7 +50,7 @@ function stepMove(g: Game, u: Unit, dt: number): boolean {
     if (enemy) {
       const cell = Math.floor(nz / CS) * 80 + Math.floor(nx / CS);
       const o = g.occ[cell];
-      if (o) { const b = g.buildingById(o); if (b && !b.dead) { u.flags.blockedBy = b; return false; } }
+      if (o) { const b = g.buildingById(o); if (b && !b.dead && b.team !== 'enemy') { u.flags.blockedBy = b; return false; } }
     }
     u.x = nx; u.z = nz;
   }
@@ -67,13 +69,14 @@ function acquire(g: Game, u: Unit, r: number, vision = true): Unit | Building | 
   let best: Unit | Building | null = null, bd = r * r;
   for (const t of g.units) {
     if (!hostile(u, t, g)) continue;
+    if (t.flags.towerOf && !u.def.ranged) continue; // лучника на вышке достанут только лучники
     if (u.team === 'player' && vision && !g.cellVisible(t.x, t.z)) continue;
     const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2;
     if (d < bd) { bd = d; best = t; }
   }
   if (u.team === 'enemy' && !best) {
     for (const b of g.buildings) {
-      if (b.dead || b.def.wall) continue;
+      if (b.dead || b.def.wall || u.def.beast || !canTorch(b)) continue; // звери зданиям вреда не наносят; горящее (и обречённое) здание больше не поджигают
       const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2;
       if (d < bd * 0.5) { bd = d; best = b; }
     }
@@ -113,16 +116,43 @@ function duel(g: Game, u: Unit, t: Unit, dt: number): 'moving' | 'attacking' {
   return 'attacking';
 }
 
-function engage(g: Game, u: Unit, t: Unit | Building, dt: number): 'moving' | 'attacking' | 'done' {
+function engage(g: Game, u: Unit, t0: Unit | Building, dt: number): 'moving' | 'attacking' | 'done' {
+  let t = t0;
+  if ((t as any).dead) return 'done';
+  // лучника на вышке достают только лучники: остальные бьют саму вышку (факелами); лучники по вышке стреляют по стрелку
+  if (t instanceof Unit && t.flags.towerOf && !u.def.ranged) t = t.flags.towerOf as Building;
+  if (t instanceof Building && t.archer && !t.archer.dead && u.def.ranged && u.kind !== 'villager') t = t.archer;
   if ((t as any).dead) return 'done';
   u.flags._eng = 1; // юнит идёт в бой (получил приказ атаки или сам выбрал цель) — звуковой слой издаст боевой клич сразу, не дожидаясь схватки (см. sfx/index.ts)
   const isB = t instanceof Building;
-  // схватки с юнитами — боевая система; здания и охота крестьян — прежняя схема (флаг bld: «старый» удар, прежняя анимация)
+  // схватки с юнитами — боевая система (src/combat); здания — только огонь: боец берёт факел и бросает его с расстояния TORCH_RANGE; охота крестьян — прежняя схема
   u.flags.bld = isB || u.kind === 'villager';
   if (!u.flags.bld) return duel(g, u, t as Unit, dt);
-  const reach = u.def.range + (isB ? Math.max((t as Building).w, (t as Building).h) * CS * 0.5 + 0.2 : 0.6);
+  if (isB) {
+    const bt = t as Building;
+    if (u.def.beast) { u.state = 'idle'; u.path = []; return 'done'; } // зверям здания не по зубам
+    if (!canTorch(bt)) return 'done'; // горящее (или уже обречённое) здание подожжено — идём дальше
+    u.flags.alt = 'torch';
+    const reach = TORCH_RANGE + Math.max(bt.w, bt.h) * CS * 0.3;
+    const d = dist(u.x, u.z, bt.x, bt.z);
+    if (d > reach) {
+      u.repath -= dt;
+      if (u.repath <= 0 || !u.path.length) { u.repath = 0.7; if (d < 4) u.path = [{ x: bt.x, z: bt.z }]; else moveTo(g, u, bt.x, bt.z); u.pi = 0; }
+      u.state = 'walk';
+      if (!stepMove(g, u, dt)) { if (u.path.length === 0 && d > reach + 2) u.repath = 0; }
+      return 'moving';
+    }
+    u.path = [];
+    face(u, bt.x, bt.z, dt); u.state = 'attack';
+    // бросок: клип attack:torch (1.3 с) — рука выносит факел на ≈0.65 с
+    u.flags.tp = (u.flags.tp ?? 0) + dt;
+    if (u.flags.tp >= 0.65 && !u.flags.tt) { u.flags.tt = true; g.burn.throwTorch(u, bt); }
+    if (u.flags.tp >= 1.3) { u.flags.tp = 0; u.flags.tt = false; }
+    return 'attacking';
+  }
+  const reach = u.def.range + 0.6;
   const d = dist(u.x, u.z, t.x, t.z);
-  // отложенный удар
+  // отложенный удар (охота крестьян)
   if (u.swing > 0) {
     u.swing -= dt;
     if (u.swing <= 0 && !(t as any).dead && d < reach + 1.2) {
@@ -175,6 +205,8 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
     u.y = Math.max(0, g.world.heightAt(u.x, u.z));
   }
   if (u.dead) return;
+  u.flags.alt = null; if (u.state !== 'attack') { u.flags.tp = 0; u.flags.tt = false; } // факел / ведро в руке — выставляет только ИИ в этом кадре
+  if (u.flags.towerOf) { towerArcherAI(g, u, dt); if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); return; } // лучник на вышке
   const cph = u.cb.phase;
   if (cph === 'fly' || cph === 'down' || cph === 'getup') { u.state = 'idle'; u.lastHit += dt; return; } // сбитый с ног лежит / встаёт — ИИ не двигает его
   u.zoneT = (u.zoneT ?? 0) - dt;
@@ -277,6 +309,21 @@ function villagerAI(g: Game, u: Unit, dt: number) {
       if (!b.repairers.includes(u)) b.repairers.push(u);
       return;
     }
+    case 'douse': {
+      const b = o.target as Building;
+      if (!b || b.dead || !b.burning) { u.order = { type: 'none' }; u.flags.dousing = false; return; }
+      u.flags.alt = 'bucket';
+      const gap = Math.hypot(Math.max(0, Math.abs(u.x - b.x) - b.w * CS / 2), Math.max(0, Math.abs(u.z - b.z) - b.h * CS / 2));
+      if (gap > 3.4) { // бежит к огню с ведром
+        u.flags.dousing = false;
+        if (!u.path.length) { const sp = buildSpot(g, u, b); moveTo(g, u, sp.x, sp.z); if (!u.path.length) { u.x = lerp(u.x, b.x, 0.02); } }
+        const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle';
+        return;
+      }
+      u.flags.dousing = true; u.state = 'work'; face(u, b.x, b.z, dt); // на месте — льёт воду
+      if (!b.dousers.includes(u)) b.dousers.push(u);
+      return;
+    }
     case 'capture': {
       const m = u.path.length ? stepMove(g, u, dt) : false;
       if (m) { u.state = 'walk'; return; }
@@ -314,6 +361,9 @@ function villagerAI(g: Game, u: Unit, dt: number) {
       if (!b.done || b.dead || !b.repairReq || b.repairers.length >= 2 || g.zones[b.zone].owner !== 1) continue;
       const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2; if (d < rd) { rd = d; rb = b; }
     }
+    let db: Building | null = null, dd = 80 * 80; // горящее здание, которое уже заказали тушить, — свободные крестьяне помогают
+    for (const b of g.buildings) { if (b.dead || !b.burning || !b.douseReq || b.dousers.length >= 3) continue; const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2; if (d < dd) { dd = d; db = b; } }
+    if (db) { u.order = { type: 'douse', target: db }; return; }
     if (rb) { u.order = { type: 'repair', target: rb }; return; }
     let best: Building | null = null, bd = 80 * 80;
     for (const b of g.buildings) {
@@ -587,6 +637,7 @@ function soldierAI(g: Game, u: Unit, dt: number) {
       const t = o.target as Unit | Building;
       if (!t || (t as any).dead) { u.order = { type: 'none' }; u.home = { x: u.x, z: u.z }; break; }
       if (t instanceof Unit && t.team === 'wild' && !t.flags.hostile) { t.provoked = u; t.flags.hostile = true; }
+      if (t instanceof Building && !canTorch(t)) { u.order = { type: 'none' }; u.target = null; u.home = { x: u.x, z: u.z }; break; } // здание уже горит — готово
       engage(g, u, t, dt); return;
     }
     case 'attackmove': {
@@ -624,9 +675,10 @@ function enemyAI(g: Game, u: Unit, dt: number) {
   if (wardOn && !u.provoked) radius = 2.5;
   if (u.flags.blockedBy) {
     const b = u.flags.blockedBy as Building; u.flags.blockedBy = null;
-    if (!b.dead) { u.target = b; u.flags.breakT = 3; }
+    if (!b.dead && !u.def.beast && canTorch(b)) { u.target = b; u.flags.breakT = 3; } // преграду жгут факелами; звери зданий не трогают
   }
   if (u.target && ((u.target as any).dead)) u.target = null;
+  if (u.target instanceof Building && (u.def.beast || !canTorch(u.target))) u.target = null; // подожжённое здание бросаем: идём дальше
   if (u.flags.breakT > 0) u.flags.breakT -= dt;
   // сюжетная схватка обучения: разбойник бьётся с ближайшим нашим воином (где бы он ни был) и никогда не отвлекается на постройки
   if (u.flags.duel) {
