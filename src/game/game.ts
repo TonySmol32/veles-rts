@@ -121,7 +121,7 @@ export class Game {
   // старт: камера ниже прежней — ближе на два «щелчка» колеса (52 → ≈42, один щелчок ×1.116) и с чуть более пологим наклоном (0.95 → 0.84 рад)
   /** амплитуда дрожи камеры (0 — нет); задаётся заставками обучения */
   shake = 0;
-  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33 };
+  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33, gy: NaN };
   puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
   /** снег, лепестки, листопад, светлячки и летающие листья (см. air.ts) */
   sky!: Sky;
@@ -1220,18 +1220,36 @@ export class Game {
   /* ---------- центр камеры ---------- */
   centerOn(x: number, z: number, instant = false) {
     this.cam.tx = x; this.cam.tz = z;
-    if (instant) { this.cam.x = x; this.cam.z = z; }
+    if (instant) { this.cam.x = x; this.cam.z = z; this.cam.gy = NaN; }
   }
   /** мгновенно поставить камеру в её целевое положение (без плавного подъезда) */
-  snapCamera() { const c = this.cam; c.x = c.tx; c.z = c.tz; c.dist = c.td; c.yaw = c.ty; c.pitch = c.tp; }
+  snapCamera() { const c = this.cam; c.x = c.tx; c.z = c.tz; c.dist = c.td; c.yaw = c.ty; c.pitch = c.tp; c.gy = NaN; }
+  /** Опорная высота земли под камерой. Голый heightAt() в одной точке — билинейная сетка 1×1 с шумом (и обрезкой у воды):
+      камера, привязанная к нему, повторяла каждый излом рельефа и «дёргалась» по вертикали при прокрутке (ускорения до ~700 ед/с²).
+      Поэтому берём среднее по двум кольцам точек вокруг цели — шум и изломы сетки гасятся, остаётся только общий уклон местности. */
+  private camGround(x: number, z: number, dist: number) {
+    const w = this.world, r = clamp(dist * 0.14, 2.5, 10);
+    let s = Math.max(0.3, w.heightAt(x, z)) * 2, n = 2;
+    for (let i = 0; i < 8; i++) {
+      const a = i * (Math.PI / 4), ca = Math.cos(a), sa = Math.sin(a);
+      s += Math.max(0.3, w.heightAt(x + ca * r * 0.5, z + sa * r * 0.5));
+      s += Math.max(0.3, w.heightAt(x + ca * r, z + sa * r));
+      n += 2;
+    }
+    return s / n;
+  }
   updateCamera(dt: number) {
     const c = this.cam;
-    const k = Math.min(1, dt * 9);
+    // экспоненциальное сглаживание: ход камеры не зависит от частоты кадров (линейное dt*9 при неровном dt давало неравномерный «подъезд»)
+    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 10);
     c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
     c.td = clamp(c.td, CAM_MIN_DIST, CAM_MAX_DIST);
     c.dist += (c.td - c.dist) * k; c.yaw += (c.ty - c.yaw) * k; c.pitch += (c.tp - c.pitch) * k;
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
-    const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
+    // высота камеры: усреднённая по области земля + дополнительное сглаживание по времени (мягче, чем движение по x/z)
+    const gTarget = this.camGround(c.x, c.z, c.dist);
+    if (!Number.isFinite(c.gy)) c.gy = gTarget; else c.gy += (gTarget - c.gy) * (1 - Math.exp(-Math.min(dt, 0.1) * 5));
+    const gy = c.gy;
     this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
     // Землетрясение (заставки обучения): трясётся сама земля — весь кадр сдвигается разом (и камера, и точка обзора),
     // толчки идут сериями: плавная качка вдоль земли, резкие рывки, вертикальные подскоки и лёгкий крен.

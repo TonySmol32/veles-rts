@@ -569,9 +569,11 @@ export class Input {
     }
   };
   pan(dx: number, dy: number, mul = 1) {
+    // перетаскивание «карта прилипает к курсору» — считаем по угловому положению камеры, которое сейчас на экране (c.yaw / c.pitch),
+    // а не по целевому (ty / tp): пока камера доворачивается, иначе карта «плыла» бы в сторону от движения мыши
     const c = this.g.cam, k = c.dist * 0.0021 * mul;
-    const fx = -Math.sin(c.ty), fz = -Math.cos(c.ty), rx = Math.cos(c.ty), rz = -Math.sin(c.ty);
-    const fk = k / Math.max(0.35, Math.sin(c.tp));
+    const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
+    const fk = k / Math.max(0.35, Math.sin(c.pitch));
     c.tx = clamp(c.tx + rx * dx * k - fx * dy * fk, 2, W - 2); c.tz = clamp(c.tz + rz * dx * k - fz * dy * fk, 2, H - 2);
     c.x = c.tx; c.z = c.tz;
   }
