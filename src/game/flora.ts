@@ -360,19 +360,36 @@ function chanterelleGeo() {
 
 /* ---------- материалы ---------- */
 /** рост по сезонам, снег, дождь, расширение тонких частей вдали; bend > 0 — стебли пригибаются под юнитами (опорная высота) */
-function floraMat(grow: { value: number }, sway: number, widen: boolean, bend: number) {
+function floraMat(grow: { value: number }, sway: number, widen: boolean, bend: number, plain = false) {
   const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
   const mat = sway > 0 ? softPlant(base, false, sway) : base;
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
     prev.call(this, shader, renderer);
     shader.uniforms.uSnowG = SNOW_U; shader.uniforms.uWetG = RAIN_U.uWet; shader.uniforms.uGrow = grow;
-    shader.fragmentShader = 'uniform float uWetG;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight *= mix(1.0, 0.72, uWetG);\n#include <opaque_fragment>');
+    shader.fragmentShader = 'uniform float uWetG;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight *= mix(1.0, 0.72, uWetG);
+      // страховка: NaN / Inf / отрицательный свет в одном пикселе травинки — это чёрная (или белая) точка на весь кадр, а при размытии bloom — целое пятно
+      outgoingLight = max(outgoingLight, vec3(0.0));
+      if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight = diffuseColor.rgb * 0.45;
+      #include <opaque_fragment>`);
+    // Травинки и листья освещаются одинаково с обеих сторон («как земля»): у DoubleSide-материала three переворачивает нормаль на изнанке,
+    // а нормали у них почти вертикальные — изнанка получала свет «снизу» и становилась тёмной. Пучок из десятков тонких лент,
+    // где лицевые и изнаночные стороны чередуются, на расстоянии превращался в тёмную крапчатую кашу.
+    if (plain) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n#endif');
     shader.vertexShader = 'attribute vec3 aGw; uniform float uSnowG; uniform float uGrow;\n' + shader.vertexShader.replace('#include <project_vertex>', `{
         vec3 fp_ = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         float fh_ = fract(sin(dot(fp_.xz, vec2(12.9898, 78.233))) * 43758.5453);
-        ${widen ? 'float fs_ = max(length(instanceMatrix[0].xyz), 0.2); transformed += aGw * max(0.0, distance(fp_, cameraPosition) * 0.0016 / fs_ - 0.04);' : ''}
         float fk_ = smoothstep(fh_ * 0.55, fh_ * 0.55 + 0.35, min(uGrow, 1.0 - uSnowG)); fk_ = 1.0 - (1.0 - fk_) * (1.0 - fk_);
+        ${widen ? `float fs_ = max(length(instanceMatrix[0].xyz), 0.2), dc_ = distance(fp_, cameraPosition);
+        // тоньше ≈1.4 пикселя травинка не бывает: тоньше она то попадает в выборки MSAA, то нет — отсюда «сыпется» при движении камеры
+        transformed += aGw * max(0.0, dc_ * 0.0016 / fs_ - 0.04);
+        // Дальний план: на отдалении пучков на пиксель всё больше, и они превращаются в рассыпанное конфетти. Поэтому вдали часть пучков
+        // плавно уменьшается до нуля (у каждого — своя устойчивая «очередь» по хэшу позиции, значит ничего не мерцает и не выскакивает),
+        // а оставшиеся чуть крупнеют: покров остаётся, но уже сплошными мазками, а не пылью из субпиксельных травинок.
+        float fz_ = smoothstep(58.0, 175.0, dc_);
+        float fq_ = fract(sin(dot(fp_.xz, vec2(39.3468, 11.1351))) * 24634.6345);
+        float lt_ = 1.0 - smoothstep(1.0 - 0.6 * fz_, 1.12 - 0.6 * fz_, fq_);
+        fk_ *= lt_ * (1.0 + 0.22 * fz_);` : ''}
         transformed *= fk_;
       }
       #include <project_vertex>`)
@@ -388,7 +405,7 @@ function floraMat(grow: { value: number }, sway: number, widen: boolean, bend: n
         #endif`);
     if (bend > 0) bendShader(shader, bend);
   };
-  mat.customProgramCacheKey = () => key + `|flora${widen ? 'W' : 'N'}${bend > 0 ? 'B' + bend : ''}`;
+  mat.customProgramCacheKey = () => key + `|flora${widen ? 'W' : 'N'}${plain ? 'P' : ''}${bend > 0 ? 'B' + bend : ''}`;
   mat.userData.noLook = true; // как у травы: контактная тень «лука» затемнила бы всё низкое целиком
   mat.needsUpdate = true;
   return mat;
@@ -633,7 +650,7 @@ export class Flora {
     for (const kind of ALL) {
       const def = KINDS[kind], grow = this.grow[kind] = { value: 1 };
       if (!items[kind].length) continue;
-      const geo = def.geo(), mat = floraMat(grow, def.sway, def.thin, def.bend);
+      const geo = def.geo(), mat = floraMat(grow, def.sway, def.thin, def.bend, /^(fescue|spike|red|cattail)/.test(kind));
       const lists: Item[][] = Array.from({ length: cols * rows }, () => []);
       for (const it of items[kind]) lists[chunkOf(it)].push(it);
       lists.forEach((l, ci) => {

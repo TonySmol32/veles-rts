@@ -20,6 +20,9 @@ const PRE_FRAG = `
   void main(){
     vec3 c = (texture2D(tSrc, vUv + uPx * vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + uPx * vec2(1.0, -1.0)).rgb
             + texture2D(tSrc, vUv + uPx * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uPx * vec2(1.0, 1.0)).rgb) * 0.25;
+    // NaN / Inf из буфера сцены (вырожденная геометрия, деление на ноль в шейдере) не должны попасть в блюр: он растащил бы их в чёрные квадраты
+    if (!(c.r + c.g + c.b < 3.0e4)) c = vec3(0.0);
+    c = min(c, vec3(12.0));
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     gl_FragColor = vec4(c * smoothstep(uThr, uThr + 0.4, l), 1.0);
   }`;
@@ -48,6 +51,8 @@ const FINAL_FRAG = `
   uniform mat4 uVP; uniform mat4 uInvVP; uniform vec3 uCam; uniform vec4 uWA[3]; uniform vec4 uWB[3]; // волны-искажения: A = центр + радиус, B = ширина, сила, подсветка, активна
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float shGlow = 0.0;
+  // битый (NaN / Inf / запредельно яркий) пиксель HDR-буфера: на одних видеокартах он даёт чёрную точку, на других — белую вспышку
+  bool badPx(vec3 v){ float s = v.r + v.g + v.b; return !(s < 3.0e4); }
   // Волна-искажение на земле: луч пикселя → точка земли → расстояние до центра → смещение по радиусу (в мировых единицах) → обратно на экран.
   vec2 shock(vec2 uv){
     vec2 off = vec2(0.0);
@@ -78,12 +83,21 @@ const FINAL_FRAG = `
     {
       vec3 n_ = texture2D(tScene, suv + vec2(0.0, px.y)).rgb, s_ = texture2D(tScene, suv - vec2(0.0, px.y)).rgb;
       vec3 e_ = texture2D(tScene, suv + vec2(px.x, 0.0)).rgb, w_ = texture2D(tScene, suv - vec2(px.x, 0.0)).rgb;
+      if (badPx(c)) { // берём среднее по исправным соседям
+        vec3 a_ = vec3(0.0); float k_ = 0.0;
+        if (!badPx(n_)) { a_ += n_; k_ += 1.0; } if (!badPx(s_)) { a_ += s_; k_ += 1.0; }
+        if (!badPx(e_)) { a_ += e_; k_ += 1.0; } if (!badPx(w_)) { a_ += w_; k_ += 1.0; }
+        c = k_ > 0.0 ? a_ / k_ : vec3(0.0);
+      }
+      if (badPx(n_)) n_ = c; if (badPx(s_)) s_ = c; if (badPx(e_)) e_ = c; if (badPx(w_)) w_ = c;
       vec3 lo_ = min(c, min(min(n_, s_), min(e_, w_))), hi_ = max(c, max(max(n_, s_), max(e_, w_)));
       vec3 sh_ = c + (c - (n_ + s_ + e_ + w_) * 0.25) * uSharp;
       c = clamp(sh_, lo_, hi_);
     }
-    c *= mix(1.0, texture2D(tAO, suv).r, uAoK); // SSAO: глубина в стыках и углах (до bloom — светящиеся окна не затемняются)
-    c += texture2D(tBloom, vUv).rgb * uBloom;
+    float ao_ = texture2D(tAO, suv).r; if (!(ao_ >= 0.0 && ao_ <= 1.0)) ao_ = 1.0; // NaN из AO — «нет затенения», а не чёрная точка
+    c *= mix(1.0, ao_, uAoK); // SSAO: глубина в стыках и углах (до bloom — светящиеся окна не затемняются)
+    vec3 bl_ = texture2D(tBloom, vUv).rgb; if (badPx(bl_)) bl_ = vec3(0.0);
+    c += bl_ * uBloom;
     c += vec3(1.0, 0.86, 0.56) * shGlow * 0.1; // гребень волны слегка светится тёплым
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     vec3 shT = mix(vec3(0.9, 0.985, 1.1), vec3(0.84, 0.94, 1.2), uNight);
@@ -118,14 +132,24 @@ const AO_FRAG = `
     if (d0 >= 0.99999) { gl_FragColor = vec4(1.0, 1000.0, 0.0, 1.0); return; }
     vec3 P = vpos(vUv); float vz = -P.z;
     if (vz > uFar) { gl_FragColor = vec4(1.0, vz, 0.0, 1.0); return; }
+    // Высота точки над землёй — ДО всей остальной математики. Всё, что ниже ≈0.7 ед. (земля, трава, цветы, грибы, папоротники),
+    // AO не получает совсем: тонкая растительность в буфере глубины даёт вырожденные нормали (cross → 0, normalize → NaN),
+    // а NaN проходит даже через mix(1.0, ao, 0.0), расплывается размытием и превращается в чёрные точки и квадраты (на части видеокарт — сразу).
+    // Заодно это самая дешёвая ветка шейдера: большая часть кадра — земля.
+    vec3 wp = (uCamW * vec4(P, 1.0)).xyz;
+    float gh = texture2D(uHeightTex, (wp.xz + 0.5) / (uHWorld + 1.0)).r * uHRange.y + uHRange.x;
+    float hh = wp.y - gh;
+    if (hh < 0.7) { gl_FragColor = vec4(1.0, vz, 0.0, 1.0); return; }
     vec3 Pr = vpos(vUv + vec2(uPx.x, 0.0)), Pl = vpos(vUv - vec2(uPx.x, 0.0)), Pu = vpos(vUv + vec2(0.0, uPx.y)), Pd = vpos(vUv - vec2(0.0, uPx.y));
     vec3 dx = abs(Pr.z - P.z) < abs(P.z - Pl.z) ? Pr - P : P - Pl;
     vec3 dy = abs(Pu.z - P.z) < abs(P.z - Pd.z) ? Pu - P : P - Pd;
-    vec3 N = normalize(cross(dx, dy));
+    vec3 cr = cross(dx, dy);
+    vec3 N = cr / max(length(cr), 1e-8);
     if (dot(N, P) > 0.0) N = -N;
     float a = hsh(gl_FragCoord.xy) * 6.2831853;
     vec3 rv = vec3(cos(a), sin(a), 0.0);
-    vec3 T = normalize(rv - N * dot(rv, N)); vec3 B = cross(N, T);
+    vec3 Tt = rv - N * dot(rv, N);
+    vec3 T = Tt / max(length(Tt), 1e-4); vec3 B = cross(N, T);
     float occ = 0.0, bias = 0.025 + 0.0016 * vz;
     for (int i = 0; i < 12; i++) {
       vec3 k = uKernel[i];
@@ -138,21 +162,19 @@ const AO_FRAG = `
     }
     float ao = 1.0 - uStrength * occ / 12.0;
     ao = mix(ao, 1.0, smoothstep(uFar * 0.55, uFar, vz));
-    // у самой земли AO выключен: трава, цветы, папоротники и грибы — тонкая геометрия в буфере глубины, и SSAO принимал её за «стены» —
-    // чернил землю под пучками и ловил шум в нормалях (тем сильнее, чем дальше камера). Контактную тень у зданий, стволов и камней даёт look.ts.
-    vec3 wp = (uCamW * vec4(P, 1.0)).xyz;
-    float gh = texture2D(uHeightTex, (wp.xz + 0.5) / (uHWorld + 1.0)).r * uHRange.y + uHRange.x;
-    ao = mix(1.0, ao, smoothstep(0.7, 1.7, wp.y - gh));
-    gl_FragColor = vec4(clamp(ao, 0.0, 1.0), vz, 0.0, 1.0);
+    // плавный вход AO выше 0.7 ед. над землёй (ниже — выход выше, см. ранний return). Контактную тень у зданий, стволов и камней даёт look.ts.
+    ao = mix(1.0, ao, smoothstep(0.7, 1.7, hh));
+    if (!(ao >= 0.0 && ao <= 1.0)) ao = 1.0; // NaN → «нет затенения»
+    gl_FragColor = vec4(ao, vz, 0.0, 1.0);
   }`;
 /** размытие AO с учётом глубины (раздельное, 7 отсчётов) */
 const AOB_FRAG = `
   uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
   void main(){
-    vec2 c0 = texture2D(tSrc, vUv).rg; float sum = c0.x, ws = 1.0;
+    vec2 c0 = texture2D(tSrc, vUv).rg; if (!(c0.x >= 0.0 && c0.x <= 1.0)) c0.x = 1.0; float sum = c0.x, ws = 1.0;
     for (int i = -3; i <= 3; i++) {
       if (i == 0) continue;
-      vec2 s = texture2D(tSrc, vUv + uDir * float(i)).rg;
+      vec2 s = texture2D(tSrc, vUv + uDir * float(i)).rg; if (!(s.x >= 0.0 && s.x <= 1.0)) s.x = 1.0;
       float w = exp(-abs(s.y - c0.y) * 2.5) * (1.0 - abs(float(i)) / 4.5);
       sum += s.x * w; ws += w;
     }
@@ -175,6 +197,8 @@ export class Post {
   aoOn = true; aoRadius = 1.4; aoStrength = 2.1;
   private w = 1; private h = 1;
   bloomStrength = 0.24; bloomThreshold = 0.84;
+  /** 0 — камера близко, 1 — самый дальний зум (задаёт game.renderFrame): адаптивная резкость на дали подчёркивает «лесенки» и мерцание травы, там её ослабляем */
+  farK = 0;
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera, private samples = 4) {
     const mk = (frag: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: frag, depthTest: false, depthWrite: false, toneMapped: false });
@@ -297,6 +321,7 @@ export class Post {
     f.tScene.value = this.sceneRT.texture; f.tBloom.value = U[0].texture; f.uBloom.value = this.bloomStrength;
     f.tAO.value = useAO ? this.aoA.texture : this.white; f.uAoK.value = useAO ? 1 : 0;
     f.toneMappingExposure.value = r.toneMappingExposure;
+    f.uSharp.value = 0.85 * (1 - 0.7 * this.farK);
     const cam = this.camera as THREE.PerspectiveCamera;
     f.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); f.uInvVP.value.copy(f.uVP.value).invert(); f.uCam.value.setFromMatrixPosition(cam.matrixWorld);
     this.pass(this.mFinal, null);

@@ -86,7 +86,10 @@ function snowSink(mat: THREE.Material) {
   mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
     prev.call(this, shader, renderer);
     shader.uniforms.uSnowG = SNOW_U; shader.uniforms.uWetG = RAIN_U.uWet;
-    shader.fragmentShader = 'uniform float uWetG;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight *= mix(1.0, 0.7, uWetG);\n#include <opaque_fragment>');
+    // листья папоротника освещаются одинаково с обеих сторон (иначе изнанка тёмная), плюс страховка от NaN / Inf в пикселе
+    shader.fragmentShader = 'uniform float uWetG;\n' + shader.fragmentShader
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n#endif')
+      .replace('#include <opaque_fragment>', 'outgoingLight *= mix(1.0, 0.7, uWetG);\noutgoingLight = max(outgoingLight, vec3(0.0));\nif (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight = diffuseColor.rgb * 0.45;\n#include <opaque_fragment>');
     shader.vertexShader = 'uniform float uSnowG;\n' + shader.vertexShader.replace('#include <project_vertex>', `{
         vec3 sp_ = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
         float sh_ = fract(sin(dot(sp_.xz, vec2(12.9898, 78.233))) * 43758.5453);
