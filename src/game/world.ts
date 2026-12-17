@@ -446,9 +446,9 @@ export class World {
         shader.uniforms.uSnowT = SNOW_U; shader.uniforms.uMacro = TU.uMacro; shader.uniforms.uBorder = TU.uBorder; shader.uniforms.uWorld = TU.uWorld; shader.uniforms.uDirtTex = TU.uDirtTex; shader.uniforms.uRockTex = TU.uRockTex; shader.uniforms.uTramp = TU.uTramp; shader.uniforms.uMacro2 = TU.uMacro2; shader.uniforms.uShoreTex = TU.uShoreTex; shader.uniforms.uPatch = GROUND_U.uPatch; shader.uniforms.uWetT = RAIN_U.uWet; shader.uniforms.uPudT = RAIN_U.uPud; shader.uniforms.uTimeR = RAIN_U.uTime; shader.uniforms.uRingI = RAIN_U.uRing; shader.uniforms.uMacro3 = TU.uMacro3; shader.uniforms.uTrackTex = TRACK_U.uTrackTex;
         shader.vertexShader = 'attribute vec3 aSplat; varying vec3 vSplat;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSplat = aSplat;');
         shader.fragmentShader = 'uniform float uSnowT; uniform sampler2D uMacro; uniform sampler2D uBorder; uniform vec2 uWorld; uniform sampler2D uDirtTex; uniform sampler2D uRockTex; uniform sampler2D uTramp; uniform sampler2D uMacro2; uniform sampler2D uShoreTex; uniform vec2 uPatch; uniform float uWetT; uniform float uPudT; uniform float uTimeR; uniform float uRingI; uniform sampler2D uMacro3; uniform sampler2D uTrackTex; varying vec3 vSplat;\n' + shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvec3 gB_ = vec3(0.0); float gP_ = 0.0;')
+          .replace('#include <common>', '#include <common>\nvec3 gB_ = vec3(0.0); float gP_ = 0.0; vec2 gM_ = vec2(0.0);')
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.05, gP_);')
-          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + (viewMatrix * vec4(-gB_.x, 0.0, -gB_.y, 0.0)).xyz * gB_.z * 0.6);')
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal + (viewMatrix * vec4(-gB_.x, 0.0, -gB_.y, 0.0)).xyz * gB_.z * 0.6 + (viewMatrix * vec4(-gM_.x, 0.0, -gM_.y, 0.0)).xyz);')
           // 1 выборка текстуры травы (стандартный map_fragment) вместо двух
           .replace('#include <map_fragment>', '#include <map_fragment>\n            diffuseColor.rgb *= 1.03;')
           .replace('#include <color_fragment>', `#include <color_fragment>
@@ -459,6 +459,17 @@ export class World {
               vec3 dT_ = texture2D(uDirtTex, vWPos.xz * 0.21).rgb, rT_ = texture2D(uRockTex, vWPos.xz * 0.085).rgb;
               vec3 rT2_ = texture2D(uRockTex, vWPos.xz * 0.47 + 0.3).rgb; // мелкий масштаб — зерно камня, заметное вблизи
               float dN_ = texture2D(uDirtTex, vWPos.zx * 0.37 + 0.31).r;
+              // МИКРО-РЕЛЬЕФ земли: кочки и неровности дерна. Градиент мягкого шума слегка наклоняет нормаль — низкое солнце рисует по траве
+              // светлые и тёмные склоны, поляна перестаёт быть плоской «ковровой» заливкой. Вдали гасится (там его всё равно не разглядеть).
+              {
+                vec2 mq_ = vWPos.xz * 0.9 + 0.17, mq2_ = vWPos.xz * 0.21 + 3.1;
+                float e_ = 0.06;
+                float a0_ = fgN_(mq_), ax_ = fgN_(mq_ + vec2(e_, 0.0)), az_ = fgN_(mq_ + vec2(0.0, e_));
+                float b0_ = fgN_(mq2_), bx_ = fgN_(mq2_ + vec2(e_, 0.0)), bz_ = fgN_(mq2_ + vec2(0.0, e_));
+                float mf_ = 1.0 - smoothstep(30.0, 90.0, distance(cameraPosition, vWPos));
+                gM_ = (vec2(ax_ - a0_, az_ - a0_) / e_ * 0.085 + vec2(bx_ - b0_, bz_ - b0_) / e_ * 0.2) * mf_;
+                diffuseColor.rgb *= (0.95 + 0.1 * (a0_ * 0.4 + b0_ * 0.6)) * vec3(1.03, 0.975, 0.9); // бугорки чуть светлее, ложбинки темнее; трава — оливковее, без «неона»
+              }
               vec3 sP_ = texture2D(uShoreTex, vWPos.xz * 0.37).rgb; // R — плоские камушки, G — номер камушка, B — песчинки
               // трава: поляны жёлто-зелёной и тёмно-зелёной травы
               vec3 tint_ = mix(vec3(0.7, 0.92, 0.82), vec3(1.02, 1.0, 0.7), mc_.r * uPatch.y);

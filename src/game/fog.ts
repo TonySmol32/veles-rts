@@ -27,6 +27,8 @@ export const fogU = {
   fogTime: { value: 0 },
   /** общая яркость дымки: днём 1, ночью темнее */
   fogLum: { value: 1 },
+  /** сила облачных теней и тёплого «солнечного» света (0 ночью, 1 днём) */
+  cloud: { value: 0 },
 };
 
 /** Патч шейдеров всех материалов сцены (не шейдеров постобработки). */
@@ -37,6 +39,7 @@ export function installFogPatch() {
     shader.uniforms.fogSize = fogU.fogSize;
     shader.uniforms.fogTime = fogU.fogTime;
     shader.uniforms.fogLum = fogU.fogLum;
+    shader.uniforms.uCloud = fogU.cloud;
     shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace('#include <project_vertex>',
       `#include <project_vertex>
        vec4 _wp = vec4(transformed, 1.0);
@@ -44,12 +47,19 @@ export function installFogPatch() {
        _wp = instanceMatrix * _wp;
        #endif
        vWPos = (modelMatrix * _wp).xyz;`);
-    shader.fragmentShader = `uniform sampler2D fogTex; uniform vec2 fogSize; uniform float fogTime; uniform float fogLum; varying vec3 vWPos;
+    shader.fragmentShader = `uniform sampler2D fogTex; uniform vec2 fogSize; uniform float fogTime; uniform float fogLum; uniform float uCloud; varying vec3 vWPos;
       float fgH_(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float fgN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(fgH_(i), fgH_(i + vec2(1.0, 0.0)), f.x), mix(fgH_(i + vec2(0.0, 1.0)), fgH_(i + vec2(1.0, 1.0)), f.x), f.y); }
       ` + shader.fragmentShader.replace('#include <dithering_fragment>',
       `#include <dithering_fragment>
+       if (uCloud > 0.004) {
+         // ОБЛАЧНЫЕ ТЕНИ: две октавы мягкого шума медленно плывут по миру. Под облаком свет прохладнее и чуть темнее,
+         // на открытых местах — тёплый «солнечный» оттенок. Это оживляет большие ровные поляны и даёт ощущение воздуха.
+         float cl_ = fgN_(vWPos.xz * 0.017 + vec2(fogTime * 0.013, fogTime * 0.006)) * 0.6 + fgN_(vWPos.xz * 0.042 + vec2(-fogTime * 0.02, fogTime * 0.004) + 4.7) * 0.4;
+         float cs_ = smoothstep(0.44, 0.74, cl_) * uCloud;
+         gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.8, 0.875, 0.985), cs_) * mix(vec3(1.0), vec3(1.04, 1.012, 0.955), (1.0 - cs_) * uCloud);
+       }
        {
          vec4 fs_ = texture2D(fogTex, vec2(vWPos.x / fogSize.x, vWPos.z / fogSize.y));
          // затемнение от самых краёв карты: на границе — глубокая тьма (того же цвета, что фон за картой), к центру плавно проясняется —
@@ -80,12 +90,12 @@ export function installFogPatch() {
            // дымка стелется низко: верхушки деревьев и крыши на границе проступают сквозь неё
            float hgt_ = clamp((vWPos.y - 0.6) / 7.0, 0.0, 1.0);
            cov_ *= 1.0 - 0.3 * hgt_ * (1.0 - d_);
-           vec3 lightM_ = mix(vec3(0.085, 0.115, 0.17), vec3(0.115, 0.105, 0.155), n2_);
+           vec3 lightM_ = mix(vec3(0.075, 0.12, 0.165), vec3(0.1, 0.115, 0.15), n2_);
            vec3 mist_ = mix(lightM_, vec3(0.011, 0.015, 0.032), pow(d_, 0.7));
            mist_ *= (0.62 + 0.76 * n_) * fogLum;
            // рассеянный свет на самой кромке — граница тумана «светится», а не обрезана тёмным кругом
            float edge_ = smoothstep(0.08, 0.5, cov_) * (1.0 - smoothstep(0.55, 0.95, cov_)) * (1.0 - d_);
-           mist_ += vec3(0.07, 0.09, 0.12) * edge_ * fogLum * (0.4 + n3_);
+           mist_ += vec3(0.085, 0.1, 0.115) * edge_ * fogLum * (0.4 + n3_);
            mist_ += sc_ * 0.1 * (1.0 - d_);
            mist_ = linearToOutputTexel(vec4(mist_, 1.0)).rgb;
            gl_FragColor.rgb = mix(sc_, mist_, cov_);

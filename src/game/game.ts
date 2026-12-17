@@ -66,7 +66,7 @@ export class Game {
   camera = new THREE.PerspectiveCamera(42, 1, 0.25, 420);
   /** редкий дождь с лужами; осенью идёт чаще всего (rain.ts) */
   rain!: Rain;
-  sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight;
+  sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight; fill!: THREE.DirectionalLight;
   world!: World;
   input!: Input;
   clock = new THREE.Clock();
@@ -162,7 +162,12 @@ export class Game {
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06; this.sun.shadow.radius = 3.6; // мягкая кромка (PCF), тень не отрывается от основания
     this.sun.shadow.autoUpdate = false; // карту теней обновляем сами и только когда что-то изменилось
     this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 1.0);
-    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.sun.shadow.intensity = 0.86; // тень пропускает немного света — не чёрная, а «глубокая» (заполняющий свет и небо добирают остальное)
+    // Заполняющий свет: холодный отражённый свет неба со стороны, противоположной солнцу. Без теней и без лишних draw-call'ов —
+    // придаёт объём затенённым сторонам домов, стволам и юнитам и убирает «чёрные дыры» в тенях.
+    this.fill = new THREE.DirectionalLight(0xaecbff, 0.0);
+    this.fill.castShadow = false;
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.fill.target);
 
     this.icons = this.makeIcons();
     this.world = new World(this.scene);
@@ -298,7 +303,7 @@ export class Game {
     this.post.setAO(settings.quality === 'high'); // SSAO — только на «Высоком» (на «Среднем» и «Низком» выключено, чтобы не потерять FPS)
     if (!this.usePost) this.post.release();
     this.world?.setGrassQuality(settings.quality);
-    this.sun.shadow.radius = settings.quality === 'high' ? 3.4 : 2.4;
+    this.sun.shadow.radius = settings.quality === 'high' ? 4.2 : 2.8;
     const sz = settings.quality === 'high' ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== sz) { this.sun.shadow.mapSize.set(sz, sz); this.sun.shadow.map?.dispose(); (this.sun.shadow as any).map = null; }
     this.shForce = true;
@@ -409,9 +414,16 @@ export class Game {
     this.sun.target.position.copy(_tg);
     this.sun.position.copy(_tg).addScaledVector(_dir, 110);
     if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) { this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir); this.shForce = true; }
-    this.hemi.color.setRGB(lerp(0.34, 0.62, d), lerp(0.46, 0.8, d), lerp(0.78, 1.0, d)); // небо — голубая тень
-    this.hemi.groundColor.setRGB(lerp(0.17, 0.52, d), lerp(0.19, 0.45, d), lerp(0.24, 0.23, d)); // отсвет тёплой зелёно-бурой земли
-    this.hemi.intensity = lerp(0.85, 0.84, d) * (this.season === 3 ? 1.08 : 1);
+    const golden = d * Math.max(0, 1 - elev * 1.5); // «золотой час»: чем ниже солнце, тем теплее небо и длиннее мягкий оранжевый свет
+    this.hemi.color.setRGB(lerp(0.34, 0.62, d) + golden * 0.14, lerp(0.46, 0.8, d) + golden * 0.03, lerp(0.78, 1.0, d) - golden * 0.16); // небо — голубая тень, на закате — тёплая
+    this.sun.intensity *= 1 + golden * 0.25;
+    this.hemi.groundColor.setRGB(lerp(0.17, 0.56, d), lerp(0.19, 0.49, d), lerp(0.24, 0.28, d)); // отсвет тёплой зелёно-бурой земли
+    this.hemi.intensity = lerp(0.85, 1.02, d) * (this.season === 3 ? 1.08 : 1);
+    this.fill.position.set(this.sun.target.position.x - _dir.x * 60, 26, this.sun.target.position.z - _dir.z * 60);
+    this.fill.target.position.copy(this.sun.target.position);
+    this.fill.color.setRGB(lerp(0.5, 0.72, d), lerp(0.62, 0.82, d), 1.0);
+    this.fill.intensity = lerp(0.05, 0.5, d);
+    fogU.cloud.value = d * (1 - 0.65 * (this.season === 3 ? 1 : 0));
     this.renderer.toneMappingExposure = lerp(1.15, 1.0, d);
     // атмосфера: цвет дымки следует за небом и временем суток (на рассвете и закате — тёплая), зимой плотнее и бледнее
     {

@@ -16,6 +16,10 @@ import * as THREE from 'three';
      света — тёплые, тени — холоднее.
    Управление — через lookU (меняется раз в кадр из game.ts → updateLighting).
    ===================================================================== */
+/* Чёткость текстур под наклонным взглядом (земля, крыши, стены): по умолчанию у всех текстур анизотропия 1 — под углом камеры они «мылятся».
+   Значение зажмёт сама видеокарта (максимум обычно 16). Модуль подключается раньше, чем создаются текстуры мира. */
+THREE.Texture.DEFAULT_ANISOTROPY = 16;
+
 export const lookU = {
   uHeightTex: { value: null as unknown as THREE.Texture },
   uHWorld: { value: new THREE.Vector2(160, 110) },
@@ -58,8 +62,8 @@ const PAINT = `#include <map_fragment>
 #ifdef USE_MAP
 {
   vec3 raw_ = sampledDiffuseColor.rgb;
-  vec3 soft_ = texture2D(map, vMapUv, 1.8).rgb;
-  vec3 p_ = mix(raw_, soft_, 0.36 * uPaint);
+  vec3 soft_ = texture2D(map, vMapUv, 1.2).rgb;
+  vec3 p_ = mix(raw_, soft_, 0.13 * uPaint); // почти без растушёвки: резные узоры, брёвна и черепица остаются чёткими
   float L_ = dot(p_, vec3(0.2126, 0.7152, 0.0722));
   p_ = mix(vec3(L_), p_, 1.0 + 0.08 * uPaint);
   float Lq_ = floor(L_ * 7.0 + 0.5) / 7.0;
@@ -75,7 +79,7 @@ const RIM_AO = `{
   float gh_ = texture2D(uHeightTex, (vWPos.xz + 0.5) / (uHWorld + 1.0)).r * uHRange.y + uHRange.x;
   float hy_ = vWPos.y - gh_;
   float up0_ = smoothstep(-0.1, 1.6, hy_);
-  float ao_ = mix(0.5, 1.0, up0_);
+  float ao_ = mix(0.58, 1.0, up0_);
   outgoingLight *= mix(1.0, ao_, uAoK);
   vec3 Vw_ = normalize(cameraPosition - vWPos);
   vec3 Nw_ = inverseTransformDirection(normal, viewMatrix);

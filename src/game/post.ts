@@ -21,7 +21,7 @@ const PRE_FRAG = `
     vec3 c = (texture2D(tSrc, vUv + uPx * vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + uPx * vec2(1.0, -1.0)).rgb
             + texture2D(tSrc, vUv + uPx * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uPx * vec2(1.0, 1.0)).rgb) * 0.25;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    gl_FragColor = vec4(c * smoothstep(uThr, uThr + 0.06, l), 1.0);
+    gl_FragColor = vec4(c * smoothstep(uThr, uThr + 0.4, l), 1.0);
   }`;
 /** dual-filter вниз: 5 отсчётов, вдвое меньше разрешение */
 const DOWN_FRAG = `
@@ -44,7 +44,7 @@ const UP_FRAG = `
   }`;
 /** финал: сцена + bloom → грейд → виньетка → дизеринг → тонмаппинг → sRGB (в ShaderMaterial three сам подставляет toneMapping() и linearToOutputTexel()) */
 const FINAL_FRAG = `
-  uniform sampler2D tScene, tBloom, tAO; uniform float uVig, uSat, uSoft, uNight, uTime, uBloom, uAoK; uniform vec2 uRes; varying vec2 vUv;
+  uniform sampler2D tScene, tBloom, tAO; uniform float uVig, uSat, uSoft, uNight, uTime, uBloom, uAoK, uSharp; uniform vec2 uRes; varying vec2 vUv;
   uniform mat4 uVP; uniform mat4 uInvVP; uniform vec3 uCam; uniform vec4 uWA[3]; uniform vec4 uWB[3]; // волны-искажения: A = центр + радиус, B = ширина, сила, подсветка, активна
   float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float shGlow = 0.0;
@@ -71,22 +71,39 @@ const FINAL_FRAG = `
   }
   void main(){
     vec2 suv = vUv + shock(vUv);
-    // один отсчёт сцены со сдвигом на ¼ пикселя: билинейный фильтр сам даёт лёгкое смягчение вместо прежних 4 соседних отсчётов
-    vec3 c = texture2D(tScene, suv + (0.25 + uSoft) / uRes).rgb;
+    // ЧЁТКОСТЬ: отсчёт точно по центру пикселя (без прежнего сдвига на ¼ пикселя, который мягко размывал всю картинку) + адаптивная резкость.
+    // Резкость зажата в локальный диапазон [min, max] четырёх соседей — это убирает «ореолы» вокруг контуров, края получаются чистыми.
+    vec2 px = 1.0 / uRes;
+    vec3 c = texture2D(tScene, suv + uSoft * px).rgb;
+    {
+      vec3 n_ = texture2D(tScene, suv + vec2(0.0, px.y)).rgb, s_ = texture2D(tScene, suv - vec2(0.0, px.y)).rgb;
+      vec3 e_ = texture2D(tScene, suv + vec2(px.x, 0.0)).rgb, w_ = texture2D(tScene, suv - vec2(px.x, 0.0)).rgb;
+      vec3 lo_ = min(c, min(min(n_, s_), min(e_, w_))), hi_ = max(c, max(max(n_, s_), max(e_, w_)));
+      vec3 sh_ = c + (c - (n_ + s_ + e_ + w_) * 0.25) * uSharp;
+      c = clamp(sh_, lo_, hi_);
+    }
     c *= mix(1.0, texture2D(tAO, suv).r, uAoK); // SSAO: глубина в стыках и углах (до bloom — светящиеся окна не затемняются)
     c += texture2D(tBloom, vUv).rgb * uBloom;
     c += vec3(1.0, 0.86, 0.56) * shGlow * 0.1; // гребень волны слегка светится тёплым
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    vec3 shT = mix(vec3(0.88, 0.98, 1.12), vec3(0.84, 0.94, 1.2), uNight);
+    vec3 shT = mix(vec3(0.9, 0.985, 1.1), vec3(0.84, 0.94, 1.2), uNight);
     vec3 ltT = vec3(1.07, 1.02, 0.9);
     c *= mix(shT, ltT, smoothstep(0.03, 0.85, l));
-    c = mix(vec3(l), c, uSat);
+    // виброанс: слабо насыщенные цвета (дерево, камень, земля) подтягиваются сильнее, уже «кислотные» (трава, хвоя) — слегка успокаиваются
+    float sv_ = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / (max(c.r, max(c.g, c.b)) + 1e-4);
+    c = mix(vec3(l), c, uSat * mix(1.14, 0.9, smoothstep(0.25, 0.8, sv_)));
     vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
     c *= mix(1.0 - uVig, 1.0, smoothstep(1.0, 0.26, length(d)));
     c += (hash(vUv * uRes + fract(uTime)) - 0.5) * 0.004;
     gl_FragColor = vec4(max(c, 0.0), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    // после тонмаппинга (в экранном пространстве): мягкая S-кривая контраста и «приподнятые» тени с холодным оттенком —
+    // чёрное не проваливается в ноль, а светлые места остаются чистыми
+    vec3 o_ = gl_FragColor.rgb;
+    o_ = mix(o_, o_ * o_ * (3.0 - 2.0 * o_), 0.2);
+    o_ = o_ * (1.0 - 0.018) + vec3(0.010, 0.014, 0.024) * (1.0 - 0.5 * uNight);
+    gl_FragColor.rgb = o_;
   }`;
 
 
@@ -175,7 +192,7 @@ export class Post {
     this.mFinal = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: null }, tBloom: { value: null }, tAO: { value: null }, uAoK: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
-        uVig: { value: 0.34 }, uSat: { value: 1.2 }, uSoft: { value: 0.0 }, uNight: { value: 0 }, uBloom: { value: 0.24 },
+        uVig: { value: 0.3 }, uSat: { value: 1.18 }, uSoft: { value: 0.0 }, uSharp: { value: 0.85 }, uNight: { value: 0 }, uBloom: { value: 0.24 },
         toneMappingExposure: { value: 1 },
         uVP: { value: new THREE.Matrix4() }, uInvVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
         uWA: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uWB: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
@@ -234,8 +251,8 @@ export class Post {
   /** night 0..1 — ночью свечение сильнее и тени холоднее */
   update(night: number, t: number) {
     // ночью ореол вокруг окон и огня заметно мягче прежнего (было 0.24 + 0.5·ночь и порог 0.84 − 0.2·ночь)
-    this.bloomStrength = 0.26 + night * 0.3;
-    this.bloomThreshold = 0.84 - night * 0.05;
+    this.bloomStrength = 0.34 + night * 0.26;
+    this.bloomThreshold = 0.72 - night * 0.04;
     this.mFinal.uniforms.uNight.value = night;
     this.mFinal.uniforms.uTime.value = t % 10;
   }
