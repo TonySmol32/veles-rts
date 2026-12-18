@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { initSimplifier } from './lod';
+import { initSimplifier, prepareShadowProxies } from './lod';
 import { makeMatte } from './look';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -102,7 +102,7 @@ export function loadModel(name: string): Promise<void> {
   if (p) return p;
   p = (async () => {
     try {
-      if (name.startsWith('krestyan')) await initSimplifier(); // LOD1 юнитов строится упрощением — нужен готовый WASM
+      await initSimplifier(); // LOD1 юнитов и теневые двойники зданий строятся упрощением — нужен готовый WASM
       const gl = await fetchModel(name);
       // анизотропная фильтрация: текстуры домов остаются чёткими под наклонной камерой
       // + дерево / камень / ткань — матовые (metalness 0, roughness 0.85–0.95), без пластикового глянца
@@ -113,6 +113,7 @@ export function loadModel(name: string): Promise<void> {
           for (const k of ['map', 'normalMap', 'aoMap', 'emissiveMap']) if (m?.[k]) m[k].anisotropy = name.startsWith('krestyan') ? 4 : 8;
         }
       });
+      if (!name.startsWith('krestyan')) { try { prepareShadowProxies(gl.scene); } catch (e) { console.warn('теневой двойник:', name, e); } } // здания: упрощённые копии для карты теней (до показа, на экране загрузки)
       store.set(name, gl);
       const i = loaded.failed.indexOf(name); if (i >= 0) loaded.failed.splice(i, 1);
       clearTimeout(retryTimers.get(name)); retryTimers.delete(name); retryCount.delete(name);

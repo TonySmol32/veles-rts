@@ -5,6 +5,7 @@ import { makeGlass, windowNight } from './windows';
 import { BDEFS } from './defs';
 import { CS } from './world';
 import { FX, applySnow } from './fx';
+import { shadowProxyOf, SHADOW_LAYER } from './lod';
 
 type G = THREE.Group;
 const PI = Math.PI;
@@ -469,6 +470,7 @@ function campPiece(id: string): G | null {
     const mat = (me.material as THREE.MeshStandardMaterial).clone(); mat.emissiveMap = null; mat.emissiveIntensity = 0; patchGlbMaterial(mat, false);
     me.material = mat; me.castShadow = true; me.receiveShadow = true;
   });
+  addShadowTwins(g);
   return g;
 }
 /** Растяжение модели по высоте относительно «родных» пропорций файла (1 — без растяжения).
@@ -637,11 +639,27 @@ function snowy(m: THREE.Material) {
   return c;
 }
 
+/** Теневые двойники: меш здания сам тень не бросает — вместо него в карту теней идёт упрощённая копия на слое SHADOW_LAYER (см. lod.ts → prepareShadowProxies) */
+const shadowMats = new Map<number, THREE.MeshBasicMaterial>();
+function addShadowTwins(root: THREE.Object3D) {
+  const list: THREE.Mesh[] = [];
+  root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow && !m.userData.glass && !m.userData.shadowTwin) list.push(m); });
+  for (const m of list) {
+    const pg = shadowProxyOf(m.geometry); if (!pg) continue;
+    const side = (m.material as THREE.Material).side;
+    let mat = shadowMats.get(side); if (!mat) { mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side }); shadowMats.set(side, mat); }
+    const tw = new THREE.Mesh(pg, mat);
+    tw.userData.shadowTwin = true; tw.castShadow = true; tw.receiveShadow = false; tw.layers.mask = 1 << SHADOW_LAYER; tw.matrixAutoUpdate = false;
+    m.castShadow = false; m.add(tw);
+  }
+}
+
 export function makeBuildingModel(id: string): G {
   if (CAMP_NODE[id]) { const c = campPiece(id); if (c) return c; const s = new THREE.Group(); s.userData.standin = true; return s; }
   const glb = glbBuilding(id);
   if (glb) {
     glb.traverse(o => { if ((o as THREE.Mesh).isMesh && !o.userData.glass) { o.castShadow = true; o.receiveShadow = true; } });
+    addShadowTwins(glb);
     return glb;
   }
   const g = new THREE.Group();

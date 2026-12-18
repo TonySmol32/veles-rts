@@ -28,7 +28,8 @@ export class WaterReflection {
   /** общие uniform'ы шейдера воды */
   U = { uRefl: { value: null as THREE.Texture | null }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: 0 } };
   private wet: THREE.Box3[] = [];
-  private frame = 0; private camKey = new Float64Array(18);
+  /** сколько кадров прошло с последней отрисовки отражения */
+  private since = 99; private camKey = new Float64Array(18);
   private sz = new THREE.Vector2();
   constructor(private level: number) {}
 
@@ -39,11 +40,11 @@ export class WaterReflection {
   private waterVisible(fr: THREE.Frustum) { for (const b of this.wet) if (fr.intersectsBox(b)) return true; return false; }
 
   /** quality: 'high' | 'medium' | 'low'. Возвращает true, если отражение перерисовано в этом кадре. */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, fr: THREE.Frustum, hide: THREE.Object3D[], camDist: number, quality: string): boolean {
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, fr: THREE.Frustum, hide: THREE.Object3D[], camDist: number, quality: string, shadowBusy = false): boolean {
     const k = 1 - smooth(70, 98, camDist);
     if (quality === 'low' || k <= 0.01 || !this.wet.length || !this.waterVisible(fr)) { this.U.uReflK.value = 0; return false; }
     this.U.uReflK.value = k;
-    this.frame++;
+    this.since++;
     // На «Высоком» отражение рисуется каждый кадр, пока камера движется (иначе у края картинки могла бы открываться необновлённая полоса).
     // Когда камера стоит (положение, поворот, зум и пропорции те же, что в прошлом кадре), отражение обновляется через кадр — 30 раз/с:
     // отражённые ветер и юниты «отстают» не больше чем на 1/60 с, а полный повторный проход всей сцены дешевеет вдвое. Матрица отражения (uReflVP) запоминается в момент отрисовки.
@@ -58,9 +59,14 @@ export class WaterReflection {
       this.rt?.dispose();
       this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: false, samples: 0 });
       this.rt.texture.minFilter = this.rt.texture.magFilter = THREE.LinearFilter; this.rt.texture.generateMipmaps = false;
-      this.U.uRefl.value = this.rt.texture; this.frame = 0;
+      this.U.uRefl.value = this.rt.texture; this.since = 99;
     }
-    if (this.frame % every !== 0 && this.frame > 1) return false;
+    if (this.since < every) return false;
+    // Карта теней и отражение — два самых тяжёлых прохода кадра. Если они «срабатывают» в одном и том же кадре, время кадра рваное (то 8 мс, то 20).
+    // Когда отражение можно отложить (рисуется через кадр), а тени в этом кадре обновляются — сдвигаем отражение на следующий кадр; дальше они идут вразбежку.
+    // Отложить можно один раз подряд — отражение не отстанет больше чем на кадр.
+    if (every > 1 && shadowBusy && this.since <= every) return false;
+    this.since = 0;
 
     // зеркальная камера (как в three/examples Reflector)
     camera.updateMatrixWorld();

@@ -23,7 +23,7 @@ import { VillagePaths } from './villagepaths';
 import { Shockwaves } from './shockwave';
 import { onPost } from './ai';
 import { lookU } from './look';
-import { UNIT_LOD1, UNIT_LOD2 } from './lod';
+import { UNIT_LOD1, UNIT_LOD2, SHADOW_LAYER } from './lod';
 import { setSpriteLight } from './rig';
 import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
@@ -56,7 +56,7 @@ interface Puff { m: THREE.Sprite; kind: PuffKind; vx: number; vy: number; vz: nu
 /* Общие «скретч»-объекты: в горячих циклах (каждый кадр / каждый юнит) вместо new Vector3/Quaternion/Matrix4. */
 const _dayDir = new THREE.Vector3(), _moonDir = new THREE.Vector3(-0.45, 0.85, 0.35).normalize(), _dir = new THREE.Vector3(), _tg = new THREE.Vector3();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _col = new THREE.Color(), _moonCol = new THREE.Color(0x8fb0ff);
-const _rt = new THREE.Vector3();
+const _rt = new THREE.Vector3(), _tv = new THREE.Vector3();
 const _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _q = new THREE.Quaternion(), _yAxis = new THREE.Vector3(0, 1, 0);
 const _pos = new THREE.Vector3(), _prev = new THREE.Vector3(), _look = new THREE.Vector3();
 const _hz = new THREE.Color();
@@ -110,7 +110,9 @@ export class Game {
   objectives: { stage: number; title: string; items: { id: string; text: string; done: boolean; vis?: boolean; gated?: boolean }[] }[] = [];
   stageIdx = 0;
   icons: Record<string, string> = {};
-  version = 0;
+  version = 0; evVersion = 0;
+  /** неподвижные трупы-«обстановка» (флаг corpse): остаются в сцене, но не участвуют в симуляции и покадровой отрисовке юнитов */
+  corpses: Unit[] = [];
   listeners = new Set<() => void>();
   townhall!: Building;
   /** обучающий уровень (null — обычная партия) */
@@ -148,6 +150,9 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ antialias: settings.quality === 'low', powerPreference: 'high-performance', stencil: false });
     this.renderer.setPixelRatio(this.curPR());
     this.renderer.info.autoReset = false; // постобработка рисует в несколько проходов — счётчики сбрасываем сами раз за кадр (см. renderFrame)
+    // Матрицы сцены пересчитываются РОВНО ОДИН раз за кадр (renderFrame → scene.updateMatrixWorld). Иначе каждый renderer.render()
+    // (отражение воды, основной проход) заново обходил весь граф сцены и пересобирал матрицы всех объектов.
+    this.scene.matrixWorldAutoUpdate = false;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // в three r187 PCF — мягкий (радиус задаёт sun.shadow.radius)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -167,7 +172,7 @@ export class Game {
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    const sc = this.sun.shadow.camera; sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
+    const sc = this.sun.shadow.camera; sc.layers.enable(SHADOW_LAYER); /* камера теней видит и слой «только для тени» */ sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.06; this.sun.shadow.radius = 3.6; // мягкая кромка (PCF), тень не отрывается от основания
     this.sun.shadow.autoUpdate = false; // карту теней обновляем сами и только когда что-то изменилось
     this.hemi = new THREE.HemisphereLight(0xbfe0ff, 0x6a7a4a, 1.0);
@@ -204,6 +209,7 @@ export class Game {
     this.clock.start();
     // Монитор производительности (F3). Карта теней: замеряем отдельно, обернув shadowMap.render (внутри renderer.render он вызывается каждый кадр, но рисует только когда sun.shadow.needsUpdate).
     perf.attach(this);
+    perf.gpu.init(this.renderer); // таймер-запросы GPU нужны и адаптивному разрешению (оно смотрит на нагрузку GPU, а не на частоту rAF)
     {
       const sm = this.renderer.shadowMap as any, orig = sm.render.bind(sm);
       sm.render = (l: unknown, s: unknown, c: unknown) => {
@@ -296,21 +302,35 @@ export class Game {
   private dynScale = 1; private ftAvg = 16; private dynT = 0; private runT = 0;
   shown = false; onShown?: () => void;
   curPR() { const dpr = window.devicePixelRatio || 1; return Math.max(Math.min(1, dpr), pixelRatioFor(settings.quality) * this.dynScale); }
-  /* Цель — стабильные 60 кадров в секунду. Раньше порог был «хуже 30 кадров» (34 мс), то есть динамическое разрешение включалось, только когда игра уже тормозила вдвое.
-     Теперь: смотрим на среднее время кадра (выбросы — шейдеры, подгрузка — отсекаем), при просадке ниже ≈55 FPS опускаем плотность пикселей шагами по 0.1
-     (на «Высоком» это 1.25 → 1.0 от размера экрана: при 4× MSAA картинка почти не меняется, а нагрузка падает на треть); если и на родном разрешении не держим ≈50 FPS —
-     последний шаг: MSAA 4× → 2×. Возврат вверх — только после паузы, которая растёт при каждой новой просадке, чтобы разрешение не «качалось» туда-сюда. */
+  /* Цель — стабильные 60 кадров в секунду. Решение принимается по НАГРУЗКЕ, а не по частоте requestAnimationFrame:
+     • есть таймер-запросы GPU (EXT_disjoint_timer_query_webgl2, см. perf.ts) — смотрим на реальное время GPU за кадр: ниже ~95% периода кадра
+       разрешение опускается шагами по 0.1 (на «Высоком» 1.25 → 1.0 от размера экрана: при 4× MSAA картинка почти не меняется, а нагрузка падает на треть);
+       если и на родном разрешении GPU не успевает — последний шаг: MSAA 4× → 2×. Возврат вверх — только при запасе (~28%) и после паузы, которая растёт при каждой просадке;
+     • таймера нет (Firefox, Safari) — смотрим на интервал между кадрами, но лишь когда он длиннее периода развёртки дисплея (частота экрана оценивается по самому
+       короткому интервалу) и кадр не упёрся в процессор (его снижением разрешения не вылечить). Монитор на 30 или 144 Гц, vsync и фоновая вкладка разрешение не трогают. */
   private dynHold = 0; private dynFlips = 0; private msaaDrop = false;
-  private adaptRes(real: number) {
-    this.runT += real; if (this.runT < 8) return;
-    this.ftAvg += (Math.min(real * 1000, 45) - this.ftAvg) * 0.04;
+  private cpuAvg = 8; private refreshMs = 16.7; private winMin = 1e9;
+  private adaptRes(real: number, cpuMs: number) {
+    const ms = Math.min(real * 1000, 100);
+    this.cpuAvg += (Math.min(cpuMs, 60) - this.cpuAvg) * 0.04;
+    this.ftAvg += (Math.min(ms, 45) - this.ftAvg) * 0.04;
+    if (ms >= 5 && ms < this.winMin) this.winMin = ms;
+    this.runT += real; if (this.runT < 8) return; // первые секунды — компиляция шейдеров и подгрузка, не нагрузка
     this.dynT += real; if (this.dynT < 2) return;
     const dtCheck = this.dynT; this.dynT = 0; this.dynHold = Math.max(0, this.dynHold - dtCheck);
+    // период развёртки дисплея: самый короткий интервал за окно; вниз — сразу, вверх — очень медленно (чтобы просадка не сошла за «частоту экрана»)
+    if (this.winMin < this.refreshMs) this.refreshMs = Math.max(5, this.winMin); else if (this.winMin < 40) this.refreshMs += (this.winMin - this.refreshMs) * 0.02;
+    this.winMin = 1e9;
+    const B = Math.max(16.7, this.refreshMs), gpu = perf.gpu, timed = gpu.supported && gpu.has;
+    const cpuFree = this.cpuAvg < this.ftAvg * 0.8; // кадр упёрся не в процессор
+    const down = timed ? gpu.total > B * 0.95 : this.ftAvg > B * 1.1 && cpuFree;
+    const msaaCut = timed ? gpu.total > B * 1.05 : this.ftAvg > B * 1.2 && cpuFree;
+    const up = timed ? gpu.total < B * 0.72 : this.ftAvg < B * 1.05;
     let s = this.dynScale;
     const floor = Math.max(0.8, Math.min(1, window.devicePixelRatio || 1) / pixelRatioFor(settings.quality));
-    if (this.ftAvg > 18.4 && s > floor + 1e-6) { s = Math.max(floor, +(s - 0.1).toFixed(2)); this.dynHold = Math.min(600, 60 * Math.pow(2, this.dynFlips++)); this.ftAvg = 16.7; }
-    else if (this.ftAvg > 20 && s <= floor + 1e-6 && !this.msaaDrop && settings.quality === 'high') { this.msaaDrop = true; this.post.setSamples(2); this.dynHold = 120; this.ftAvg = 16.7; this.resize(); return; }
-    else if (this.ftAvg < 17.6 && s < 1 && this.dynHold <= 0) s = Math.min(1, +(s + 0.1).toFixed(2));
+    if (down && s > floor + 1e-6) { s = Math.max(floor, +(s - 0.1).toFixed(2)); this.dynHold = Math.min(600, 60 * Math.pow(2, this.dynFlips++)); this.ftAvg = B; }
+    else if (msaaCut && s <= floor + 1e-6 && !this.msaaDrop && settings.quality === 'high') { this.msaaDrop = true; this.post.setSamples(2); this.dynHold = 120; this.ftAvg = B; this.resize(); return; }
+    else if (up && s < 1 && this.dynHold <= 0) s = Math.min(1, +(s + 0.1).toFixed(2));
     if (s !== this.dynScale) { this.dynScale = s; this.renderer.setPixelRatio(this.curPR()); this.resize(); }
   }
   applySettings() {
@@ -340,19 +360,28 @@ export class Game {
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
     this.renderer.info.reset();
-    const tR = perf.t(); if (perf.enabled) perf.gpu.begin();
+    // единственный за кадр пересчёт матриц всей сцены; дальше все проходы (отражение, тени, основной, SSAO) читают готовые матрицы
+    this.scene.updateMatrixWorld();
+    const tR = perf.t();
+    // GPU-таймер: полная панель (F3) — по проходам; иначе один «лёгкий» запрос на весь кадр — нужен адаптивному разрешению
+    const lite = !perf.enabled && perf.gpu.supported;
+    if (perf.enabled) perf.gpu.begin(); else if (lite) { perf.gpu.begin(); perf.gpu.push('frame'); }
     if (this.usePost && this.world) {
       const t0 = perf.t(); perf.gpuPush('reflect');
-      this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality); // отражение воды (только если вода в кадре)
+      // отражение воды (только если вода в кадре); если в этом кадре обновляется карта теней — отражение по возможности сдвигается на соседний кадр
+      this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality, this.sun.shadow.needsUpdate);
       perf.gpuPop(); perf.add(S.Reflect, t0);
     }
     if (this.usePost) { this.post.farK = smooth(38, 92, this.cam.dist); this.post.setShocks(this.shock.forPost()); this.post.render(dt); }
     else { const t0 = perf.t(); perf.gpuPush('scene'); this.renderer.render(this.scene, this.camera); perf.gpuPop(); perf.add(S.Scene, t0); }
-    if (perf.enabled) perf.gpu.end();
+    if (perf.enabled) perf.gpu.end(); else if (lite) { perf.gpu.pop(); perf.gpu.end(); }
     perf.add(S.Render, tR);
   }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
-  emit() { this.version++; this.listeners.forEach(f => f()); }
+  /** Явное обновление интерфейса (действие игрока, событие): перерисовываются все подписчики. */
+  emit() { this.version++; this.evVersion++; this.listeners.forEach(f => f()); }
+  /** Периодический «пульс» (4 раза в секунду): подписчики useGame перерисуются, а компоненты с подписью (useGameSig) — только если изменилось то, что они показывают. */
+  tick() { this.version++; this.listeners.forEach(f => f()); }
 
   /* ---------- иконки зданий (рендер 3D-моделей) ---------- */
   makeIcons() {
@@ -1265,9 +1294,15 @@ export class Game {
   updateCamera(dt: number) {
     const c = this.cam;
     const k = Math.min(1, dt * 9);
-    c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
     c.td = clamp(c.td, CAM_MIN_DIST, CAM_MAX_DIST);
+    c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
     c.dist += (c.td - c.dist) * k; c.yaw += (c.ty - c.yaw) * k; c.pitch += (c.tp - c.pitch) * k;
+    /* Экспоненциальное сглаживание само не доходит до цели: «хвост» тянулся больше секунды, и всё это время камера считалась движущейся —
+       сдвигалась сетка карты теней, лес пересчитывал видимость, отражение воды шло каждый кадр. Когда остаток меньше доли пикселя — прижимаем к цели. */
+    if (Math.abs(c.tx - c.x) < 0.004 && Math.abs(c.tz - c.z) < 0.004) { c.x = c.tx; c.z = c.tz; }
+    if (Math.abs(c.td - c.dist) < 0.0015 * c.td) c.dist = c.td;
+    if (Math.abs(c.ty - c.yaw) < 0.00012) c.yaw = c.ty;
+    if (Math.abs(c.tp - c.pitch) < 0.00012) c.pitch = c.tp;
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
     this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
@@ -1403,7 +1438,12 @@ export class Game {
     const tW = perf.t();
     // удаляем мёртвых после анимации (новый массив — только когда кто-то реально ушёл, а не на каждом шаге)
     let anyGone = false;
-    for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; anyGone = true; }
+    for (const u of this.units) {
+      if (!u.dead) continue;
+      if (!u.flags.corpse) { if (u.deadT > 4) { this.scene.remove(u.group); u.dispose(); (u as any).gone = true; anyGone = true; } }
+      // «вечный» труп (обстановка обучения): после того как отрисовка уложила его в позу — выводим из общего списка юнитов: ИИ, сетка соседей, анимация и поиск целей его больше не перебирают
+      else if (u.flags._posed) { this.corpses.push(u); (u as any).gone = true; anyGone = true; }
+    }
     if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
     for (const b of this.buildings) this.updateBuilding(b, dt);
     updateCamp(this, dt);
@@ -1600,7 +1640,8 @@ export class Game {
     const real = Math.min(0.1, this.clock.getDelta());
     // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
     if (this.hideScene) { perf.idle(); return; }
-    const pf0 = perf.frameStart(performance.now());
+    const tCpu0 = performance.now();
+    const pf0 = perf.frameStart(tCpu0);
     /* Пока экран загрузки не снят, камера не должна никуда «ехать»: к первому показанному кадру она стоит ровно на своей цели
        (иначе после входа в град вид плавно съезжал от стартовой точки / от недосчитанного положения из сохранения — «камера летит вверх»),
        а мышь считается «не показывавшейся», пока игрок сам её не двинет (см. Input.mouse.seen). */
@@ -1633,9 +1674,9 @@ export class Game {
     this.updateShadowSchedule(real);
     this.renderFrame(real);
     if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать
-    this.adaptRes(real);
+    this.adaptRes(real, performance.now() - tCpu0);
     this.uiT += real;
-    if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
+    if (this.uiT > 0.25) { this.uiT = 0; this.tick(); }
     perf.frameEnd(pf0);
   };
   visuals(real: number, sdt: number) {
@@ -1658,7 +1699,7 @@ export class Game {
     this.world.update(this.time);
     perf.add(S.World, tWo);
     const tTr = perf.t();
-    this.world.trampleUpdate(real, this.units, this.cam.x, this.cam.z); // юниты пригибают траву и цветы
+    this.world.trampleUpdate(real, this.units, this.cam.x, this.cam.z, this.renderer); // юниты пригибают траву и цветы
     perf.add(S.Flora, tTr);
     const tVp = perf.t();
     this.villagePaths.tick(this, real); // тропы между домами проступают со временем
@@ -1682,6 +1723,10 @@ export class Game {
       if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
     const tU = perf.t(), al = this.alpha;
+    // Как далеко от юнита может упасть его тень: длина тени ≈ высота × (горизонталь / вертикаль) направления на солнце. Нужна, чтобы юнит чуть за краем кадра
+    // не пропадал вместе с тенью, которая в кадр заходит. Если тени выключены — 0.
+    _tv.subVectors(this.sun.position, this.sun.target.position);
+    const shReach = this.sun.castShadow ? Math.min(4, Math.hypot(_tv.x, _tv.z) / Math.max(0.12, _tv.y)) : 0;
     for (const u of this.units) {
       // положение для отрисовки: при фиксированном шаге — между состоянием до и после последнего шага; телепорт (> 3 ед. за шаг) не «растягиваем»
       let rx = u.x, ry = u.y, rz = u.z, rr = u.rot;
@@ -1696,8 +1741,20 @@ export class Game {
       u.rx = rx; u.ry = ry; u.rz = rz; u.rr = rr;
       u.group.position.set(rx, ry, rz);
       u.group.rotation.y = rr;
+      /* Отсечение по кадру для людей на скелете (у них frustumCulled выключен): в кадре — рисуем везде; вне кадра, но тень может упасть в кадр — только в карту
+         теней (слой SHADOW_LAYER); иначе не рисуем совсем. Раньше такой юнит уходил на GPU во всех трёх проходах. Звери и прочие — обычные меши, их отсекает three.js. */
+      const setCull = u.parts.setCull;
+      if (setCull) {
+        _sph.center.set(rx, ry + u.bodyH * 0.5, rz); _sph.radius = u.bodyH * 0.8 + 3;
+        let mode = 2;
+        if (u.group.visible) {
+          if (fr.intersectsSphere(_sph)) mode = 0;
+          else if (shReach > 0) { _sph.radius += u.bodyH * shReach; if (fr.intersectsSphere(_sph)) mode = 1; }
+        }
+        setCull(mode);
+      }
       if (u.dead) {
-        if (u.flags.corpse) u.deadT = 1; else u.deadT += sdt; // павшие на берегу лежат вечно
+        if (u.flags.corpse) u.deadT = 1; else u.deadT += sdt; // павшие на берегу лежат вечно (уложены один раз — дальше вне списка, см. step)
         const dk = Math.max(0.3, u.bodyH / 2.5), cbk = u.cb;
         if (cbk.phase === 'dying') {
           // погиб в бою: люди падают клипом смерти (боевая система), звери и Хозяин Рощи — процедурно (cb.fall)
@@ -1714,6 +1771,7 @@ export class Game {
           u.parts.root.position.y = -Math.max(0, u.deadT - 2.4) * 0.4 * dk + (k * 0.12 * dk);
           u.parts.root.position.x = k * 0.3 * dk;
           if (u.deadT < 1) dyn = true;
+          else if (u.flags.corpse) u.flags._posed = true; // поза «лежит» применена — дальше труп неподвижен
         }
         continue;
       }

@@ -57,14 +57,21 @@ class GpuTimer {
   ms: Record<string, number> = {}; total = 0; has = false; disjoint = 0;
 
   init(renderer: THREE.WebGLRenderer) {
-    if (this.gl) return;
     try {
       const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (this.gl === gl) return;
+      if (this.gl) this.reset(); // новая партия — новый WebGL-контекст: запросы прежнего недействительны
       if (!gl || typeof (gl as any).createQuery !== 'function') { this.reason = 'нужен WebGL2'; return; }
       const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
       if (!ext) { this.reason = 'браузер не даёт EXT_disjoint_timer_query_webgl2'; return; }
       this.gl = gl; this.ext = ext; this.supported = true; this.reason = '';
     } catch (e) { this.reason = String(e); }
+  }
+  /** Забыть контекст и все запросы (смена игры / выход в меню) */
+  reset() {
+    this.gl = null; this.ext = null; this.supported = false; this.reason = 'не инициализировано';
+    this.cur = null; this.stack.length = 0; this.pool.length = 0; this.pending.length = 0; this.frames.clear(); this.open = false;
+    this.ms = {}; this.total = 0; this.has = false;
   }
   private sw(label: string | null) {
     const gl = this.gl!, ext = this.ext;
@@ -169,7 +176,7 @@ class Perf {
     if (!this.installed) { this.installed = true; window.addEventListener('keydown', this.onKey, true); (window as any).__velesPerf = this; (window as any).__velesOpt = opt; }
     if (this.enabled) this.gpu.init(g.renderer);
   }
-  detach(g: Game) { if (this.game === g) { this.game = null; this.hide(); } }
+  detach(g: Game) { if (this.game === g) { this.game = null; this.hide(); this.gpu.reset(); } }
   private installed = false;
   private onKey = (e: KeyboardEvent) => {
     if (e.code === 'F3') { e.preventDefault(); e.stopPropagation(); this.toggle(); }

@@ -1337,8 +1337,8 @@ export class World {
     this.underwater?.update(t, dt, this.waterU.uIce.value);
   }
   /** Проход отражения воды: вызывается раз в кадр перед основным рендером (game.renderFrame). */
-  reflectPass(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, fr: THREE.Frustum, camDist: number, quality: string) {
-    this.waterRefl.render(renderer, this.scene, camera, fr, [this.water, this.underwater.group], camDist, quality);
+  reflectPass(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, fr: THREE.Frustum, camDist: number, quality: string, shadowBusy = false) {
+    this.waterRefl.render(renderer, this.scene, camera, fr, [this.water, this.underwater.group], camDist, quality, shadowBusy);
   }
 
   /* ---------- особые места ---------- */
@@ -1724,14 +1724,14 @@ export class World {
     }
   }
   /** Юниты пригибают траву: каждый кадр «штампуют» след в карту пригибания, трава сама распрямляется. */
-  trampleUpdate(dt: number, units: { x: number; z: number; rot: number; state: string; dead: boolean; bodyH: number; group: THREE.Object3D }[], camX: number, camZ: number) {
+  trampleUpdate(dt: number, units: { x: number; z: number; rot: number; state: string; dead: boolean; bodyH: number; group: THREE.Object3D }[], camX: number, camZ: number, renderer?: THREE.WebGLRenderer) {
     for (const u of units) {
       if (u.dead || !u.group.visible) continue;
       if (Math.abs(u.x - camX) > 90 || Math.abs(u.z - camZ) > 90) continue;
       const moving = u.state === 'walk';
       this.trample.stamp(u.x, u.z, Math.sin(u.rot), Math.cos(u.rot), clamp(0.32 + u.bodyH * 0.2, 0.5, 1.3), moving ? 1 : 0.6);
     }
-    this.trample.update(dt);
+    this.trample.update(dt, renderer);
     this.snowTracks.update(dt, units, SNOW_U.value, camX, camZ); // следы на снегу
   }
 

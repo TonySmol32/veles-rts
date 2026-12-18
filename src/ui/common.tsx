@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createElement, memo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Wheat, TreePine, Mountain, Pickaxe, Coins, Hexagon, PawPrint, Sparkles, Hammer } from 'lucide-react';
 import type { Game } from '../game/game';
@@ -10,9 +10,22 @@ import { RES_LIST, type Cost, type Res } from '../game/defs';
 import { PORTRAITS } from '../game/portraits';
 const { woman, woodcutter, hunter, druzhinnik, volkhv, bogatyr, leshy, wolf, bear, bandit } = PORTRAITS;
 
+/** Полная подписка: перерисовка при каждом «пульсе» интерфейса (4 раза в секунду) и при явном g.emit(). Для окон, которые открыты редко и целиком живые. */
 export function useGame(g: Game) {
   useSyncExternalStore(g.subscribe, () => g.version);
   return g;
+}
+/** Подписка «по подписи»: компонент перерисуется при явном g.emit() (действие игрока, событие) и на «пульсе» — только если изменилась строка sig(),
+ *  то есть то, что он реально показывает. Раньше весь HUD целиком перерисовывался 4 раза в секунду независимо от того, менялось ли что-то. */
+export function useGameSig(g: Game, sig: () => string) {
+  useSyncExternalStore(g.subscribe, () => g.evVersion + '|' + sig());
+  return g;
+}
+/** Оболочка «живого» компонента: он подписан сам (на каждый пульс) и не перерисовывается из-за перерисовки родителя. Для панелей, которые показывают много меняющихся данных. */
+export function live<P extends { g: Game }>(C: ComponentType<P>) {
+  const L = memo(function Live(p: P) { useGame(p.g); return createElement(C, p); });
+  L.displayName = `Live(${C.displayName || C.name || 'C'})`;
+  return L;
 }
 
 const IMG: Record<string, string> = { woman, woodcutter, hunter, druzhinnik, volkhv, bogatyr, leshy, wolf, bear, bandit };

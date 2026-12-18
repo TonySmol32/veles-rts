@@ -11,6 +11,8 @@ import * as THREE from 'three';
    ===================================================================== */
 const RES = 3;
 const NEUTRAL = 128;
+/** сторона плитки «грязной» области, текселей: на видеокарту уходят только плитки, где трава менялась в этом кадре */
+const TILE = 32;
 
 const flat = new THREE.DataTexture(new Uint8Array([NEUTRAL, NEUTRAL]), 1, 1, THREE.RGFormat, THREE.UnsignedByteType);
 flat.needsUpdate = true;
@@ -61,6 +63,12 @@ export class Trample {
   private act: Uint8Array; private list: number[] = [];
   private tex: THREE.DataTexture;
   private dirty = false;
+  /* Раньше при любом изменении текстура (≈ 480×330×2 байта) заливалась на GPU целиком — каждый кадр, пока хоть где-то трава примята или распрямляется.
+     Теперь отслеживаем «грязные» плитки 32×32 и дозаливаем только их (renderer.copyTextureToTexture из «теневой» копии без своей GPU-версии).
+     Полная заливка — один раз при создании (и если рендерера под рукой нет). */
+  private tilesX: number; private tilesY: number; private tileDirty: Uint8Array;
+  private src: THREE.DataTexture; private uploaded = false;
+  private box = new THREE.Box2(); private at = new THREE.Vector2();
 
   constructor(W: number, H: number) {
     this.w = W * RES; this.h = H * RES;
@@ -70,6 +78,9 @@ export class Trample {
     const t = new THREE.DataTexture(this.data, this.w, this.h, THREE.RGFormat, THREE.UnsignedByteType);
     t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
     this.tex = t;
+    this.src = new THREE.DataTexture(this.data, this.w, this.h, THREE.RGFormat, THREE.UnsignedByteType); // только источник данных, на GPU сама не попадает
+    this.src.unpackAlignment = 1;
+    this.tilesX = Math.ceil(this.w / TILE); this.tilesY = Math.ceil(this.h / TILE); this.tileDirty = new Uint8Array(this.tilesX * this.tilesY);
     TRAMPLE_U.uBendTex.value = t; TRAMPLE_U.uBendSz.value.set(1 / W, 1 / H);
   }
 
@@ -88,22 +99,39 @@ export class Trample {
       this.vx[k] = px * s; this.vz[k] = pz * s;
       this.data[k * 2] = NEUTRAL + Math.round(px * s * 127); this.data[k * 2 + 1] = NEUTRAL + Math.round(pz * s * 127);
       if (!this.act[k]) { this.act[k] = 1; this.list.push(k); }
+      this.tileDirty[((j / TILE) | 0) * this.tilesX + ((i / TILE) | 0)] = 1;
       this.dirty = true;
     }
   }
 
   /** Трава распрямляется; текстура обновляется только когда что-то менялось */
-  update(dt: number) {
+  update(dt: number, renderer?: THREE.WebGLRenderer) {
     if (this.list.length) {
-      const k = Math.exp(-dt / 2.1), L = this.list; let n = 0;
+      const k = Math.exp(-dt / 2.1), L = this.list, W = this.w; let n = 0;
       for (let q = 0; q < L.length; q++) {
         const c = L[q]; let x = this.vx[c] * k, z = this.vz[c] * k;
+        this.tileDirty[Math.floor(c / W / TILE) * this.tilesX + Math.floor((c % W) / TILE)] = 1;
         if (Math.abs(x) + Math.abs(z) < 0.02) { x = z = 0; this.act[c] = 0; this.data[c * 2] = this.data[c * 2 + 1] = NEUTRAL; }
         else { L[n++] = c; this.data[c * 2] = NEUTRAL + Math.round(x * 127); this.data[c * 2 + 1] = NEUTRAL + Math.round(z * 127); }
         this.vx[c] = x; this.vz[c] = z;
       }
       L.length = n; this.dirty = true;
     }
-    if (this.dirty) { this.tex.needsUpdate = true; this.dirty = false; }
+    if (!this.dirty) return;
+    this.dirty = false;
+    if (!renderer || !this.uploaded) { this.tex.needsUpdate = true; this.uploaded = !!renderer; this.tileDirty.fill(0); return; } // первая (или без рендерера — каждая) заливка — целиком
+    // дозаливка грязных плиток; соседние в строке склеиваются в одну область
+    const tx = this.tilesX, B = this.box, A = this.at;
+    for (let ty = 0; ty < this.tilesY; ty++) {
+      for (let x = 0; x < tx; x++) {
+        if (!this.tileDirty[ty * tx + x]) continue;
+        let e = x; while (e + 1 < tx && this.tileDirty[ty * tx + e + 1]) e++;
+        for (let q = x; q <= e; q++) this.tileDirty[ty * tx + q] = 0;
+        B.min.set(x * TILE, ty * TILE); B.max.set(Math.min(this.w, (e + 1) * TILE), Math.min(this.h, (ty + 1) * TILE));
+        A.set(B.min.x, B.min.y);
+        renderer.copyTextureToTexture(this.src, this.tex, B, A);
+        x = e;
+      }
+    }
   }
 }

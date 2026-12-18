@@ -92,7 +92,7 @@ export class Unit {
     this.group.userData.unit = this;
   }
   buildModel() {
-    if (this.parts) this.group.remove(this.parts.root);
+    if (this.parts) { this.group.remove(this.parts.root); this.parts.rig?.dispose(); } // старый скелет — на выброс: освобождаем его костную текстуру
     const k = this.kind;
     if (k === 'villager') this.parts = makeVillagerModel(this.prof, this.seed, this.female);
     else if (k === 'leshy') this.parts = makeLeshy();
@@ -109,6 +109,8 @@ export class Unit {
     this.bar.scale.setScalar(k === 'leshy' ? 1.2 : k === 'totem' ? 1.5 : 0.7);
     if (this.carry) setCarry(this.parts, this.carry.res);
   }
+  /** Юнит окончательно уходит из игры: снимаем с него то, что не освобождается само (костная текстура скелета). */
+  dispose() { this.parts?.rig?.dispose(); }
   setKind(kind: string) {
     this.kind = kind; this.def = UDEFS[kind];
     const frac = this.hp / this.maxHp;

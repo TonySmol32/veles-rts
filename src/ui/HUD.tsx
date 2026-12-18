@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
 import { requestReturnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
-import { CostRow, ResIcon, fmtRate } from './common';
+import { CostRow, ResIcon, fmtRate, live, useGameSig } from './common';
 import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake, EyeOff } from 'lucide-react';
 import { OrnBand, SvgDefs } from './MainMenu';
 import { DialogueBox } from './DialogueBox';
@@ -19,7 +19,7 @@ interface TopBarProps {
 }
 
 /** Одна компактная карточка на всю ширину: время и сезон · ресурсы · население и воины · земли и дипломатия */
-export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes, popOpen, landsOpen, dipOpen }: TopBarProps) {
+function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes, popOpen, landsOpen, dipOpen }: TopBarProps) {
   const SI = SEASON_ICON[g.season], col = SEASON_COLOR[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
@@ -85,8 +85,20 @@ export function TopBar({ g, parties, onMenu, onRes, onPop, onLands, onDip, openR
   );
 }
 
+/** Верхняя панель перерисовывается, только когда изменилось показанное: минуты игрового времени, значения ресурсов, население и т. п. */
+export const TopBar = memo(function TopBar(p: TopBarProps) {
+  const g = p.g;
+  useGameSig(g, () => {
+    const h = g.hour;
+    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}`;
+    for (const r of RES_LIST) k += `|${Math.floor(g.res[r.id])}:${Math.floor(g.cap[r.id])}:${fmtRate(g.rate[r.id])}`;
+    return k;
+  });
+  return <TopBarView {...p} />;
+});
+
 /** Тонкая полоска управления временем — над миникартой */
-export function SpeedStrip({ g }: { g: Game }) {
+function SpeedStripView({ g }: { g: Game }) {
   return (
     <div className="strip pointer-events-auto">
       <button className={g.paused ? 'on' : ''} title="Пауза (P)" onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}</button>
@@ -96,8 +108,13 @@ export function SpeedStrip({ g }: { g: Game }) {
   );
 }
 
+export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
+  useGameSig(g, () => `${g.paused}|${g.speed}`);
+  return <SpeedStripView g={g} />;
+});
+
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
-export function Objectives({ g }: { g: Game }) {
+function ObjectivesView({ g }: { g: Game }) {
   if (MAPCFG.sandbox) return <SandboxObjectives g={g} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
@@ -158,7 +175,20 @@ function MissionObjectives({ g }: { g: Game }) {
   );
 }
 
-export function Notices({ g, max = 8 }: { g: Game; max?: number }) {
+/** Подпись целей: что выполнено и что видно (задания открывает сюжет), плюс условия победы */
+export const Objectives = memo(function Objectives({ g }: { g: Game }) {
+  useGameSig(g, () => {
+    let k = `${g.stageIdx}|`;
+    for (const st of g.objectives) for (const it of st.items) k += `${it.done ? 1 : 0}${it.vis === false ? 0 : 1}${it.gated ? 1 : 0}${it.text.length},`;
+    if (!MAPCFG.sandbox && !MAPCFG.tutorial) for (const v of VICTORY) k += v.check(g) ? 'v' : 'x';
+    return k;
+  });
+  return <ObjectivesView g={g} />;
+});
+
+/** Уведомления живут по собственному таймеру (раз в 500 мс), поэтому от пульса интерфейса не зависят */
+export const Notices = memo(NoticesView);
+function NoticesView({ g, max = 8 }: { g: Game; max?: number }) {
   const [, force] = useState(0);
   useEffect(() => { const id = setInterval(() => force(x => x + 1), 500); return () => clearInterval(id); }, []);
   const now = performance.now();
@@ -177,7 +207,11 @@ export function Notices({ g, max = 8 }: { g: Game; max?: number }) {
 }
 
 /** Красное уведомление «На вас напали!»: висит сверху по центру, пока на нашей земле есть враги. Клик — камера к врагам. */
-export function AttackAlert({ g, compact = false }: { g: Game; compact?: boolean }) {
+export const AttackAlert = memo(function AttackAlert({ g, compact = false }: { g: Game; compact?: boolean }) {
+  useGameSig(g, () => `${g.started}|${g.over}|${g.invaders.length}|${g.invaders.length ? g.invaderText : ''}`);
+  return <AttackAlertView g={g} compact={compact} />;
+});
+function AttackAlertView({ g, compact = false }: { g: Game; compact?: boolean }) {
   if (!g.started || g.over || !g.invaders.length) return null;
   return (
     <button type="button" className={`attack-alert pointer-events-auto ${compact ? 'compact' : ''}`} onClick={() => g.focusInvaders()} title="Нажмите, чтобы перейти к врагам на вашей земле">
@@ -189,7 +223,7 @@ export function AttackAlert({ g, compact = false }: { g: Game; compact?: boolean
 }
 
 /** Событие в виде диалога: говорит крестьянин / посланец / Хозяин Рощи, внизу — варианты ответа. Камера не двигается, игра ждёт ответа. */
-export function EventDialog({ g, ev, dock = false }: { g: Game; ev: GameEvent; dock?: boolean }) {
+function EventDialogView({ g, ev, dock = false }: { g: Game; ev: GameEvent; dock?: boolean }) {
   const opts = ev.options.map((o, i) => ({
     label: o.label, sub: o.sub, cost: o.need ? <CostRow cost={o.need} g={g} /> : undefined,
     disabled: !!o.need && !g.canAfford(o.need), onPick: () => resolveEvent(g, ev, i),
@@ -198,7 +232,7 @@ export function EventDialog({ g, ev, dock = false }: { g: Game; ev: GameEvent; d
   return <DialogueBox key={ev.id} who={ev.who!} name={ev.name} kicker={ev.title} text={ev.text} options={opts} bottom={bottom} dock={dock} />;
 }
 
-export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
+function EventCardView({ g, ev }: { g: Game; ev: GameEvent }) {
   if (ev.who) return <EventDialog g={g} ev={ev} />;
   const left = ev.expire !== undefined ? Math.max(0, ev.expire - g.time) : null;
   const tone = { good: '#7ee08a', bad: '#ff8a6a', neutral: '#e8c26a', mystic: '#b8a8ff' }[ev.kind];
@@ -227,7 +261,7 @@ export function EventCard({ g, ev }: { g: Game; ev: GameEvent }) {
   );
 }
 
-export function PlacementBanner({ g }: { g: Game }) {
+function PlacementBannerView({ g }: { g: Game }) {
   const p = g.input.placing; if (!p) return null;
   return (
     <div className="panel panel-slim pointer-events-none px-4 py-1.5 text-center text-xs">
@@ -265,7 +299,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   );
 }
 
-export function EndScreen({ g }: { g: Game }) {
+function EndScreenView({ g }: { g: Game }) {
   const win = g.over === 'win';
   const s = g.stats;
   const mins = Math.floor(g.time / 60), secs = Math.floor(g.time % 60);
@@ -301,3 +335,9 @@ export function EndScreen({ g }: { g: Game }) {
   );
 }
 
+
+/* Редкие, но «живые» окна подписаны сами (см. live в common.tsx): родитель их не перерисовывает, они обновляются на каждый пульс, пока показаны */
+export const EventDialog = live(EventDialogView);
+export const EventCard = live(EventCardView);
+export const PlacementBanner = live(PlacementBannerView);
+export const EndScreen = live(EndScreenView);

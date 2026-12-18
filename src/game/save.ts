@@ -154,8 +154,9 @@ export function applySave(g: Game, d: SaveData): void {
   if (!d || d.v !== SAVE_VERSION) throw new Error('Неизвестная версия сохранения');
   const sc = g.scene;
   // 1. убрать стартовый мир
-  for (const u of g.units) { sc.remove(u.group); releaseName(u.name); }
-  g.units = []; g.campDead = [];
+  for (const u of g.units) { sc.remove(u.group); u.dispose(); releaseName(u.name); }
+  for (const u of g.corpses) { sc.remove(u.group); u.dispose(); }
+  g.units = []; g.corpses = []; g.campDead = [];
   for (const b of g.buildings) sc.remove(b.group);
   clearCamp(g);
   g.buildings = []; g.occ.fill(0); g.wallSlots.clear();

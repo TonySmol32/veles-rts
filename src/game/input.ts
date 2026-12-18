@@ -242,7 +242,7 @@ export class Input {
       const grp = makeBuildingModel(id);
       if (grp.userData.standin) return null; // GLB ещё не загружен — заглушку не запоминаем
       // плоские «накладки» (пятно света от окон на земле) и стёкла окон в призрак не берём: иначе они красятся в цвет призрака; свет не нужен
-      const drop: THREE.Object3D[] = []; grp.traverse(o => { if (o.userData.flat || o.userData.glass || (o as THREE.Light).isLight) drop.push(o); });
+      const drop: THREE.Object3D[] = []; grp.traverse(o => { if (o.userData.flat || o.userData.glass || o.userData.shadowTwin || (o as THREE.Light).isLight) drop.push(o); });
       drop.forEach(o => o.parent?.remove(o));
       grp.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = ghostOk; m.castShadow = false; m.receiveShadow = false; } });
       grp.userData = {};

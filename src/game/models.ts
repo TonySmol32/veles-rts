@@ -146,6 +146,8 @@ export interface Parts {
   rig?: Rig; carry?: THREE.Group; legs4?: THREE.Group[]; tail?: THREE.Object3D; tool?: string; skirt?: THREE.Object3D; quad?: boolean; glow?: THREE.Object3D;
   /** уровень детализации (0 — полный, 1 — тело ~700 тр. без аксессуаров, 2 — спрайт); есть только у людей на скелете */
   setLod?: (level: number) => void;
+  /** отсечение по кадру (только скелетные тела): 0 — рисуется везде, 1 — только в карту теней, 2 — не рисуется */
+  setCull?: (mode: number) => void;
 }
 export interface HumanOpts {
   shirt: string; pants: string; skin?: string; hat?: string; hatKind?: string; tool?: string; female?: boolean; beard?: string; hair?: string;

@@ -4,7 +4,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { gltfOf } from './assets';
 import { add, boxG, buildTool, coneG, cylG, makeCarry, sphG, type HumanOpts, type Parts } from './models';
 import { rng } from './util';
-import { simplifyGeometry, UNIT_LOD1_TRIS } from './lod';
+import { simplifyGeometry, UNIT_LOD1_TRIS, SHADOW_LAYER } from './lod';
 
 /* =====================================================================
    Крестьяне из krestyan.glb (муж.) и krestyan2.glb (жен.) — скелет Mixamo.
@@ -358,6 +358,14 @@ export class Rig {
     if (this.items.bucket) this.items.bucket.visible = a === 'bucket';
   }
   constructor(public d: CharData, root: THREE.Object3D, public tool?: string, public combat = false) { this.mixer = new THREE.AnimationMixer(root); }
+  /** Освобождает то, что держит юнит вне общих кэшей: кэш миксера и костную текстуру скелета (создаётся при первой отрисовке — иначе утекает на каждого погибшего / пересобранного юнита).
+   *  Геометрии и материалы общие, их не трогаем. */
+  dispose() {
+    this.mixer.stopAllAction();
+    const m = this.model;
+    if (m) { this.mixer.uncacheRoot(m); m.traverse(o => { const sk = (o as THREE.SkinnedMesh).skeleton; if (sk) sk.dispose(); }); }
+    this.acts.clear(); this.cur = null;
+  }
   play(key: string, ts: number) {
     let a = this.acts.get(key);
     if (!a) { a = this.mixer.clipAction(clipFor(this.d, key)); a.setLoop(THREE.LoopRepeat, Infinity); this.acts.set(key, a); }
@@ -464,6 +472,10 @@ function buildHat(kind: string, hc: string, g: THREE.Group) {
 function buildArmor(g: THREE.Group, kind: 'mail') { void kind; add(g, oCyl(0.3, 0.33, 0.58, 24), pm('#8f98a4', 0.45, 0.6), 0, 0, 0).scale.set(1.05, 1, 0.82); add(g, oCyl(0.31, 0.3, 0.22, 24), pm('#a9b2be', 0.32, 0.7), 0, 0.2, 0).scale.set(1.05, 1, 0.84); add(g, tor(0.29, 0.03, 20), pm('#6a7480', 0.4, 0.7), 0, -0.27, 0).rotation.x = Math.PI / 2; }
 
 /* ---------------- LOD2: спрайты ---------------- */
+/* «Двойник» для тени вблизи рисуется ТОЛЬКО в карту теней: он лежит на слое SHADOW_LAYER, который основная камера и камера отражения воды не видят,
+   а камера теней (см. Game: sun.shadow.camera.layers.enable) — видит. Раньше он рисовался невидимым материалом (colorWrite: false) в основном проходе
+   и в отражении воды — впустую, но с полным скиннингом. */
+const SHADOW_MASK = 1 << SHADOW_LAYER;
 const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 let figTex: THREE.CanvasTexture | null = null;
 function figure() {
@@ -508,7 +520,7 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
     lo = new THREE.SkinnedMesh(d.lowGeo, mat);
     lo.position.copy(hiMesh.position); lo.quaternion.copy(hiMesh.quaternion); lo.scale.copy(hiMesh.scale);
     lo.bind(hiMesh.skeleton, hiMesh.bindMatrix);
-    lo.frustumCulled = false; lo.receiveShadow = true; lo.castShadow = true; lo.visible = false;
+    lo.frustumCulled = false; lo.receiveShadow = true; lo.castShadow = true; lo.visible = false; lo.layers.mask = SHADOW_MASK;
     hiMesh.parent.add(lo);
   }
   /** всё, что надето и носится (шапки, орудия, броня, щиты, плащи, колчаны, фартуки, груз) — на LOD1+ не рисуется */
@@ -580,20 +592,33 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   // LOD2: плоский спрайт-«силуэт» цвета рубахи (дальше ~80 ед. фигурка — несколько пикселей; скелет не анимируется)
   const spr = new THREE.Sprite(spriteMat(o.shirt ?? '#9a8a6a')); spr.center.set(0.5, 0); spr.scale.set(0.72, 1.95, 1); spr.visible = false; root.add(spr);
   let level = -1;
+  /** режим отсечения: 0 — рисуется везде; 1 — только в карту теней (сам юнит вне кадра, но его тень может падать в кадр); 2 — не рисуется вовсе */
+  let cull = 0, shadowOnly = false;
   const setLod = (l: number) => {
     if (l === level) return; level = l;
     if (lo) {
       hiMesh!.visible = l === 0; hiMesh!.castShadow = false;
-      lo.visible = l <= 1; lo.castShadow = l <= 1; lo.material = l === 0 ? SHADOW_ONLY : mat; // вблизи «двойник» только отбрасывает тень, на экран не рисуется
+      lo.visible = l <= 1; lo.castShadow = l <= 1; lo.material = l === 0 ? SHADOW_ONLY : mat;
+      lo.layers.mask = shadowOnly || l === 0 ? SHADOW_MASK : 1; // вблизи «двойник» только отбрасывает тень (слой карты теней), на экран не рисуется
     } else if (hiMesh) { hiMesh.visible = l <= 1; hiMesh.castShadow = l <= 1; }
     for (const g of acc) g.visible = l === 0;
     spr.visible = l === 2;
   };
   setLod(0);
+  /* Отсечение юнита по кадру. У тел на скелете frustumCulled выключен (границы анимированной сетки у three.js неточны), поэтому без этого
+     каждый юнит на карте уходил на GPU в трёх проходах (тени, отражение воды, основной) — даже далеко за краем экрана. */
+  const setCull = (c: number) => {
+    if (c === cull) return; cull = c; root.visible = c !== 2;
+    const so = c === 1;
+    if (so === shadowOnly || c === 2) return;
+    shadowOnly = so;
+    root.traverse(o => { if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite) o.layers.mask = so ? SHADOW_MASK : 1; });
+    if (lo) lo.layers.mask = so || level === 0 ? SHADOW_MASK : 1;
+  };
   const dummy = () => new THREE.Group();
   const rig = new Rig(d, model, o.tool, !!o.combat); rig.model = model;
   rig.items = { main: mainTool ?? undefined, torch: torchG, bucket: bucketG };
-  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod };
+  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod, setCull };
 }
 
 export const HAIR_PALETTE = ['#6a4424', '#6a4424', '#2a1d14', '#171210', '#8a5a2c', '#b98a3c', '#d9bb6e', '#a8441c', '#7a2e1e', '#4a3020', '#c9c4b8'];

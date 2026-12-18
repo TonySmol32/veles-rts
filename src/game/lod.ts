@@ -17,12 +17,15 @@ export function initSimplifier(): Promise<void> {
  *  без аксессуаров, ещё дальше — плоский спрайт. */
 export const UNIT_LOD1 = 115, UNIT_LOD2 = 185;
 export const UNIT_LOD1_TRIS = 700;
+/** Слой «рисуется только в карту теней»: основная камера и камера отражения воды его не видят, а камера теней (sun.shadow.camera.layers.enable) — видит.
+ *  На нём лежат упрощённые теневые двойники: юнитов вблизи (rig.ts) и зданий (ниже). */
+export const SHADOW_LAYER = 1;
 
 /**
  * Возвращает упрощённую копию геометрии (~targetTris треугольников) или null, если упростить не вышло.
  * Швы (UV-разрывы, границы) и веса скиннинга учитываются как атрибуты, чтобы сетка не «ломалась» на сгибах.
  */
-export function simplifyGeometry(src: THREE.BufferGeometry, targetTris: number, lockBorder = false): THREE.BufferGeometry | null {
+export function simplifyGeometry(src: THREE.BufferGeometry, targetTris: number, lockBorder = false, maxError = 0.35): THREE.BufferGeometry | null {
   if (!ready) return null;
   try {
     const pos = src.getAttribute('position'), index = src.getIndex(), n = pos.count;
@@ -41,7 +44,7 @@ export function simplifyGeometry(src: THREE.BufferGeometry, targetTris: number, 
       for (let i = 0; i < n; i++) { const b = i * stride + o; A[b] = c.a.getX(i); if (c.a.itemSize > 1) A[b + 1] = c.a.getY(i); if (c.a.itemSize > 2) A[b + 2] = c.a.getZ(i); if (c.a.itemSize > 3) A[b + 3] = c.a.getW(i); }
       o += c.a.itemSize;
     }
-    const [out] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, A, stride, W, null, targetTris * 3, 0.35, lockBorder ? ['LockBorder'] : []);
+    const [out] = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, A, stride, W, null, targetTris * 3, maxError, lockBorder ? ['LockBorder'] : []);
     if (!out.length) return null;
     // компактная перенумерация вершин: берём только те, что остались в индексах
     const remap = new Int32Array(n).fill(-1), keep: number[] = [];
@@ -60,3 +63,58 @@ export function simplifyGeometry(src: THREE.BufferGeometry, targetTris: number, 
     return g;
   } catch (e) { console.warn('simplify failed', e); return null; }
 }
+
+
+/* =====================================================================
+   ТЕНЕВЫЕ «ДВОЙНИКИ» ЗДАНИЙ
+
+   У GLB-зданий 10–47 тысяч треугольников, и раньше все они уходили в карту теней (а карта перерисовывается до 30 раз в секунду).
+   Теперь меши здания сами тени не бросают, а бросает их упрощённая копия (≈ 2 тыс. треугольников на здание), лежащая на слое «только для тени»
+   (см. rig.ts → SHADOW_LAYER): основная камера и камера отражения воды её не видят. Геометрия общая для всех экземпляров здания и строится один раз.
+   ===================================================================== */
+/** сколько треугольников оставляем зданию в карте теней: ≈ 10% (но не меньше 8% и не больше 20%) от исходных.
+ *  Замер на GLB-зданиях (grad 18.7k, izba 18.3k, ferma 47k): 2.9–4.4k тр., теневая проекция совпадает с оригиналом на 96–99% (края размывает PCF). */
+export const BUILDING_SHADOW_RATIO = [0.08, 0.1, 0.2] as const;
+const proxies = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry | null>();
+const triCount = (g: THREE.BufferGeometry) => (g.getIndex() ? g.getIndex()!.count : g.getAttribute('position').count) / 3;
+
+/** Меши, чьи тени можно считать по упрощённой копии: не стёкла, не с прозрачностью/альфа-отсечением (у них тень зависит от текстуры) */
+function proxyable(m: THREE.Mesh): boolean {
+  const mat = m.material as THREE.Material & { alphaTest?: number; alphaMap?: unknown };
+  if (Array.isArray(m.material) || m.userData.glass || mat.name === 'WindowGlass') return false;
+  return !mat.transparent && !(mat.alphaTest && mat.alphaTest > 0) && !mat.alphaMap;
+}
+
+/** Только позиции: «грубое» упрощение кластеризацией вершин. Здания собраны из множества отдельных деталей (доски, брёвна), обычное упрощение
+ *  на них останавливается на ~50%, а для тени точная топология не нужна — важен силуэт. */
+function sloppyShadowGeo(src: THREE.BufferGeometry, targetTris: number): THREE.BufferGeometry | null {
+  const pos = src.getAttribute('position'), index = src.getIndex(); if (!index) return null;
+  const n = pos.count, P = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { P[i * 3] = pos.getX(i); P[i * 3 + 1] = pos.getY(i); P[i * 3 + 2] = pos.getZ(i); }
+  const I = new Uint32Array(index.count); for (let i = 0; i < I.length; i++) I[i] = index.getX(i);
+  const [out] = MeshoptSimplifier.simplifySloppy(I, P, 3, null, Math.max(3, Math.round(targetTris) * 3), 0.05);
+  if (!out.length) return null;
+  const remap = new Int32Array(n).fill(-1), keep: number[] = [], idx = new Uint32Array(out.length);
+  for (let i = 0; i < out.length; i++) { const v = out[i]; if (remap[v] < 0) { remap[v] = keep.length; keep.push(v); } idx[i] = remap[v]; }
+  const pa = new Float32Array(keep.length * 3);
+  for (let i = 0; i < keep.length; i++) { pa[i * 3] = P[keep[i] * 3]; pa[i * 3 + 1] = P[keep[i] * 3 + 1]; pa[i * 3 + 2] = P[keep[i] * 3 + 2]; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere();
+  return g;
+}
+
+/** Строит (один раз) теневые копии для всех мешей модели. Вызывать после initSimplifier(). Лёгкие модели и мелкие меши остаются как есть. */
+export function prepareShadowProxies(root: THREE.Object3D) {
+  if (!ready) return;
+  const meshes: THREE.Mesh[] = []; let total = 0;
+  root.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && proxyable(m)) { meshes.push(m); total += triCount(m.geometry); } });
+  if (total < 6000) return; // и так лёгкое здание — без двойника
+  const [lo, mid, hi] = BUILDING_SHADOW_RATIO, ratio = Math.min(hi, Math.max(lo, 4000 / total || mid));
+  for (const m of meshes) {
+    const g = m.geometry; if (proxies.has(g)) continue;
+    const tris = triCount(g);
+    proxies.set(g, tris < 300 || !g.getIndex() ? null : sloppyShadowGeo(g, Math.max(60, tris * ratio)));
+  }
+}
+/** Готовая упрощённая геометрия для тени (или null — тогда меш отбрасывает тень сам) */
+export function shadowProxyOf(g: THREE.BufferGeometry): THREE.BufferGeometry | null { return proxies.get(g) ?? null; }
