@@ -6,11 +6,10 @@ import { add, boxG, cylG, sphG, coneG, M, cm } from './models';
 import {
   rockGeo, rockClusterGeo, makeStoneNode, makeBush, rockMat,
 } from './nature';
-import { oakParts } from './treegen';
 import { SNOW_U, TREE_U, GROUND_U, applySnow } from './fx';
 import { leafState, litterTexture, autumnProgress, autumnTint } from './leaves';
 import { SEASON_TINT, WATER_COLOR, ICE_COLOR, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTone } from './palette';
-import { makeKits, softPlant, NVAR, type Species, type TreeKit } from './trees';
+import { makeKits, softPlant, attachShadowProxy, groveOak, NVAR, type Species, type TreeKit } from './trees';
 import { settings } from './settings';
 import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z } from './fog';
 import { setHeightField } from './look';
@@ -937,7 +936,11 @@ export class World {
         lods.forEach((lod, l) => {
           const slot = (si * NV + v) * 3 + l;
           this.tMesh[slot] = mk(lod.trunk, l === 0 ? kit.tMat : kit.tMatFar, cap, l < 2, l < 2);
-          if (lod.foliage && kit.fMat) this.fMesh[slot] = mk(lod.foliage, kit.fMat, cap, l < 2, l < 2);
+          if (lod.foliage && kit.fMat) {
+            const fm = this.fMesh[slot] = mk(lod.foliage, kit.fMat, cap, l < 2, l < 2);
+            // лиственные: крона из карточек с вырезом тень не бросает — вместо неё в карту теней рисуется упрощённая крона (см. trees.ts → attachShadowProxy)
+            if (lod.shadow && kit.sMat) this.fSh[slot] = attachShadowProxy(fm, lod.shadow, kit.sMat, l < 2);
+          }
         });
       });
     });
@@ -976,7 +979,8 @@ export class World {
     for (let s = 3 * NV; s <= 9 * NV - 1; s++) { // слоты лиственных пород (берёза, дуб) × варианты × 3 уровня детализации
       const fm = this.fMesh[s]; if (!fm) continue;
       if (fm.visible === bare) { fm.visible = !bare; changed = true; }
-      if (fm.castShadow !== (cast && s % 3 < 2)) { fm.castShadow = cast && s % 3 < 2; changed = true; }
+      const sh = this.fSh[s] ?? fm; // тень бросает упрощённая крона (двойник), если она есть
+      if (sh.castShadow !== (cast && s % 3 < 2)) { sh.castShadow = cast && s % 3 < 2; changed = true; }
     }
     return changed;
   }
@@ -1151,7 +1155,7 @@ export class World {
   }
   rocks: { m: THREE.InstancedMesh; mat: number[]; col: THREE.Color; x: number; y: number; z: number; r: number }[] = []; rockMeshes: THREE.InstancedMesh[] = [];
   fT!: Float32Array; fF!: Float32Array; fTc!: Float32Array; fFc!: Float32Array; fR!: Float32Array; fY!: Float32Array;
-  tMesh: (THREE.InstancedMesh | undefined)[] = []; fMesh: (THREE.InstancedMesh | undefined)[] = [];
+  tMesh: (THREE.InstancedMesh | undefined)[] = []; fMesh: (THREE.InstancedMesh | undefined)[] = []; fSh: (THREE.InstancedMesh | undefined)[] = [];
   private slotCount = new Int32Array(SLOTS); tv = new Uint8Array(0); forestDirty = true;
 
   nearestTree(x: number, z: number, maxR: number, ok: (t: Tree) => boolean): Tree | null {
@@ -1407,9 +1411,9 @@ export class World {
     // священная роща Хозяина Рощи
     { const g = new THREE.Group();
       for (let i = 0; i < 11; i++) { const a = i * 6.28 / 11; const h = 1.4 + (i % 3) * 0.4; add(g, boxG(0.7, h, 0.5), cm(0x9aa49a), Math.cos(a) * 6.5, h / 2, Math.sin(a) * 6.5, 0, -a, (i % 2 - 0.5) * 0.1); add(g, boxG(0.3, 0.08, 0.1), M.rune, Math.cos(a) * 6.2, h * 0.7, Math.sin(a) * 6.2, 0, -a, 0); }
-      const op = oakParts(4.6, 0, 21);
-      const trunk = new THREE.Mesh(op.trunk, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, color: new THREE.Color(0.85, 0.9, 0.9) })); trunk.scale.setScalar(3.2); trunk.castShadow = true; g.add(trunk);
-      const fol = new THREE.Mesh(op.foliage, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, color: new THREE.Color(0.62, 1.1, 1.0) })); fol.scale.setScalar(3.2); fol.castShadow = true; g.add(fol); (this.specials as any).groveFoliage = fol;
+      const go = groveOak(); // дуб рощи — те же листовые кластеры и материал кроны, что у обычных дубов
+      go.trunk.scale.setScalar(3.2); go.trunk.castShadow = true; g.add(go.trunk);
+      go.fol.scale.setScalar(3.2); g.add(go.fol); (this.specials as any).groveFoliage = go.fol;
       for (let i = 0; i < 14; i++) { const a = i * 0.9, rr = 2.5 + (i % 4) * 0.9; const m = new THREE.Group(); add(m, cylG(0.06, 0.08, 0.3, 5), M.white, 0, 0.15, 0); add(m, coneG(0.22, 0.2, 6), cm(0x4ad8ff, 0.5, 0x1a98d0, 1.0), 0, 0.38, 0); m.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr); m.scale.setScalar(1.2); g.add(m); }
       at(g, 114, 56); this.specials.grove = g; }
     // лагерь разбойников — целиком из public/models/razboi-camp.glb (camp.ts → spawnCamp), процедурных моделей здесь больше нет

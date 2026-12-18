@@ -135,3 +135,127 @@ float vn2_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f)
   return mix(mix(h21_(i), h21_(i + vec2(1,0)), f.x), mix(h21_(i + vec2(0,1)), h21_(i + vec2(1,1)), f.x), f.y); }
 float fbm2_(vec2 p){ return vn2_(p) * 0.5 + vn2_(p * 2.03 + 7.1) * 0.3 + vn2_(p * 4.1 + 3.7) * 0.2; }
 `;
+
+/* =====================================================================
+   Листовые кластеры («подушки») — из них собрана крона дуба и берёзы.
+   Кластер = купол (сфера, у которой кромка подвёрнута под низ) + веер из 2–4 карточек-«веток с листьями».
+   • Нормали у ВСЕХ вершин кластера — сфера: направлены от его центра, поэтому свет читается мягкими подушками
+     (верх тёплый, низ холодный), а не гранями.
+   • UV купола — азимутальная проекция в ячейку атласа (листья растут от макушки к кромке); UV карточки — ячейка-«веер»
+     (основание карточки внизу ячейки).
+   • Цвет и AO запекаются в вершины: paint(p, n, ao, thin) → цвет; ao(p) — затенение от центра кроны.
+   • Дополнительный атрибут aCr = (ao, thin, cold): шейдер листвы берёт из него AO, «толщину» слоя листьев для просвечивания и долю «холодной» окраски (низ и глубина подушки).
+   ===================================================================== */
+/** Прямоугольник ячейки атласа [u0, v0, u1, v1] */
+export type Rect4 = [number, number, number, number];
+
+/** Четырёхцветная рампа (холодная глубина → холодный → средний → тёплый свет). */
+export function rampN(stops: THREE.Color[], L: number, out = _c) {
+  const x = clamp01(L) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x));
+  return out.copy(stops[i]).lerp(stops[i + 1], x - i);
+}
+
+export interface CrownBuf { pos: number[]; nor: number[]; col: number[]; uv: number[]; cr: number[]; idx: number[] }
+export const crownBuf = (): CrownBuf => ({ pos: [], nor: [], col: [], uv: [], cr: [], idx: [] });
+export function crownGeo(b: CrownBuf): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+  g.setAttribute('aLeafUv', new THREE.Float32BufferAttribute(b.uv, 2));
+  g.setAttribute('aCr', new THREE.Float32BufferAttribute(b.cr, 3));
+  g.setIndex(b.pos.length / 3 > 65000 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
+  return g;
+}
+
+export interface ClusterOpts {
+  c: V3; r: number; axis: V3; seed: number; rnd: () => number;
+  /** сплюснутость вдоль оси купола (0.6…1) и вытянутость поперёк (≥ 1) */
+  squash?: number; stretch?: number;
+  /** неровность контура и число «пальцев» (лепестки по кромке) */
+  amp?: number; fingers?: number;
+  segs: number; rings: number;
+  /** веер: число карточек (0 — без веера), сегментов на сторону, длина / ширина в радиусах кластера, свисание, наклон от оси */
+  cards: number; cardSegs?: number; cardLen?: number; cardW?: number; droop?: number; tilt?: [number, number];
+  domeUv: Rect4; fanUv: Rect4[];
+  ao: (p: THREE.Vector3) => number;
+  paint: (p: THREE.Vector3, n: THREE.Vector3, ao: number, thin: number) => THREE.Color;
+}
+
+const _AY = new THREE.Vector3(0, 1, 0), _AX = new THREE.Vector3(1, 0, 0);
+/** Добавляет в буфер один кластер. Возвращает число добавленных вершин. */
+export function addCluster(b: CrownBuf, o: ClusterOpts) {
+  const rnd = o.rnd, TAU = Math.PI * 2, HP = Math.PI / 2, v0n = b.pos.length / 3;
+  const C = new THREE.Vector3(o.c[0], o.c[1], o.c[2]), A = new THREE.Vector3(o.axis[0], o.axis[1], o.axis[2]).normalize();
+  const T1 = new THREE.Vector3().crossVectors(A, Math.abs(A.y) < 0.9 ? _AY : _AX).normalize(), T2 = new THREE.Vector3().crossVectors(A, T1);
+  const sq = o.squash ?? 0.85, st = o.stretch ?? 1.08, amp = o.amp ?? 0.2, th0 = -0.34, phi0 = rnd() * TAU, segs = o.segs, rings = o.rings;
+  const nF = o.fingers ?? 0, fa: number[] = [], fk: number[] = [];
+  for (let k = 0; k < nF; k++) { fa.push(rnd() * TAU); fk.push(0.4 + rnd() * 0.55); }
+  const P = new THREE.Vector3(), N = new THREE.Vector3(), W = new THREE.Vector3(), D = new THREE.Vector3(), Nc = new THREE.Vector3();
+  const push = (p: THREE.Vector3, u: number, v: number, thin: number) => {
+    N.copy(p).sub(C); if (N.lengthSq() < 1e-8) N.copy(A); N.normalize();
+    const ao = o.ao(p), col = o.paint(p, N, ao, thin);
+    b.pos.push(p.x, p.y, p.z); b.nor.push(N.x, N.y, N.z); b.col.push(col.r, col.g, col.b); b.uv.push(u, v); b.cr.push(ao, thin, 1 - sstep(0.1, 0.62, 0.5 + 0.5 * N.y - (1 - ao) * 0.35));
+    return b.pos.length / 3 - 1;
+  };
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), gn = new THREE.Vector3(), cen = new THREE.Vector3();
+  /** треугольник; лицевая сторона — наружу от центра кластера (или по hint, если он задан) */
+  const tri = (a: number, c: number, d: number, hint?: THREE.Vector3) => {
+    const ps = b.pos;
+    e1.set(ps[c * 3] - ps[a * 3], ps[c * 3 + 1] - ps[a * 3 + 1], ps[c * 3 + 2] - ps[a * 3 + 2]);
+    e2.set(ps[d * 3] - ps[a * 3], ps[d * 3 + 1] - ps[a * 3 + 1], ps[d * 3 + 2] - ps[a * 3 + 2]);
+    gn.crossVectors(e1, e2);
+    if (hint) { if (gn.dot(hint) < 0) { const t = c; c = d; d = t; } }
+    else { cen.set((ps[a * 3] + ps[c * 3] + ps[d * 3]) / 3, (ps[a * 3 + 1] + ps[c * 3 + 1] + ps[d * 3 + 1]) / 3, (ps[a * 3 + 2] + ps[c * 3 + 2] + ps[d * 3 + 2]) / 3).sub(C); if (gn.dot(cen) < 0) { const t = c; c = d; d = t; } }
+    b.idx.push(a, c, d);
+  };
+
+  // ---- купол ----
+  const [u0, v0, u1, v1] = o.domeUv, cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, hu = (u1 - u0) * 0.5 * 0.97, hv = (v1 - v0) * 0.5 * 0.97;
+  const rs: number[] = [];
+  for (let i = 0; i <= rings; i++) {
+    const th = th0 + (HP - th0) * (i / rings), ns = i === rings ? 1 : segs, cth = Math.cos(th), sth = Math.sin(th), rp = (HP - th) / (HP - th0);
+    rs.push(b.pos.length / 3);
+    const rim = 1 - sstep(th0, 0.95, th);
+    for (let j = 0; j < ns; j++) {
+      const ph = phi0 + (j / segs) * TAU, x1 = cth * Math.cos(ph), x2 = cth * Math.sin(ph);
+      let rho = 1 + amp * 2 * (vnoise3(x1 * 1.9 + o.seed, sth * 1.9, x2 * 1.9 - o.seed) - 0.5);
+      let fg = 0;
+      for (let k = 0; k < nF; k++) { const dd = Math.abs((((ph - fa[k]) % TAU) + 3 * Math.PI) % TAU - Math.PI); fg = Math.max(fg, fk[k] * Math.exp(-(dd * dd) / 0.2)); }
+      rho *= 1 + fg * rim * 1.05;
+      P.copy(C).addScaledVector(T1, x1 * o.r * st * rho).addScaledVector(T2, x2 * o.r * st * rho).addScaledVector(A, sth * o.r * sq * rho);
+      push(P, cu + hu * rp * Math.cos(ph), cv + hv * rp * Math.sin(ph), 0.3 + 0.4 * rim);
+    }
+  }
+  for (let i = 0; i < rings; i++) {
+    const a0 = rs[i], a1 = rs[i + 1];
+    for (let j = 0; j < segs; j++) {
+      const j1 = (j + 1) % segs;
+      if (i + 1 === rings) tri(a0 + j, a0 + j1, a1);
+      else { tri(a0 + j, a0 + j1, a1 + j1); tri(a0 + j, a1 + j1, a1 + j); }
+    }
+  }
+
+  // ---- веер карточек ----
+  const ns = o.cardSegs ?? 2, tl = o.tilt ?? [0.55, 1.4];
+  for (let k = 0; k < o.cards; k++) {
+    const ph = phi0 + ((k + 0.2 + rnd() * 0.6) / o.cards) * TAU + 0.35, tilt = tl[0] + (tl[1] - tl[0]) * rnd();
+    D.copy(A).multiplyScalar(Math.cos(tilt)).addScaledVector(T1, Math.sin(tilt) * Math.cos(ph)).addScaledVector(T2, Math.sin(tilt) * Math.sin(ph)).normalize();
+    const Lc = o.r * (o.cardLen ?? 1.5) * (0.85 + 0.3 * rnd()), Wc = o.r * (o.cardW ?? 1.3) * (0.85 + 0.3 * rnd());
+    W.crossVectors(D, A); if (W.lengthSq() < 0.05) W.crossVectors(D, T1); W.normalize();
+    Nc.crossVectors(W, D).normalize(); if (Nc.y < 0) Nc.negate();
+    const [fu0, fv0, fu1, fv1] = o.fanUv[Math.floor(rnd() * o.fanUv.length) % o.fanUv.length], flip = rnd() < 0.5;
+    const first = b.pos.length / 3;
+    for (let iy = 0; iy <= ns; iy++) for (let ix = 0; ix <= ns; ix++) {
+      const fx = ix / ns, fy = iy / ns, s = (fx - 0.5) * Wc * (0.62 + 0.38 * fy), t = fy * Lc; // основание уже, к концу шире
+      P.copy(C).addScaledVector(D, o.r * 0.3 + t).addScaledVector(W, s).addScaledVector(Nc, Lc * 0.11 * (1 - (2 * fx - 1) ** 2) * fy);
+      P.y -= (o.droop ?? 0.08) * Lc * fy * fy;
+      push(P, fu0 + (fu1 - fu0) * (flip ? 1 - fx : fx), fv1 + (fv0 - fv1) * fy, 1);
+    }
+    for (let iy = 0; iy < ns; iy++) for (let ix = 0; ix < ns; ix++) {
+      const a = first + iy * (ns + 1) + ix, c = a + 1, d = a + ns + 1, e = d + 1;
+      tri(a, c, e, Nc); tri(a, e, d, Nc);
+    }
+  }
+  return b.pos.length / 3 - v0n;
+}

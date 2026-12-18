@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { smooth } from './util';
+import { smooth, rng } from './util';
 
 /* =====================================================================
    Листва: текстуры листьев и сезонный цикл.
 
-   • leafAtlas() — тайлящаяся текстура-«вырез» из сотен отдельных листочков. Каналы:
-       R — яркость листа, G — «номер» листа (0.1…1: по нему листья осыпаются по одному), B — оттенок, A — форма листа.
-     Крона лиственных рисуется через неё (см. trees.ts → leafCut): рваный силуэт, видны отдельные листья, а осенью они
-     пропадают по одному — крона редеет, зимой остаются голые ветви.
+   • leafAtlas() — атлас 1024² на 6 вариантов (2 «купола» + 4 «веера», см. LEAF_CELLS): крупные листья-мазки в три слоя —
+     холодная тёмная глубина, середина и светлые листья с тёплыми кончиками; край у каждого листа мягкий. Каналы:
+       R — яркость листа, G — «номер» листа (0.12…1: по нему листья осыпаются по одному), B — оттенок (0 холодный … 1 тёплый), A — форма листа.
+     Крона лиственных — «листовые кластеры» с настоящими UV в этом атласе (stylize.ts → addCluster, trees.ts → leafCut): рваный силуэт,
+     видны отдельные листья, а осенью они пропадают по одному — крона редеет, зимой остаются голые ветви.
    • litterTexture() — «ковёр» из опавших листьев под деревом (жёлтые, оранжевые, красные, бурые).
    • leafSprite() — листик для падающих листьев.
    • leafState() — сезонное состояние: сколько листвы на ветвях и сколько лежит на земле.
@@ -24,24 +25,135 @@ function leafPath(c: CanvasRenderingContext2D, L: number, W: number) {
   c.closePath();
 }
 
-let _atlas: THREE.CanvasTexture | null = null;
-export function leafAtlas() {
-  if (_atlas) return _atlas;
-  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const c = cv.getContext('2d')!;
-  for (let i = 0; i < 400; i++) {
-    const x = hash(i * 3.1) * S, y = hash(i * 5.7 + 1) * S, a = hash(i * 7.3 + 2) * 6.283, L = 26 + hash(i * 11.1 + 3) * 22, W = L * (0.34 + hash(i * 13.7 + 4) * 0.14);
-    const shade = Math.round(255 * (0.42 + hash(i * 17.9 + 5) * 0.58)), id = Math.round(255 * (0.12 + hash(i * 19.3 + 6) * 0.88)), tint = Math.round(255 * hash(i * 23.9 + 7));
-    c.fillStyle = `rgb(${shade},${id},${tint})`;
-    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
-      if (x + ox < -L || x + ox > S + L || y + oy < -L || y + oy > S + L) continue;
-      c.save(); c.translate(x + ox, y + oy); c.rotate(a); leafPath(c, L, W); c.fill(); c.restore();
+/* ---------- атлас листвы 1024² ----------
+   6 вариантов в одной текстуре (раскладку читают treegen.ts и stylize.ts через LEAF_CELLS / cellUV):
+     • 2 «купола» 512² — плотная листва-мазки, листья растут от центра диска к краю (дальше UV купола — азимутальная проекция);
+     • 4 «веера» 256×512 — ветка с листьями от основания (внизу) вверх, для карточек.
+   Каналы: R — яркость листа, G — «номер» листа (0.12…1: по нему листья осыпаются по одному), B — оттенок
+   (0 — холодная глубина, 1 — тёплый кончик), A — форма листа с мягким краем (≈3 px). */
+export const ATLAS_SIZE = 1024;
+export interface LeafCell { x: number; y: number; w: number; h: number; kind: 'dome' | 'fan' }
+export const LEAF_CELLS: LeafCell[] = [
+  { x: 0, y: 0, w: 512, h: 512, kind: 'dome' },
+  { x: 512, y: 0, w: 512, h: 512, kind: 'dome' },
+  { x: 0, y: 512, w: 256, h: 512, kind: 'fan' },
+  { x: 256, y: 512, w: 256, h: 512, kind: 'fan' },
+  { x: 512, y: 512, w: 256, h: 512, kind: 'fan' },
+  { x: 768, y: 512, w: 256, h: 512, kind: 'fan' },
+];
+export const DOME_CELLS = [0, 1];
+export const FAN_CELLS = [2, 3, 4, 5];
+/** UV ячейки [u0, v0, u1, v1]; v растёт по строкам вниз (текстура не переворачивается). */
+export function cellUV(i: number): [number, number, number, number] {
+  const c = LEAF_CELLS[i], S = ATLAS_SIZE;
+  return [c.x / S, c.y / S, (c.x + c.w) / S, (c.y + c.h) / S];
+}
+
+const sstep01 = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function paintAtlas(): Uint8Array {
+  const S = ATLAS_SIZE, px = new Uint8Array(S * S * 4);
+  // фон: нейтральные данные с нулевой прозрачностью — края и мип-уровни не «чернеют»
+  for (let i = 0; i < S * S; i++) { px[i * 4] = 140; px[i * 4 + 1] = 128; px[i * 4 + 2] = 100; px[i * 4 + 3] = 0; }
+  const rnd = rng(90211);
+  const R = (a: number, b: number) => a + (b - a) * rnd();
+
+  /** Один лист-мазок. Прямая (не премультиплицированная) альфа: на краю цвет листа остаётся полным. */
+  const leaf = (c: LeafCell, cx: number, cy: number, ang: number, L: number, Wd: number, b0: number, t0: number, id: number, curve: number) => {
+    const ca = Math.cos(ang), sa = Math.sin(ang), rad = Math.hypot(L * 0.5, Wd * 0.6) + 4;
+    const xa = Math.max(c.x + 3, Math.floor(cx - rad)), xb = Math.min(c.x + c.w - 3, Math.ceil(cx + rad));
+    const ya = Math.max(c.y + 3, Math.floor(cy - rad)), yb = Math.min(c.y + c.h - 3, Math.ceil(cy + rad));
+    const idb = Math.round(255 * id);
+    for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      const al = dx * ca + dy * sa; let ac = -dx * sa + dy * ca;
+      const t = al / L + 0.5; if (t < 0 || t > 1) continue;
+      ac += curve * L * t * t * 0.5; // лёгкий изгиб листа
+      const prof = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.68)), 0.78) * (1 - 0.35 * Math.pow(t, 5));
+      const hw = Wd * 0.5 * prof, d = hw - Math.abs(ac);
+      if (d < -0.8) continue;
+      const a = sstep01(-0.8, 2.6, d); if (a <= 0) continue;
+      const edge = sstep01(0, 6, d), sd = Math.max(-1, Math.min(1, ac / (hw + 0.5)));
+      const rib = 1 - 0.24 * Math.exp(-(ac * ac) / 2.2) * (1 - t * 0.55); // тёмная средняя жилка
+      const br = b0 * (0.72 + 0.36 * t) * (1 + 0.15 * sd) * rib * (0.78 + 0.22 * edge);
+      const warm = Math.min(1, Math.max(0, t0 + 0.6 * sstep01(0.5, 1, t) + 0.28 * (1 - edge) * t));
+      const o = (y * S + x) * 4, A0 = px[o + 3] / 255, A1 = a + A0 * (1 - a), k = a / A1;
+      px[o] += (Math.min(255, Math.max(0, br * 255)) - px[o]) * k;
+      px[o + 1] += (idb - px[o + 1]) * k;
+      px[o + 2] += (warm * 255 - px[o + 2]) * k;
+      px[o + 3] = A1 * 255;
+    }
+  };
+  const cov = (x: number, y: number) => px[(Math.floor(y) * S + Math.floor(x)) * 4 + 3] > 128;
+
+  // ---- «купола»: три слоя мазков (глубина → середина → свет), листья смотрят от центра к краю ----
+  for (const ci of DOME_CELLS) {
+    const c = LEAF_CELLS[ci], mx = c.x + c.w / 2, my = c.y + c.h / 2, RR = c.w * 0.5;
+    const layers: { sp: number; p: number; b: [number, number]; t: [number, number]; L: [number, number] }[] = [
+      { sp: 64, p: 0.82, b: [0.3, 0.5], t: [0, 0.12], L: [96, 140] },     // холодная глубина
+      { sp: 72, p: 0.66, b: [0.5, 0.76], t: [0.08, 0.36], L: [84, 128] },  // середина
+      { sp: 82, p: 0.55, b: [0.66, 1.0], t: [0.3, 0.78], L: [74, 116] },   // свет, тёплые кончики
+    ];
+    for (const ly of layers) for (let gy = c.y; gy < c.y + c.h; gy += ly.sp) for (let gx = c.x; gx < c.x + c.w; gx += ly.sp) {
+      if (rnd() > ly.p) continue;
+      const x = gx + R(0, ly.sp), y = gy + R(0, ly.sp), r = Math.hypot(x - mx, y - my); if (r > RR * 1.02) continue;
+      if (rnd() < sstep01(RR * 0.5, RR * 1.0, r) * 0.6) continue; // к кромке купола листья редеют: рваный «подол» из отдельных листьев
+      const L = R(ly.L[0], ly.L[1]);
+      leaf(c, x, y, Math.atan2(y - my, x - mx) + R(-0.75, 0.75) + (r < 24 ? R(-3, 3) : 0), L, L * R(0.44, 0.62), R(ly.b[0], ly.b[1]), R(ly.t[0], ly.t[1]), R(0.12, 1), R(-0.25, 0.25));
+    }
+    // добиваем до ≈ 86 % покрытия диска: просветы остаются, но мелкие и рваные
+    for (let pass = 0; pass < 3; pass++) {
+      let tot = 0, hit = 0; const holes: [number, number][] = [];
+      for (let y = c.y; y < c.y + c.h; y += 4) for (let x = c.x; x < c.x + c.w; x += 4) {
+        if (Math.hypot(x - mx, y - my) > RR * 0.7) continue; // покрытие добиваем только в основной части диска — кромка остаётся рваной
+        tot++; if (cov(x, y)) hit++; else holes.push([x, y]);
+      }
+      if (hit / tot >= 0.88) break;
+      for (let i = holes.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = holes[i]; holes[i] = holes[j]; holes[j] = t; }
+      const need = Math.ceil((0.88 - hit / tot) * tot * 0.9);
+      for (let k = 0, n = 0; k < holes.length && n < need * 0.35; k++) {
+        const [x, y] = holes[k]; if (cov(x, y)) continue;
+        const L = R(64, 100);
+        leaf(c, x, y, Math.atan2(y - my, x - mx) + R(-0.8, 0.8), L, L * R(0.46, 0.6), R(0.4, 0.8), R(0.1, 0.5), R(0.12, 1), R(-0.2, 0.2)); n++;
+      }
     }
   }
-  const t = new THREE.CanvasTexture(cv);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+
+  // ---- «веера»: три побега из одной точки внизу, на каждом пары листьев; кончики тёплые, основание холодное ----
+  for (let k = 0; k < FAN_CELLS.length; k++) {
+    const c = LEAF_CELLS[FAN_CELLS[k]], bx = c.x + c.w / 2 + R(-8, 8), by = c.y + c.h - 10;
+    const stems = k % 2 === 0 ? 3 : 4, big = 1 + 0.12 * (k - 1.5);
+    const order: number[] = []; for (let i = 0; i < stems; i++) order.push(i);
+    order.sort((a, b) => Math.abs(b - (stems - 1) / 2) - Math.abs(a - (stems - 1) / 2)); // сначала боковые (глубже), центральный — поверх
+    for (const si of order) {
+      const f = si / (stems - 1) - 0.5;
+      const sang = -Math.PI / 2 + f * R(1.0, 1.3) + R(-0.08, 0.08), len = (si === order[order.length - 1] || Math.abs(f) < 0.2 ? R(360, 440) : R(280, 350)), curve = R(-0.12, 0.12);
+      const nP = Math.round(R(5, 7));
+      // сам побег — тонкий тёмный «лист-стебель»
+      leaf(c, bx + Math.cos(sang) * len * 0.5, by + Math.sin(sang) * len * 0.5, sang, len, R(7, 10), 0.28, 0.0, 0.5, curve * 0.5);
+      for (let p = 0; p < nP; p++) {
+        const s = 0.16 + (p / (nP - 1)) * 0.74, ex = bx + Math.cos(sang) * len * s, ey = by + Math.sin(sang) * len * s;
+        for (const side of [-1, 1]) {
+          const L = R(120, 190) * (1 - 0.42 * s) * big, a = sang + side * R(0.5, 0.95);
+          leaf(c, ex + Math.cos(a) * L * 0.46, ey + Math.sin(a) * L * 0.46, a, L, L * R(0.46, 0.62), R(0.42, 0.95) * (0.8 + 0.3 * s), R(0, 0.35) + 0.25 * s, R(0.12, 1), side * R(0.05, 0.22));
+        }
+      }
+      const L = R(120, 170) * big;
+      leaf(c, bx + Math.cos(sang) * (len + L * 0.35), by + Math.sin(sang) * (len + L * 0.35), sang + R(-0.15, 0.15), L, L * R(0.46, 0.58), R(0.7, 1.0), R(0.5, 0.9), R(0.12, 1), R(-0.12, 0.12));
+    }
+  }
+  return px;
+}
+
+let _atlas: THREE.DataTexture | null = null;
+export function leafAtlas() {
+  if (_atlas) return _atlas;
+  const t = new THREE.DataTexture(paintAtlas(), ATLAS_SIZE, ATLAS_SIZE, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.generateMipmaps = true;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true;
   return (_atlas = t);
 }
+
 
 // ковёр опавших листьев: в основном оранжевые и красные, немного жёлтых
 const LITTER_COLORS = ['#d9701a', '#e0701a', '#c4381a', '#b4521a', '#c8421a', '#d4601a', '#e0b01e', '#9a3a16', '#a8301a', '#e8c446'];
