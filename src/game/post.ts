@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lookU } from './look';
+import { perf, S } from './perf';
 
 /* =====================================================================
    Постобработка («рисованная» мягкость). Конвейер — 1 + 1 + 3 + 3 + 1 проходов вместо EffectComposer:
@@ -289,10 +290,13 @@ export class Post {
     void _dt;
     const r = this.renderer, prevAuto = r.autoClear, prevRT = r.getRenderTarget();
     // 1) сцена → MSAA-буфер (resolve в текстуру делает three)
+    const tSc = perf.t(); perf.gpuPush('scene');
     r.setRenderTarget(this.sceneRT); r.autoClear = true; r.render(this.scene, this.camera);
     r.autoClear = false;
+    perf.gpuPop(); perf.add(S.Scene, tSc);
     // 2a) SSAO в полуразрешении: глубина → AO → размытие по X → по Y (с учётом глубины)
     const useAO = this.aoOn && !!this.sceneRT.depthTexture;
+    const tAo = perf.t(); if (useAO) perf.gpuPush('ssao');
     if (useAO) {
       const cam = this.camera as THREE.PerspectiveCamera, u = this.mAO.uniforms;
       u.tDepth.value = this.sceneRT.depthTexture; u.uProj.value.copy(cam.projectionMatrix); u.uProjInv.value.copy(cam.projectionMatrixInverse);
@@ -301,7 +305,9 @@ export class Post {
       this.mAOB.uniforms.tSrc.value = this.aoA.texture; this.mAOB.uniforms.uDir.value.set(1 / this.aoA.width, 0); this.pass(this.mAOB, this.aoB);
       this.mAOB.uniforms.tSrc.value = this.aoB.texture; this.mAOB.uniforms.uDir.value.set(0, 1 / this.aoA.height); this.pass(this.mAOB, this.aoA);
     }
+    if (useAO) { perf.gpuPop(); perf.add(S.Ssao, tAo); }
     // 2b) bloom: предфильтр (1/4) → вниз → вверх
+    const tBl = perf.t(); perf.gpuPush('bloom');
     const D = this.down, U = this.up;
     this.mPre.uniforms.tSrc.value = this.sceneRT.texture; this.mPre.uniforms.uThr.value = this.bloomThreshold;
     this.mPre.uniforms.uPx.value.set(1 / this.w, 1 / this.h);
@@ -316,7 +322,9 @@ export class Post {
       u.uWCur.value = LEVEL_W[i]; u.uWLow.value = i === LEVELS - 2 ? LEVEL_W[i + 1] : 1;
       this.pass(this.mUp, U[i]);
     }
+    perf.gpuPop(); perf.add(S.Bloom, tBl);
     // 3) финал — прямо на экран
+    const tFn = perf.t(); perf.gpuPush('final');
     const f = this.mFinal.uniforms;
     f.tScene.value = this.sceneRT.texture; f.tBloom.value = U[0].texture; f.uBloom.value = this.bloomStrength;
     f.tAO.value = useAO ? this.aoA.texture : this.white; f.uAoK.value = useAO ? 1 : 0;
@@ -325,6 +333,7 @@ export class Post {
     const cam = this.camera as THREE.PerspectiveCamera;
     f.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); f.uInvVP.value.copy(f.uVP.value).invert(); f.uCam.value.setFromMatrixPosition(cam.matrixWorld);
     this.pass(this.mFinal, null);
+    perf.gpuPop(); perf.add(S.Final, tFn);
     r.autoClear = prevAuto; r.setRenderTarget(prevRT);
   }
 

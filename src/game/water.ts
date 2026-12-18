@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLSL_NOISE } from './stylize';
 import { smooth } from './util';
+import { opt } from './perf';
 
 /* =====================================================================
    Вода. Две части:
@@ -27,7 +28,7 @@ export class WaterReflection {
   /** общие uniform'ы шейдера воды */
   U = { uRefl: { value: null as THREE.Texture | null }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: 0 } };
   private wet: THREE.Box3[] = [];
-  private frame = 0;
+  private frame = 0; private camKey = new Float64Array(18);
   private sz = new THREE.Vector2();
   constructor(private level: number) {}
 
@@ -43,7 +44,14 @@ export class WaterReflection {
     if (quality === 'low' || k <= 0.01 || !this.wet.length || !this.waterVisible(fr)) { this.U.uReflK.value = 0; return false; }
     this.U.uReflK.value = k;
     this.frame++;
-    const every = quality === 'high' ? 1 : 2, scale = quality === 'high' ? 0.5 : 0.35;
+    // На «Высоком» отражение рисуется каждый кадр, пока камера движется (иначе у края картинки могла бы открываться необновлённая полоса).
+    // Когда камера стоит (положение, поворот, зум и пропорции те же, что в прошлом кадре), отражение обновляется через кадр — 30 раз/с:
+    // отражённые ветер и юниты «отстают» не больше чем на 1/60 с, а полный повторный проход всей сцены дешевеет вдвое. Матрица отражения (uReflVP) запоминается в момент отрисовки.
+    camera.updateMatrixWorld();
+    const ce = camera.matrixWorld.elements, ck = this.camKey; let still = ck[16] === camera.projectionMatrix.elements[5] && ck[17] === camera.projectionMatrix.elements[0];
+    for (let i = 0; i < 16; i++) { if (ck[i] !== ce[i]) still = false; ck[i] = ce[i]; }
+    ck[16] = camera.projectionMatrix.elements[5]; ck[17] = camera.projectionMatrix.elements[0];
+    const every = quality === 'high' ? (opt.reflectStill && still ? 2 : 1) : 2, scale = quality === 'high' ? 0.5 : 0.35;
     renderer.getDrawingBufferSize(this.sz);
     const w = Math.max(64, Math.floor(this.sz.x * scale)), h = Math.max(64, Math.floor(this.sz.y * scale));
     if (!this.rt || this.rt.width !== w || this.rt.height !== h) {

@@ -1,0 +1,1078 @@
+diff --git a/PERFORMANCE.md b/PERFORMANCE.md
+new file mode 100644
+index 0000000..0bc558f
+--- /dev/null
++++ b/PERFORMANCE.md
+@@ -0,0 +1,117 @@
++# Veles RTS — оптимизация производительности
++
++Цель: стабильные 60 FPS на GTX 1050 Ti / Core i7 2.6 ГГц в режиме High **без изменения картинки**.
++Графика не упрощалась: те же модели, растительность, текстуры, тени (2048, bias/normalBias/radius прежние), SSAO, bloom, отражения воды, pixelRatio.
++
++> **Важно про измерения.** Физической GTX 1050 Ti в среде разработки нет. Всё, что ниже помечено «измерено», получено в headless Chromium
++> на программном WebGL (SwiftShader) на CPU песочницы. Эти числа годятся для **сравнения CPU-стоимости до/после**, но не отражают FPS и GPU-время
++> на вашем железе. GPU-выигрыш от изменений теней/отражений **не измерялся** и здесь не заявляется — его надо проверить на целевой машине (см. «Как проверить»).
++
++---
++
++## 1. Performance Monitor (F3)
++
++`src/game/perf.ts`. Отдельный DOM-слой (не React), обновляется 4 раза в секунду; пока закрыт — вся инструментация сводится к проверке одного флага.
++
++| Клавиша / кнопка | Действие |
++| --- | --- |
++| **F3** | показать / скрыть панель |
++| **F4** (панель открыта) или кнопка «Opt» | включить / выключить ВСЕ оптимизации (возврат к прежнему поведению) — для честного A/B на одном билде |
++| «Захват» | собирает кадры до повторного нажатия и сохраняет строку: FPS, ср. кадр, p95/p99, 1% low, макс, CPU, GPU, draw calls, △, юниты, здания, объекты |
++| «Копировать отчёт» | в буфер обмена: все метрики + GPU/UA/время + сохранённые захваты |
++| `window.__velesPerf.report()` | то же из консоли; `window.__velesOpt.<имя> = false` — выключить одну оптимизацию |
++
++Показывает: FPS (текущий / средний / минимум / 1% low), время кадра (текущее / среднее / p95 / p99 / макс), CPU-секции игрового кадра
++(весь кадр, симуляция, AI+движение+бой, объекты мира, юниты, анимации, растительность, звук, отправка рендера), таблицу проходов
++(Water reflection, Shadow pass, основной рендер, SSAO, Bloom, финальный post) с **двумя разными столбцами: GPU и CPU-submit**,
++draw calls, triangles, число геометрий и текстур (`renderer.info`), видимые объекты, экземпляры деревьев и растительности, юниты, здания.
++
++GPU-время — только через `EXT_disjoint_timer_query_webgl2` (запросы нельзя вкладывать, поэтому метки образуют стек: shadow «вырезается» из основного рендера).
++Если расширения нет — в панели **N/A** с причиной. CPU-время отправки команд за GPU-время не выдаётся.
++
++---
++
++## 2. Аудит: найденные проблемы (строки — по исходному коду до правок)
++
++| # | Где | Причина | CPU/GPU | Ожидаемое влияние | Исправление | Риск для картинки | Статус |
++|---|---|---|---|---|---|---|---|
++| 1 | `game.ts` `loop` (1569–1571) | симуляция идёт по 2 подшага на кадр ≈ **120 шагов/с** (при ×3 — 360) | CPU | высокое при многих юнитах | фиксированный шаг 30 Гц + интерполяция (`opt.fixed`) | нет (интерполяция) | **сделано** |
++| 2 | `ai.ts` `updateUnit` (223, 231) | расталкивание перебирает все юниты (O(N²)) на каждом шаге | CPU | среднее→высокое | Spatial Hash 4×4 (`spatial.ts`) | нет | **сделано** |
++| 3 | `ai.ts` `acquire` (68), `threatNear` (257), олени (735), медведь (742), `acquireNearPlayer` (757) | полный перебор + повтор поиска каждый шаг у ждущих воинов/стражей | CPU | среднее | сетка + кэш цели 0,1–0,18 с | нет | **сделано** |
++| 4 | `ai.ts` `moveTo` + `game.findPath` (654) | недостижимая цель → A\* на каждом шаге; на каждый вызов `new MinHeap`, `new Uint8Array(4400)` | CPU / GC | периодические пики | негативный кэш пути 0,5 с; куча и массив «закрытых» переиспользуются | нет | **сделано** |
++| 5 | `game.ts:1594` `shForce` от `updateForestView` + сдвиг сетки текселей | любое движение камеры → карта теней перерисовывается **каждый кадр** | GPU+CPU | высокое при скролле | «мягкий» запрос, не чаще 30 Гц (`opt.shadowCap`). Содержимое теней то же: решётка текселей мировая, сдвигается лишь окно карты ≤ 1/30 с. Поворот солнца и смена сезона — сразу | нет (карта/bias/radius не тронуты) | **сделано, GPU не измерен** |
++| 6 | `water.ts` `render` (every=1 на High) | вся сцена повторно рисуется каждый кадр даже при неподвижной камере | GPU+CPU (draw calls) | высокое при воде в кадре | при **неподвижной** камере — через кадр; при движении камеры — каждый кадр как раньше (`opt.reflectStill`) | практически нет: отражённые ветер/юниты отстают ≤ 1/60 с | **сделано, GPU не измерен** |
++| 7 | `world.ts:1063` `updateForestSeason` | при смене сезона (каждые ~0,7 с в переходе) пересчитываются ВСЕ деревья за один кадр | CPU | **скачки времени кадра** | порции по 1200 деревьев за кадр (`opt.seasonSlice`); первый вызов — сразу | нет (те же цвета, на несколько кадров позже) | **сделано** |
++| 8 | `game.ts:1369–1370` `step` | `units.filter(...)` создаёт новый массив на каждом шаге | CPU / GC | малое | пересоздание только когда кто-то реально ушёл | нет | **сделано** |
++| 9 | `game.ts` `updateTower` (1454), `updateBuilding` (937) | `workers.filter`, `builders.filter` — массивы на каждом шаге | CPU / GC | малое | счётчик без массива; пустой список не пересоздаётся | нет | **сделано** |
++| 10 | `game.ts` `step`: стрелы/факелы | при шаге 30 Гц стрелы двигались бы рывками | — | визуальный | `updateProjectiles` и `burn.update` вызываются покадрово | нет | **сделано** |
++| 11 | `input.ts` `updateOverlays` | кольца выбора брали `u.x` — разошлись бы с интерполированной моделью | — | визуальный | берут `rx/ry/rz` (что реально нарисовано) | нет | **сделано** |
++| 12 | `world.ts` `updateForestView` | при любом движении камеры пересобираются инстанс-буферы деревьев целиком | CPU | малое–среднее | **не менялось** (набор деревьев в густом лесу меняется почти каждый кадр, выигрыш от сравнения подписей был бы нулевым) | — | аудит |
++| 13 | `fog.ts` `refresh` (раз в 0,35 с) | дистанция + 3 размытия поля 160×110 при каждом изменении видимости | CPU | пик ~1–3 мс раз в 0,35 с | **не менялось**: правка требует локального пересчёта | — | аудит |
++| 14 | `post.ts` | уже оптимизирован: один MSAA HDR-буфер, bloom dual-filter, финал одним проходом, SSAO в полуразрешении с ранним выходом | GPU | — | не менялось (метки GPU добавлены) | — | аудит |
++| 15 | draw calls в бою | в тестовом бою на 255 юнитов измерено **4117 draw calls** (с проходом теней, вклад юнитов отдельно не выделял) | CPU (на 2,6 ГГц) | **вероятный CPU-bottleneck на целевом железе** — проверить по панели | не менялось (см. «Оставшиеся bottleneck'и») | — | аудит |
++
++Не трогалось по правилам задачи: размер/bias/radius карты теней, MSAA, SSAO, bloom, pixelRatio, `adaptRes`, плотность и LOD растительности, GLB, текстуры.
++`adaptRes()` снижает pixelRatio по среднему времени кадра, не отличая CPU- от GPU-ограничения — теперь это можно различить по панели (CPU-кадр vs GPU-сумма); логику адаптации я не менял.
++
++---
++
++## 3. Что изменено
++
++**Файлы:** `src/game/perf.ts` (новый), `src/game/spatial.ts` (новый), `game.ts`, `ai.ts`, `entities.ts`, `world.ts`, `water.ts`, `post.ts`, `input.ts`, `util.ts`.
++
++**Переключатели** (`opt` в `perf.ts`, хранятся в localStorage): `fixed`, `spatial`, `acq`, `shadowCap`, `reflectStill`, `seasonSlice`. Каждый возвращает прежнее поведение.
++
++**Фиксированный шаг — анализ зависимостей от dt.** Боевая система (`combat.ts`) целиком на накопителях `c.t += dt` и порогах — к шагу устойчива;
++движение, расталкивание, таймеры строек/очередей/исследований/экономики — линейные по dt; камера, анимации (`rig.step`), частицы, погода, свет идут покадрово (`real`/`sdt`).
++Шаг = ровно 1/30 игровой секунды, при ускорении ×N шагов в N раз больше (MAX 8 за кадр, остаток отбрасывается). Положения юнитов интерполируются между состояниями до/после шага (телепорт > 3 ед. не растягивается).
++Если замечено что-то странное — F4 или `__velesOpt.fixed = false` возвращает прежний цикл (2 подшага на кадр).
++
++---
++
++## 4. Результаты измерений (честно)
++
++Среда: headless Chromium 161, SwiftShader, CPU песочницы (не i7 2.6 ГГц). Метод: время **одного** `game.step(1/30)` в цикле, режимы чередуются, первый круг отбрасывается; неподвижные юниты — чтобы состояние не расходилось между режимами.
++
++| Юнитов | ms/шаг «прежний» | ms/шаг «новый» (сетка + кэш) | Δ |
++| --- | --- | --- | --- |
++| 152 | 0.735 | 0.493 | −33% |
++| 252 | 0.819 | 0.541 | −34% |
++| 452 | 2.202 | 1.407 | −36% |
++
++Расчёт по этим числам (арифметика, а не отдельный замер): при 60 FPS и ×1 прежний цикл делает 120 шагов/с, новый — 30.
++Стоимость симуляции на кадр: 152 юнита ≈ 1.47 → 0.25 мс; 452 юнита ≈ 4.4 → 0.70 мс (на CPU песочницы).
++
++Проверено: интерполяция совпадает с ожидаемой серединой (ошибка 0 на 199 двигавшихся юнитах), нарезка сезона стартует и идёт порциями (после двух кадров SwiftShader курсор на 2400 из 4067 деревьев; до конца в тесте не доводил — при реальных 60 FPS это ~4 кадра), нет ошибок в консоли при включённых и выключенных оптимизациях,
++бой на 255 юнитов отрабатывает, скриншот отрисовывается корректно.
++
++**Не измерено (нужно железо):** FPS, GPU-время и 1% low на GTX 1050 Ti; эффект пунктов 5 и 6 на GPU; сравнение на пяти типах сцен (поселение, лес, бой, зима, вода).
++Числа FPS из SwiftShader (0.1–2 кадра/с) намеренно не приводятся — они ничего не говорят о вашей видеокарте.
++
++---
++
++## 5. Как проверить на GTX 1050 Ti (одинаковые условия до/после)
++
++1. Запустить игру, зафиксировать камеру и сцену (сохранение или одно и то же положение).
++2. F3 → дождаться заполнения окна кадров → **F4** (оптимизации ВЫКЛ) → «Захват» на 30 с → «Стоп захват».
++3. **F4** (ВКЛ) → то же положение камеры → «Захват» на 30 с → «Стоп».
++4. «Копировать отчёт» — в нём оба захвата (в строке указано `opt=ВКЛ/ВЫКЛ`).
++5. Повторить для сцен: поселение, густой лес, бой, зима, вода. Сравнивать **p95/p99 и 1% low**, не только средний FPS.
++6. Если в панели «GPU N/A» — браузер не отдаёт timer queries (зависит от браузера и драйвера; панель пишет причину). Тогда смотрите CPU-submit и общее время кадра: если кадр > CPU-кадра, упор в GPU.
++
++Как читать: «Весь кадр (CPU)» ≈ времени кадра → упор в CPU (draw calls, AI, анимации); CPU мал, а кадр длинный → упор в GPU, и таблица проходов покажет в какой.
++
++---
++
++## 6. Оставшиеся bottleneck'и и риски
++
++* **Draw calls в боях** (4117 при 255 юнитах в тесте): на 2,6 ГГц это вероятный CPU-предел. Сначала выяснить по панели, какая доля приходится на юнитов (число мешей на юнита я не измерял); идея — объединять статичные части модели на LOD1, инстансировать LOD2-спрайты.
++* **Тени + отражение воды**: самая дорогая GPU-часть кадра по структуре; теперь реже обновляются, но их доля станет известна только по GPU-столбцу панели на вашем железе.
++* **Fog.refresh** (раз в 0,35 с) и `applySeason` (раскраска террейна и травы) — одиночные пики 1–3 мс; кандидат на нарезку по кадрам.
++* **MSAA 4× на RGBA16F при pixelRatio 1.25** — самая вероятная причина GPU-ограничения (пропускная способность памяти 1050 Ti); менять нельзя по условию, но панель покажет цену «Основного рендера».
++* **Риски:** (а) фиксированный шаг меняет частоту опроса логики (боевые таймеры ≤ 33 мс грубее) — отключается F4; (б) кэш цели задерживает реакцию воина на нового врага до 0,18 с; (в) карта теней при скролле запаздывает ≤ 1/30 с (только окно карты, не содержимое); (г) метки GPU добавляют несколько запросов в кадр, только при открытой панели.
++
++## 7. Что не сделано и почему
++
++* Этапы 5 и 6 (растительность, ресурсы): аудит показал, что InstancedMesh/LOD/чанки уже сделаны, материалы общие; безопасных выигрышей без визуального сравнения на железе не нашёл, поэтому шейдеры ветра/травы, буферы и ресурсы **не менялись** (кроме сезонной нарезки).
++* Этап 7: сравнение на пяти сценах на целевом GPU — невозможно без железа (инструмент для него готов: захваты + F4).
+diff --git a/src/game/ai.ts b/src/game/ai.ts
+index 15f8699..79499ba 100644
+--- a/src/game/ai.ts
++++ b/src/game/ai.ts
+@@ -10,8 +10,13 @@ import { sfx } from './sfx';
+ import { cancelSwing, tryAttack, updateCombat } from '../combat/combat';
+ import { canTorch, TORCH_RANGE } from './burn';
+ import { towerArcherAI } from './camp';
++import { opt } from './perf';
++import type { Unit as UnitT } from './entities';
+ 
+ const rnd = Math.random;
++/** Кандидаты в соседи: из пространственной сетки (окно x ± r) либо — в «прежнем» режиме — весь список юнитов. Точную проверку расстояния делает вызывающий код. */
++const _nbA: UnitT[] = [], _nbB: UnitT[] = [];
++function near(g: Game, x: number, z: number, r: number, scratch: UnitT[]): UnitT[] { return opt.spatial ? g.sh.query(x, z, r, scratch) : g.units; }
+ function turn(a: number, b: number, k: number) {
+   let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+   return a + d * Math.min(1, k);
+@@ -28,8 +33,10 @@ export function orderMove(g: Game, u: Unit, x: number, z: number, keep = false)
+ }
+ export function moveTo(g: Game, u: Unit, x: number, z: number) {
+   const enemy = u.team === 'enemy';
++  // Негативный кэш: поиск в ту же недостижимую точку только что не удался — полчаса игровой секунды не повторяем (раньше такой воин искал путь на КАЖДОМ шаге).
++  if (opt.acq && u.pfT > g.time && Math.abs(u.pfX - x) < 0.5 && Math.abs(u.pfZ - z) < 0.5) { u.path = []; u.pi = 0; return; }
+   let p = g.findPath(u.x, u.z, x, z, enemy);
+-  if (!p) p = g.blockedFor(x, z, enemy) ? [] : [{ x, z }];
++  if (!p) { if (g.blockedFor(x, z, enemy)) { p = []; u.pfT = g.time + 0.5; u.pfX = x; u.pfZ = z; } else p = [{ x, z }]; }
+   u.path = p; u.pi = 0;
+ }
+ export function orderAttack(g: Game, u: Unit, t: Unit | Building) { u.order = { type: 'attack', target: t }; u.target = t; u.path = []; u.flags.building = false; void g; }
+@@ -65,9 +72,21 @@ export function hostile(a: Unit, b: Unit, g: Game): boolean {
+   if (a.team === 'enemy') return b.team === 'player' && !b.flags.inTower; // часовой в башне врагу не виден
+   return false;
+ }
++/** Поиск цели с коротким кэшем: результат (в том числе «никого нет») живёт ≈0,1–0,18 с (у каждого юнита свой период — поиски не выстраиваются в один шаг).
++ *  Кэш держится, пока цель жива, всё ещё враг и рядом; иначе поиск идёт сразу. */
+ function acquire(g: Game, u: Unit, r: number, vision = true): Unit | Building | null {
++  if (opt.acq && u.acqR === r && g.time - u.acqT < 0.1 + (u.id % 5) * 0.02 && g.time >= u.acqT) {
++    const c = u.acqRes;
++    if (!c) return null;
++    if (!(c as any).dead && (c instanceof Unit ? hostile(u, c, g) && (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < r * r * 1.3 && !(u.team === 'player' && vision && !g.cellVisible(c.x, c.z)) : true)) return c;
++  }
++  const res = acquireScan(g, u, r, vision);
++  u.acqT = g.time; u.acqR = r; u.acqRes = res;
++  return res;
++}
++function acquireScan(g: Game, u: Unit, r: number, vision: boolean): Unit | Building | null {
+   let best: Unit | Building | null = null, bd = r * r;
+-  for (const t of g.units) {
++  for (const t of near(g, u.x, u.z, r, _nbB)) {
+     if (!hostile(u, t, g)) continue;
+     if (t.flags.towerOf && !u.def.ranged) continue; // лучника на вышке достанут только лучники
+     if (u.team === 'player' && vision && !g.cellVisible(t.x, t.z)) continue;
+@@ -220,15 +239,15 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
+   if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); // серия прервана (цель сменилась, приказ отдан) — возвращаемся в стойку
+   // расталкивание
+   if (u.state === 'idle' || u.state === 'work') {
+-    for (const o of g.units) {
++    for (const o of near(g, u.x, u.z, 0.75, _nbA)) {
+       if (o === u || o.dead) continue;
+       const dx = u.x - o.x, dz = u.z - o.z, d2 = dx * dx + dz * dz;
+       if (d2 < 0.5 && d2 > 0.0001) { const d = Math.sqrt(d2), p = (0.7 - d) * dt * 2.5; const nx = u.x + (dx / d) * p, nz = u.z + (dz / d) * p; if (!g.blockedFor(nx, nz, false)) { u.x = nx; u.z = nz; } }
+     }
+     u.y = Math.max(0, g.world.heightAt(u.x, u.z));
+   } else if (u.state === 'attack' && !u.flags.bld) {
+-    // бойцы в схватке не встают друг в друга: мягко расходятся по радиусам тел
+-    for (const o of g.units) {
++    // бойцы в схватке не встают друг в друга: мягко расходятся по радиусам тел (радиус тела ≤ ~1 ед.: окно запроса с запасом)
++    for (const o of near(g, u.x, u.z, (u.radius + 1.1) * 1.05, _nbA)) {
+       if (o === u || o.dead) continue;
+       const dx = u.x - o.x, dz = u.z - o.z, d2 = dx * dx + dz * dz, m = (u.radius + o.radius) * 1.05;
+       if (d2 >= m * m || d2 < 1e-6) continue;
+@@ -254,7 +273,7 @@ function buildSpot(g: Game, u: Unit, b: Building) {
+ }
+ function threatNear(g: Game, u: Unit, r: number): Unit | null {
+   let best: Unit | null = null, bd = r * r;
+-  for (const t of g.units) { if (t.dead || !(t.team === 'enemy' || (t.team === 'wild' && t.flags.hostile))) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
++  for (const t of near(g, u.x, u.z, r, _nbB)) { if (t.dead || !(t.team === 'enemy' || (t.team === 'wild' && t.flags.hostile))) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
+   return best;
+ }
+ 
+@@ -732,14 +751,14 @@ function wildAI(g: Game, u: Unit, dt: number) {
+         const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; return;
+       }
+       // пугается людей рядом
+-      for (const o of g.units) if (!o.dead && o.team === 'player' && (o.x - u.x) ** 2 + (o.z - u.z) ** 2 < 25 && o.prof !== 'hunter') { u.fleeT = 1; const a = Math.atan2(u.x - o.x, u.z - o.z); const fx = u.x + Math.sin(a) * 6, fz = u.z + Math.cos(a) * 6; if (g.world.zoneAt(fx, fz) === u.zone && !g.blockedFor(fx, fz, false)) { u.path = [{ x: fx, z: fz }]; u.pi = 0; } break; }
++      for (const o of near(g, u.x, u.z, 5, _nbB)) if (!o.dead && o.team === 'player' && (o.x - u.x) ** 2 + (o.z - u.z) ** 2 < 25 && o.prof !== 'hunter') { u.fleeT = 1; const a = Math.atan2(u.x - o.x, u.z - o.z); const fx = u.x + Math.sin(a) * 6, fz = u.z + Math.cos(a) * 6; if (g.world.zoneAt(fx, fz) === u.zone && !g.blockedFor(fx, fz, false)) { u.path = [{ x: fx, z: fz }]; u.pi = 0; } break; }
+       wander(g, u, dt, 12, 0.4, true); return;
+     }
+     case 'boar': case 'bear': {
+       const peace = g.techs.has('peace') ? 0.6 : 1;
+       const warded = g.wardUntil > g.time;
+       if (u.kind === 'bear' && !u.flags.hostile && !warded) {
+-        for (const o of g.units) if (!o.dead && o.team === 'player' && dist(o.x, o.z, u.x, u.z) < 7.5 * peace) { u.flags.hostile = true; u.provoked = o; g.notify('Медведь заметил ваших людей!', 'warn'); break; }
++        for (const o of near(g, u.x, u.z, 7.5 * peace, _nbB)) if (!o.dead && o.team === 'player' && dist(o.x, o.z, u.x, u.z) < 7.5 * peace) { u.flags.hostile = true; u.provoked = o; g.notify('Медведь заметил ваших людей!', 'warn'); break; }
+       }
+       if (u.flags.hostile) {
+         const t = (u.provoked && !u.provoked.dead) ? u.provoked : acquireNearPlayer(g, u, 12);
+@@ -754,7 +773,7 @@ function wildAI(g: Game, u: Unit, dt: number) {
+ }
+ function acquireNearPlayer(g: Game, u: Unit, r: number): Unit | null {
+   let best: Unit | null = null, bd = r * r;
+-  for (const t of g.units) { if (t.dead || t.team !== 'player' || t.flags.inTower) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
++  for (const t of near(g, u.x, u.z, r, _nbB)) { if (t.dead || t.team !== 'player' || t.flags.inTower) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
+   return best;
+ }
+ function leshyAI(g: Game, u: Unit, dt: number) {
+diff --git a/src/game/entities.ts b/src/game/entities.ts
+index 2c89e74..4a9d965 100644
+--- a/src/game/entities.ts
++++ b/src/game/entities.ts
+@@ -70,8 +70,15 @@ export class Unit {
+   /** боевая система (src/combat): очередь ударов, отлёты, смерть; радиус тела; фаза процедурного удара у зверей */
+   cb: CombatState = newCombatState();
+   radius = 0.25; atkPh = 0;
++  /** состояние на начало последнего шага симуляции (для интерполяции при фиксированном шаге 30 Гц, см. Game.loop) и то, что реально нарисовано */
++  px = 0; py = 0; pz = 0; pr = 0; rx = 0; ry = 0; rz = 0; rr = 0;
++  /** кэш поиска цели (ai.acquire): время последнего поиска, радиус, результат */
++  acqT = -1; acqR = 0; acqRes: Unit | Building | null = null;
++  /** «путь не нашёлся»: до какого времени игры не искать повторно в ту же точку (ai.moveTo) */
++  pfT = -1; pfX = 0; pfZ = 0;
+   constructor(kind: string, team: Team, x: number, z: number, female?: boolean) {
+     this.kind = kind; this.def = UDEFS[kind]; this.team = team;
++    this.px = this.rx = x; this.pz = this.rz = z;
+     if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
+       this.female = team === 'player' ? (female ?? randomFemale()) : false;
+       this.name = team === 'player' ? makeName(this.female) : makeBanditName();
+diff --git a/src/game/game.ts b/src/game/game.ts
+index e45d76c..4f40f4a 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -37,6 +37,11 @@ import { sfx } from './sfx';
+ import { applyDamage, hittable, type CombatHost } from '../combat/combat';
+ import { makeBeacon, updateBeacon } from './beacon';
+ import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
++import { perf, S, opt } from './perf';
++import { SpatialHash } from './spatial';
++
++/** Фиксированный шаг симуляции: 30 Гц (в игровых секундах). Отрисовка идёт с частотой монитора, положения юнитов интерполируются между шагами. */
++const SIM_DT = 1 / 30, MAX_TICKS = 8;
+ 
+ export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
+ export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number; /** точка на карте: клик по уведомлению переносит туда камеру */ at?: { x: number; z: number } }
+@@ -83,6 +88,10 @@ export class Game {
+   growT = 0; starveT = 0; coldT = 0;
+   units: Unit[] = []; buildings: Building[] = [];
+   villagePaths = new VillagePaths();
++  /** пространственная сетка юнитов (перестраивается в начале каждого шага симуляции) */
++  sh = new SpatialHash(W, H);
++  /** накопитель фиксированного шага (игровые секунды) и доля интерполяции 0…1 для отрисовки */
++  simAcc = 0; alpha = 1; private wasFixed = false;
+   occ = new Int32Array(GW * GH);
+   /** вражеские здания (лагерь разбойников) лежат отдельно от g.buildings: на них не распространяются экономика, обзор, ремонт и сохранение построек */
+   enemyBuildings: Building[] = []; campOrigin = { x: 0, z: 0 }; campDead: string[] = [];
+@@ -193,6 +202,15 @@ export class Game {
+     this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
+     sfx.attach(this);
+     this.clock.start();
++    // Монитор производительности (F3). Карта теней: замеряем отдельно, обернув shadowMap.render (внутри renderer.render он вызывается каждый кадр, но рисует только когда sun.shadow.needsUpdate).
++    perf.attach(this);
++    {
++      const sm = this.renderer.shadowMap as any, orig = sm.render.bind(sm);
++      sm.render = (l: unknown, s: unknown, c: unknown) => {
++        if (!perf.enabled) return orig(l, s, c);
++        const t = perf.t(); perf.gpuPush('shadow'); orig(l, s, c); perf.gpuPop(); perf.add(S.Shadow, t);
++      };
++    }
+     this.warmup();
+     this.loop();
+   }
+@@ -243,7 +261,7 @@ export class Game {
+ 
+   dispose() {
+     this.offModels?.();
+-    sfx.detach();
++    sfx.detach(); perf.detach(this);
+     this.disposed = true; this.offSettings?.();
+     cancelAnimationFrame(this.raf);
+     window.removeEventListener('resize', this.resize);
+@@ -269,7 +287,7 @@ export class Game {
+   hideScene = true; offSettings?: () => void;
+   frustum = new THREE.Frustum();
+   /* расписание обновления карты теней (см. updateShadowSchedule) */
+-  shForce = true; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
++  shForce = true; private shSoft = false; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
+   private puffPool: Puff[] = [];
+   /* Адаптивное разрешение. ВАЖНО: смена pixelRatio / размера очищает холст (canvas.width = ...), а после adaptRes() в кадре уже ничего не рисовалось —
+      отсюда чёрные «моргания» (по одному на каждый шаг 1 → 0.88 → 0.76 → 0.65 в первые секунды, пока шейдеры и текстуры ещё прогреваются).
+@@ -322,8 +340,16 @@ export class Game {
+   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
+   renderFrame(dt = 0.016) {
+     this.renderer.info.reset();
+-    if (this.usePost && this.world) this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality); // отражение воды (только если вода в кадре)
+-    if (this.usePost) { this.post.farK = smooth(38, 92, this.cam.dist); this.post.setShocks(this.shock.forPost()); this.post.render(dt); } else this.renderer.render(this.scene, this.camera);
++    const tR = perf.t(); if (perf.enabled) perf.gpu.begin();
++    if (this.usePost && this.world) {
++      const t0 = perf.t(); perf.gpuPush('reflect');
++      this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality); // отражение воды (только если вода в кадре)
++      perf.gpuPop(); perf.add(S.Reflect, t0);
++    }
++    if (this.usePost) { this.post.farK = smooth(38, 92, this.cam.dist); this.post.setShocks(this.shock.forPost()); this.post.render(dt); }
++    else { const t0 = perf.t(); perf.gpuPush('scene'); this.renderer.render(this.scene, this.camera); perf.gpuPop(); perf.add(S.Scene, t0); }
++    if (perf.enabled) perf.gpu.end();
++    perf.add(S.Render, tR);
+   }
+   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
+   emit() { this.version++; this.listeners.forEach(f => f()); }
+@@ -414,7 +440,13 @@ export class Game {
+     _tg.set(px, 0, pz).addScaledVector(_right, qx - tx).addScaledVector(_up, qy - ty);
+     this.sun.target.position.copy(_tg);
+     this.sun.position.copy(_tg).addScaledVector(_dir, 110);
+-    if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) { this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir); this.shForce = true; }
++    if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) {
++      // Поворот солнца — сразу. Сдвиг сетки текселей от движения камеры — «мягкий» запрос (не чаще 30 раз/с, см. updateShadowSchedule):
++      // карта теней рисуется на той же мировой решётке текселей, поэтому содержимое от частоты обновления не зависит — просто окно карты запаздывает не больше чем на 1/30 с.
++      const turned = _dir.distanceToSquared(this.shDir) > 4e-6;
++      this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir);
++      if (turned || !opt.shadowCap) this.shForce = true; else this.shSoft = true;
++    }
+     const golden = d * Math.max(0, 1 - elev * 1.5); // «золотой час»: чем ниже солнце, тем теплее небо и длиннее мягкий оранжевый свет
+     this.hemi.color.setRGB(lerp(0.34, 0.62, d) + golden * 0.14, lerp(0.46, 0.8, d) + golden * 0.03, lerp(0.78, 1.0, d) - golden * 0.16); // небо — голубая тень, на закате — тёплая
+     this.sun.intensity *= 1 + golden * 0.25;
+@@ -464,13 +496,13 @@ export class Game {
+     if (!this.sun.castShadow) { this.shForce = true; return; }
+     this.shAcc += real;
+     const interval = this.paused ? 0.25 : this.dynNow ? 0.033 : 0.1; // 30 обновлений/с вместо 36: на глаз не отличить, а карта теней (самый тяжёлый проход кадра) рисуется реже
+-    if (this.shForce || this.shAcc >= interval) { sh.needsUpdate = true; this.shAcc = 0; this.shForce = false; }
++    if (this.shForce || (this.shSoft && this.shAcc >= 0.033) || this.shAcc >= interval) { sh.needsUpdate = true; this.shAcc = 0; this.shForce = false; this.shSoft = false; }
+   }
+ 
+   /* ---------- сущности ---------- */
+   spawnUnit(kind: string, team: Team, x: number, z: number, female?: boolean) {
+     const u = new Unit(kind, team, x, z, female);
+-    u.y = this.world.heightAt(x, z);
++    u.y = this.world.heightAt(x, z); u.py = u.ry = u.y; u.pr = u.rr = u.rot;
+     u.group.position.set(x, u.y, z);
+     u.zone = this.world.zoneAt(x, z);
+     this.scene.add(u.group);
+@@ -624,6 +656,7 @@ export class Game {
+ 
+   /* ---------- навигация ---------- */
+   private gS = new Float32Array(GW * GH); private gP = new Int32Array(GW * GH); private gV = new Uint32Array(GW * GH); private gStamp = 1;
++  private gD = new Uint32Array(GW * GH); private gHeap = new MinHeap<number>();
+   cellPassable(cx: number, cz: number, enemy: boolean) {
+     if (cx < 0 || cz < 0 || cx >= GW || cz >= GH) return false;
+     const i = cz * GW + cx;
+@@ -657,15 +690,14 @@ export class Game {
+     if (!tt) return null;
+     const [tcx, tcz] = tt;
+     const stamp = ++this.gStamp, S = this.gS, P = this.gP, V = this.gV;
+-    const heap = new MinHeap<number>();
++    const heap = this.gHeap; heap.clear(); // куча и массив «закрытых» клеток переиспользуются: поиск пути больше не создаёт их заново на каждый вызов
+     const si = scz * GW + scx, ti = tcz * GW + tcx;
+     S[si] = 0; P[si] = -1; V[si] = stamp; heap.push(0, si);
+-    const closed = new Uint32Array(0); void closed;
+     let iter = 0, found = false;
+-    const done = new Uint8Array(GW * GH);
++    const done = this.gD;
+     while (heap.size && iter++ < 7000) {
+       const cur = heap.pop()!;
+-      if (done[cur]) continue; done[cur] = 1;
++      if (done[cur] === stamp) continue; done[cur] = stamp;
+       if (cur === ti) { found = true; break; }
+       const cx = cur % GW, cz = (cur / GW) | 0;
+       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+@@ -936,7 +968,7 @@ export class Game {
+   updateBuilding(b: Building, dt: number) {
+     if (b.dead) return;
+     b.animScaffold(dt);
+-    b.builders = b.builders.filter(u => !u.dead && u.order.target === b);
++    if (b.builders.length) b.builders = b.builders.filter(u => !u.dead && u.order.target === b); // пустой список не пересоздаём на каждом шаге
+     if (!b.done) {
+       const active = b.builders.filter(u => u.flags.building).length;
+       if (active > 0) {
+@@ -1364,13 +1396,19 @@ export class Game {
+   step(dt: number) {
+     this.time += dt;
+     this.econT += dt;
++    const tAI = perf.t();
++    this.sh.rebuild(this.units); // один раз за шаг: соседи ищутся по сетке, а не перебором всех юнитов
+     for (const u of this.units) updateUnit(this, u, dt);
+-    // удаляем мёртвых после анимации
+-    for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; }
+-    this.units = this.units.filter(u => !(u as any).gone);
++    perf.add(S.AI, tAI);
++    const tW = perf.t();
++    // удаляем мёртвых после анимации (новый массив — только когда кто-то реально ушёл, а не на каждом шаге)
++    let anyGone = false;
++    for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; anyGone = true; }
++    if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
+     for (const b of this.buildings) this.updateBuilding(b, dt);
+-    updateCamp(this, dt); this.burn.update(dt);
+-    this.updateProjectiles(dt);
++    updateCamp(this, dt);
++    // при фиксированном шаге полёт стрел и факелов идёт покадрово (см. loop) — иначе они двигались бы рывками по 30 раз в секунду
++    if (!opt.fixed) { this.burn.update(dt); this.updateProjectiles(dt); }
+     while (this.econT >= 1) { this.econT -= 1; this.econTick(); }
+     // захват зон
+     for (const z of this.zones) {
+@@ -1392,7 +1430,10 @@ export class Game {
+     updateStory(this, dt);
+     checkWarehouse(this); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
+     this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.updateInvaders(); }
++    perf.add(S.World, tW);
+   }
++  /** запомнить состояние юнитов перед шагом симуляции: между «до» и «после» отрисовка интерполирует положение */
++  private snapshotUnits() { for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pr = u.rot; } }
+ 
+   /* ---------- нападение: враги на землях игрока ---------- */
+   /** враги (и разъярённые звери), которые сейчас находятся на территории игрока; пока список не пуст — идёт нападение */
+@@ -1451,7 +1492,7 @@ export class Game {
+       } else if (b.alarmOn && (b.calmFor += 0.7) > 10) b.alarmOn = false;
+     }
+     // --- стрельба: только с часовым на посту
+-    const guards = b.workers.filter(w => onPost(w, b)).length;
++    let guards = 0; for (const w of b.workers) if (onPost(w, b)) guards++; // без filter(): не создаём массив на каждом шаге
+     b.cd -= dt;
+     if (b.cd > 0) return;
+     if (!guards) { b.cd = 0.5; return; }
+@@ -1558,7 +1599,8 @@ export class Game {
+     this.raf = requestAnimationFrame(this.loop);
+     const real = Math.min(0.1, this.clock.getDelta());
+     // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
+-    if (this.hideScene) return;
++    if (this.hideScene) { perf.idle(); return; }
++    const pf0 = perf.frameStart(performance.now());
+     /* Пока экран загрузки не снят, камера не должна никуда «ехать»: к первому показанному кадру она стоит ровно на своей цели
+        (иначе после входа в град вид плавно съезжал от стартовой точки / от недосчитанного положения из сохранения — «камера летит вверх»),
+        а мышь считается «не показывавшейся», пока игрок сам её не двинет (см. Input.mouse.seen). */
+@@ -1566,19 +1608,35 @@ export class Game {
+     this.input.update(real);
+     this.tut?.tick(real);
+     if (!this.paused && !this.over) {
+-      const steps = Math.max(1, Math.round(this.speed * 2));
+-      const dt = (real * this.speed) / steps;
+-      for (let i = 0; i < steps; i++) this.step(dt);
++      const tS = perf.t();
++      if (opt.fixed) {
++        // Фиксированный шаг 30 Гц: симуляция не зависит от частоты кадров (каждый шаг — ровно 1/30 игровой секунды, при ускорении ×N шагов в N раз больше),
++        // а отрисовка в каждом кадре показывает положение между двумя последними шагами (this.alpha).
++        if (!this.wasFixed) { this.wasFixed = true; this.simAcc = 0; this.snapshotUnits(); }
++        this.simAcc += real * this.speed;
++        let n = 0;
++        while (this.simAcc >= SIM_DT && n < MAX_TICKS) { this.snapshotUnits(); this.step(SIM_DT); this.simAcc -= SIM_DT; n++; }
++        if (this.simAcc >= SIM_DT) this.simAcc %= SIM_DT; // не успеваем за ускорением — лишнее время отбрасываем, а не копим «спираль смерти»
++      } else {
++        this.wasFixed = false; this.simAcc = 0;
++        const steps = Math.max(1, Math.round(this.speed * 2));
++        const dt = (real * this.speed) / steps;
++        for (let i = 0; i < steps; i++) this.step(dt);
++      }
++      perf.add(S.Sim, tS);
+     }
+     const sdt = this.paused ? 0 : real * this.speed;
++    this.alpha = opt.fixed && this.wasFixed ? this.simAcc / SIM_DT : 1;
++    if (opt.fixed && sdt > 0 && !this.over) { this.burn.update(sdt); this.updateProjectiles(sdt); } // стрелы и факелы — плавно, каждый кадр
+     this.visuals(real, sdt);
+-    sfx.update(this, real); // слушатель-камера, звуки работы, природа
++    const tSfx = perf.t(); sfx.update(this, real); perf.add(S.Sfx, tSfx); // слушатель-камера, звуки работы, природа
+     this.updateShadowSchedule(real);
+     this.renderFrame(real);
+     if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать
+     this.adaptRes(real);
+     this.uiT += real;
+     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
++    perf.frameEnd(pf0);
+   };
+   visuals(real: number, sdt: number) {
+     this.updateCamera(real);
+@@ -1588,14 +1646,23 @@ export class Game {
+     const cam = this.camera, fr = this.frustum;
+     cam.updateMatrixWorld();
+     _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(_pv);
++    const tFl = perf.t();
+     const sf = this.seasonF % 4;
+     if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); this.shForce = true; }
+     if (this.world.setLeaf(this.seasonF)) this.shForce = true; // листва по сезонам: распускается, желтеет, осыпается, зимой — голые ветви
+-    if (this.world.updateForestView(cam)) this.shForce = true; // рисуем только деревья в кадре, дальние — упрощённым LOD
++    if (this.world.updateForestView(cam)) { if (opt.shadowCap) this.shSoft = true; else this.shForce = true; } // рисуем только деревья в кадре, дальние — упрощённым LOD
++    this.world.tickForestSeason(); // сезонная перекраска деревьев — порциями по кадрам (см. world.updateForestSeason)
++    perf.add(S.Flora, tFl);
++    const tWo = perf.t();
+     this.world.fog.tick(real);
+     this.world.update(this.time);
++    perf.add(S.World, tWo);
++    const tTr = perf.t();
+     this.world.trampleUpdate(real, this.units, this.cam.x, this.cam.z); // юниты пригибают траву и цветы
++    perf.add(S.Flora, tTr);
++    const tVp = perf.t();
+     this.villagePaths.tick(this, real); // тропы между домами проступают со временем
++    perf.add(S.World, tVp);
+     const now = performance.now() / 1000, season = this.season;
+     let dyn = this.projectiles.length > 0;
+     for (const b of this.buildings) {
+@@ -1614,9 +1681,21 @@ export class Game {
+       if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === banditZoneId() && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === leshyZoneId() && ['hostile'].includes(this.flags.leshy))); }
+       if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
+     }
++    const tU = perf.t(), al = this.alpha;
+     for (const u of this.units) {
+-      u.group.position.set(u.x, u.y, u.z);
+-      u.group.rotation.y = u.rot;
++      // положение для отрисовки: при фиксированном шаге — между состоянием до и после последнего шага; телепорт (> 3 ед. за шаг) не «растягиваем»
++      let rx = u.x, ry = u.y, rz = u.z, rr = u.rot;
++      if (al < 1) {
++        const ddx = u.x - u.px, ddz = u.z - u.pz;
++        if (ddx * ddx + ddz * ddz < 9) {
++          rx = u.px + ddx * al; rz = u.pz + ddz * al; ry = u.py + (u.y - u.py) * al;
++          let dr = u.rot - u.pr; while (dr > Math.PI) dr -= Math.PI * 2; while (dr < -Math.PI) dr += Math.PI * 2;
++          rr = u.pr + dr * al;
++        }
++      }
++      u.rx = rx; u.ry = ry; u.rz = rz; u.rr = rr;
++      u.group.position.set(rx, ry, rz);
++      u.group.rotation.y = rr;
+       if (u.dead) {
+         if (u.flags.corpse) u.deadT = 1; else u.deadT += sdt; // павшие на берегу лежат вечно
+         const dk = Math.max(0.3, u.bodyH / 2.5), cbk = u.cb;
+@@ -1668,7 +1747,7 @@ export class Game {
+           if (l === 2) step = 0;
+           else if (l === 1) { u.lodAcc += sdt; if (++u.lodTick % 3 !== 0) step = 0; else { step = u.lodAcc; u.lodAcc = 0; } }
+         }
+-        if (step > 0) u.animate(step, mode);
++        if (step > 0) { const tA = perf.t(); u.animate(step, mode); perf.add(S.Anim, tA); }
+         if (mode !== 'idle') dyn = true;
+       }
+       const showBar = !u.flags.noBar && (u.selected || u.hp < u.maxHp * 0.99); // noBar — сюжетная схватка обучения: жизней не видно
+@@ -1680,6 +1759,7 @@ export class Game {
+       }
+       if (u.kind === 'leshy' && u.parts.glow) (u.parts.glow as THREE.PointLight).intensity = 0.5 + (1 - this.lightLevel) * 1.5;
+     }
++    perf.add(S.Units, tU);
+     this.dynNow = dyn;
+     this.updatePuffs(sdt);
+     this.sky.update({ dt: real, camX: this.cam.x, camZ: this.cam.z, seasonF: this.seasonF, season: this.season, night: 1 - this.lightLevel, leafFall: this.world.leafFall, pixelRatio: this.renderer.getPixelRatio() });
+diff --git a/src/game/input.ts b/src/game/input.ts
+index 86f1803..b505450 100644
+--- a/src/game/input.ts
++++ b/src/game/input.ts
+@@ -783,8 +783,9 @@ export class Input {
+       if (!u || u.dead) continue;
+       const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : u.kind === 'totem' ? 0.32 : 0.5));
+       const col = u.team === 'player' ? RING_PLAYER : u.team === 'enemy' || u.flags.hostile ? RING_HOSTILE : RING_NEUTRAL, shape = SHAPE_OF[u.kind];
+-      if (shape) { this.shapes.add(shape, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qY, _s3.set(sc, sc, sc)), col); continue; } // военный юнит — фигура своей специальности
+-      rings.setMatrixAt(k, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qI, _s3.set(sc, sc, sc)));
++      // rx/ry/rz — положение, в котором юнит реально нарисован в этом кадре (интерполяция фиксированного шага): кольцо идёт вместе с моделью
++      if (shape) { this.shapes.add(shape, _m4.compose(_p3.set(u.rx, u.ry + 0.12, u.rz), _qY, _s3.set(sc, sc, sc)), col); continue; } // военный юнит — фигура своей специальности
++      rings.setMatrixAt(k, _m4.compose(_p3.set(u.rx, u.ry + 0.12, u.rz), _qI, _s3.set(sc, sc, sc)));
+       rings.setColorAt(k, col);
+       k++;
+     }
+diff --git a/src/game/perf.ts b/src/game/perf.ts
+new file mode 100644
+index 0000000..4b21fe6
+--- /dev/null
++++ b/src/game/perf.ts
+@@ -0,0 +1,309 @@
++import * as THREE from 'three';
++import type { Game } from './game';
++
++/* =====================================================================
++   PERFORMANCE MONITOR (клавиша F3)
++
++   Отдельный диагностический слой: обычный DOM, не React. Пока панель закрыта, вся инструментация сводится к одной проверке `enabled`
++   (performance.now() и GPU-запросы не вызываются). Панель обновляется 4 раза в секунду и сама почти ничего не стоит.
++
++   Что измеряется:
++   • время кадра — по интервалу между вызовами requestAnimationFrame (то, что видит игрок);
++   • CPU-секции игрового кадра — performance.now() вокруг AI, юнитов, анимаций, растительности, мира, отправки команд рендера;
++   • GPU — ТОЛЬКО через EXT_disjoint_timer_query_webgl2. Если расширения нет (Firefox, часть сборок Chrome/Safari) — «N/A».
++     CPU-время отправки команд рендера никогда не выдаётся за GPU-время: в таблице проходов они стоят в разных столбцах;
++   • счётчики — renderer.info, обход сцены раз в 250 мс.
++
++   Переключатели оптимизаций (opt) нужны для честного A/B на одном и том же билде: кнопка «Opt» в панели (или F4) включает/выключает их все разом
++   и возвращает прежнее («legacy») поведение каждой из них — так до/после сравниваются в одинаковых условиях.
++   ===================================================================== */
++
++/** Переключатели оптимизаций (сохраняются в localStorage). true — новое поведение, false — прежнее. */
++export const opt = {
++  /** фиксированный шаг симуляции 30 Гц + интерполяция отображения вместо «2 подшага на кадр» */
++  fixed: true,
++  /** пространственная сетка для соседей / поиска целей вместо перебора всех юнитов */
++  spatial: true,
++  /** кэш результатов поиска цели (0,1 с) для ожидающих воинов, стражей и крестьян */
++  acq: true,
++  /** обновления карты теней от движения камеры / смены набора деревьев — не чаще 30 раз в секунду */
++  shadowCap: true,
++  /** отражение воды при неподвижной камере — через кадр (при движении камеры — каждый кадр, как раньше) */
++  reflectStill: true,
++  /** пересчёт цветов деревьев при смене сезона растягивается на несколько кадров (раньше — всё за один) */
++  seasonSlice: true,
++};
++export type OptKey = keyof typeof opt;
++const OPT_KEY = 'veles-opt-v1';
++try { const raw = localStorage.getItem(OPT_KEY); if (raw) Object.assign(opt, JSON.parse(raw)); } catch { /* ignore */ }
++const saveOpt = () => { try { localStorage.setItem(OPT_KEY, JSON.stringify(opt)); } catch { /* ignore */ } };
++export const optAllOn = () => (Object.keys(opt) as OptKey[]).every(k => opt[k]);
++export function setAllOpt(on: boolean) { for (const k of Object.keys(opt) as OptKey[]) opt[k] = on; saveOpt(); }
++
++/** Идентификаторы CPU-секций */
++export const S = { Frame: 0, Sim: 1, AI: 2, Units: 3, Anim: 4, Flora: 5, World: 6, Render: 7, Reflect: 8, Shadow: 9, Scene: 10, Ssao: 11, Bloom: 12, Final: 13, Sfx: 14, N: 15 } as const;
++const S_NAMES = ['frame', 'sim', 'ai', 'units', 'anim', 'flora', 'world', 'render', 'reflect', 'shadow', 'scene', 'ssao', 'bloom', 'final', 'sfx'];
++
++/* ---------------------------------------------------------------- GPU timer queries */
++class GpuTimer {
++  supported = false; reason = 'не инициализировано';
++  private gl: WebGL2RenderingContext | null = null; private ext: any = null;
++  private cur: WebGLQuery | null = null; private curLabel = ''; private stack: string[] = [];
++  private pool: WebGLQuery[] = [];
++  private pending: { q: WebGLQuery; label: string; frame: number }[] = [];
++  private frames = new Map<number, { sum: Record<string, number>; left: number; closed: boolean }>();
++  private frame = 0; private open = false;
++  /** сглаженные мс на кадр по меткам и их сумма */
++  ms: Record<string, number> = {}; total = 0; has = false; disjoint = 0;
++
++  init(renderer: THREE.WebGLRenderer) {
++    if (this.gl) return;
++    try {
++      const gl = renderer.getContext() as WebGL2RenderingContext;
++      if (!gl || typeof (gl as any).createQuery !== 'function') { this.reason = 'нужен WebGL2'; return; }
++      const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
++      if (!ext) { this.reason = 'браузер не даёт EXT_disjoint_timer_query_webgl2'; return; }
++      this.gl = gl; this.ext = ext; this.supported = true; this.reason = '';
++    } catch (e) { this.reason = String(e); }
++  }
++  private sw(label: string | null) {
++    const gl = this.gl!, ext = this.ext;
++    if (this.cur) {
++      gl.endQuery(ext.TIME_ELAPSED_EXT);
++      this.pending.push({ q: this.cur, label: this.curLabel, frame: this.frame });
++      const f = this.frames.get(this.frame); if (f) f.left++;
++      this.cur = null;
++    }
++    if (label) {
++      const q = this.pool.pop() ?? gl.createQuery()!;
++      gl.beginQuery(ext.TIME_ELAPSED_EXT, q); this.cur = q; this.curLabel = label;
++    }
++  }
++  begin() { if (!this.supported) return; this.frame++; this.open = true; this.frames.set(this.frame, { sum: {}, left: 0, closed: false }); }
++  push(label: string) { if (!this.supported || !this.open) return; this.stack.push(label); this.sw(label); }
++  pop() { if (!this.supported || !this.open) return; this.stack.pop(); this.sw(this.stack.length ? this.stack[this.stack.length - 1] : null); }
++  end() {
++    if (!this.supported || !this.open) return;
++    this.stack.length = 0; this.sw(null); this.open = false;
++    const f = this.frames.get(this.frame); if (f) f.closed = true;
++    this.poll();
++  }
++  private poll() {
++    const gl = this.gl!, ext = this.ext;
++    let dis = false;
++    try { dis = !!gl.getParameter(ext.GPU_DISJOINT_EXT); } catch { /* ignore */ }
++    while (this.pending.length) {
++      const p = this.pending[0];
++      if (!dis && !gl.getQueryParameter(p.q, gl.QUERY_RESULT_AVAILABLE)) break;
++      this.pending.shift();
++      const f = this.frames.get(p.frame);
++      if (!dis) { const ns = gl.getQueryParameter(p.q, gl.QUERY_RESULT) as number; if (f) f.sum[p.label] = (f.sum[p.label] ?? 0) + ns / 1e6; } else this.disjoint++;
++      if (f) f.left--;
++      this.pool.push(p.q);
++    }
++    for (const [id, f] of this.frames) {
++      if (f.closed && f.left <= 0) {
++        this.frames.delete(id);
++        let tot = 0; for (const k in f.sum) tot += f.sum[k];
++        if (tot > 0) {
++          for (const k in f.sum) this.ms[k] = this.has && this.ms[k] !== undefined ? this.ms[k] + (f.sum[k] - this.ms[k]) * 0.1 : f.sum[k];
++          for (const k in this.ms) if (!(k in f.sum)) this.ms[k] *= 0.9;
++          this.total = this.has ? this.total + (tot - this.total) * 0.1 : tot; this.has = true;
++        }
++      } else if (this.frames.size > 40) this.frames.delete(id); // страховка: незакрытые кадры не копятся
++    }
++    if (this.pending.length > 96) { for (const p of this.pending.splice(0, this.pending.length - 48)) this.pool.push(p.q); }
++  }
++}
++
++/* ---------------------------------------------------------------- монитор */
++interface Capture { name: string; seconds: number; text: string }
++
++class Perf {
++  enabled = false; game: Game | null = null; gpu = new GpuTimer();
++  /** времена кадра (мс) последних 600 кадров, по кругу */
++  private ft = new Float32Array(600); private fn = 0; private fi = 0; private last = 0; sessionMin = 1e9; private worstEver = 0;
++  private acc = new Float64Array(S.N); private avg = new Float64Array(S.N); private mx = new Float64Array(S.N);
++  /** счётчики последнего кадра */
++  calls = 0; tris = 0; geos = 0; texs = 0;
++  /** счётчики с редкого обхода сцены */
++  cnt = { visObjs: 0, treeInst: 0, vegInst: 0, treesTotal: 0, units: 0, unitsDead: 0, buildings: 0, drawables: 0 };
++  captures: Capture[] = [];
++  private cap: null | { name: string; t0: number; frames: number[]; cpu: number[]; gpu: number[]; calls: number[]; tris: number[]; units: number[]; bld: number[]; objs: number[] } = null;
++  private el: HTMLDivElement | null = null; private pre: HTMLPreElement | null = null; private btnOpt: HTMLButtonElement | null = null; private btnCap: HTMLButtonElement | null = null; private tmr = 0; private toast = '';
++  private gpuInfo = '';
++
++  /* ---------- инструментация (почти бесплатна, пока панель закрыта) ---------- */
++  /** начало замера секции; 0 — панель закрыта */
++  t() { return this.enabled ? performance.now() : 0; }
++  add(id: number, t0: number) { if (t0 !== 0) this.acc[id] += performance.now() - t0; }
++  gpuPush(label: string) { if (this.enabled) this.gpu.push(label); }
++  gpuPop() { if (this.enabled) this.gpu.pop(); }
++
++  /** начало кадра игры (в Game.loop, после проверки hideScene). now — performance.now() */
++  frameStart(now: number) {
++    if (!this.last) { this.last = now; return 0; }
++    const dt = now - this.last; this.last = now;
++    if (dt > 0 && dt < 1000) { this.ft[this.fi] = dt; this.fi = (this.fi + 1) % this.ft.length; if (this.fn < this.ft.length) this.fn++; if (dt < this.sessionMin) this.sessionMin = dt; if (dt > this.worstEver) this.worstEver = dt; }
++    return this.enabled ? performance.now() : 0;
++  }
++  /** сброс при выходе в меню: следующий интервал между кадрами не считается */
++  idle() { this.last = 0; }
++
++  /** конец кадра игры: фиксируем секции, счётчики renderer.info */
++  frameEnd(t0: number) {
++    if (!this.enabled || !t0) { return; }
++    const a = this.acc; a[S.Frame] = performance.now() - t0;
++    const rawCpu = a[S.Frame];
++    for (let i = 0; i < S.N; i++) { const v = a[i]; this.avg[i] += (v - this.avg[i]) * 0.08; if (v > this.mx[i]) this.mx[i] = v; else this.mx[i] *= 0.995; a[i] = 0; }
++    const g = this.game;
++    if (g) { const inf = g.renderer.info; this.calls = inf.render.calls; this.tris = inf.render.triangles; this.geos = inf.memory.geometries; this.texs = inf.memory.textures; }
++    if (this.cap) {
++      const c = this.cap, dt = this.ft[(this.fi + this.ft.length - 1) % this.ft.length];
++      c.frames.push(dt); c.cpu.push(rawCpu); c.gpu.push(this.gpu.supported && this.gpu.has ? this.gpu.total : NaN);
++      c.calls.push(this.calls); c.tris.push(this.tris); c.units.push(this.cnt.units); c.bld.push(this.cnt.buildings); c.objs.push(this.cnt.visObjs);
++    }
++  }
++  attach(g: Game) {
++    this.game = g;
++    if (!this.installed) { this.installed = true; window.addEventListener('keydown', this.onKey, true); (window as any).__velesPerf = this; (window as any).__velesOpt = opt; }
++    if (this.enabled) this.gpu.init(g.renderer);
++  }
++  detach(g: Game) { if (this.game === g) { this.game = null; this.hide(); } }
++  private installed = false;
++  private onKey = (e: KeyboardEvent) => {
++    if (e.code === 'F3') { e.preventDefault(); e.stopPropagation(); this.toggle(); }
++    else if (e.code === 'F4' && this.enabled) { e.preventDefault(); e.stopPropagation(); setAllOpt(!optAllOn()); this.say(optAllOn() ? 'Оптимизации ВКЛ' : 'Оптимизации ВЫКЛ (прежнее поведение)'); this.refresh(); }
++  };
++
++  toggle() { if (this.enabled) this.hide(); else this.show(); }
++  show() {
++    if (!this.game) return;
++    this.enabled = true; this.gpu.init(this.game.renderer); this.worstEver = 0; this.sessionMin = 1e9;
++    if (!this.gpuInfo) { try { const gl = this.game.renderer.getContext(); const e = gl.getExtension('WEBGL_debug_renderer_info'); this.gpuInfo = e ? String(gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) : 'скрыто браузером'; } catch { this.gpuInfo = '?'; } }
++    this.build(); this.refresh(); this.tmr = window.setInterval(() => this.refresh(), 250);
++  }
++  hide() {
++    this.enabled = false; if (this.tmr) { clearInterval(this.tmr); this.tmr = 0; }
++    this.el?.remove(); this.el = null; this.pre = null; this.cap = null;
++  }
++  private say(t: string) { this.toast = t; setTimeout(() => { if (this.toast === t) { this.toast = ''; this.refresh(); } }, 2500); }
++
++  private build() {
++    const el = document.createElement('div');
++    el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:100000;font:11px/1.35 ui-monospace,Consolas,Menlo,monospace;color:#d8e4ee;background:rgba(6,10,14,.82);border:1px solid rgba(160,190,210,.25);border-radius:6px;padding:6px 8px;max-width:440px;pointer-events:none;user-select:none;white-space:pre';
++    const pre = document.createElement('pre'); pre.style.cssText = 'margin:0;font:inherit;white-space:pre'; el.appendChild(pre);
++    const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;margin-top:6px;pointer-events:auto;flex-wrap:wrap';
++    const mk = (label: string, fn: () => void) => { const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'font:inherit;color:#d8e4ee;background:#1b2a36;border:1px solid #3a5468;border-radius:4px;padding:1px 7px;cursor:pointer'; b.addEventListener('click', e => { e.stopPropagation(); fn(); }); b.addEventListener('mousedown', e => e.stopPropagation()); b.addEventListener('pointerdown', e => e.stopPropagation()); row.appendChild(b); return b; };
++    mk('Копировать отчёт', () => { void this.copy(); });
++    this.btnOpt = mk('', () => { setAllOpt(!optAllOn()); this.say(optAllOn() ? 'Оптимизации ВКЛ' : 'Оптимизации ВЫКЛ'); this.refresh(); });
++    this.btnCap = mk('', () => { if (this.cap) this.finishCapture(); else this.startCapture(); this.refresh(); });
++    mk('✕', () => this.hide());
++    el.appendChild(row); document.body.appendChild(el); this.el = el; this.pre = pre;
++  }
++
++  /* ---------- захват: усреднённые значения за интервал в одинаковых условиях ---------- */
++  startCapture() { this.cap = { name: `захват ${this.captures.length + 1}`, t0: performance.now(), frames: [], cpu: [], gpu: [], calls: [], tris: [], units: [], bld: [], objs: [] }; }
++  private finishCapture() {
++    const c = this.cap; if (!c) return; this.cap = null;
++    const n = c.frames.length; if (n < 5) { this.say('захват слишком короткий'); return; }
++    const sec = (performance.now() - c.t0) / 1000, mean = (a: number[]) => { let s = 0, k = 0; for (const v of a) if (Number.isFinite(v)) { s += v; k++; } return k ? s / k : NaN; };
++    const sorted = [...c.frames].sort((a, b) => a - b), pct = (p: number) => sorted[Math.min(n - 1, Math.floor(n * p))];
++    const worst = sorted.slice(Math.floor(n * 0.99)), low1 = 1000 / mean(worst.length ? worst : [sorted[n - 1]]);
++    const avgFt = mean(c.frames), f = (v: number, d = 2) => Number.isFinite(v) ? v.toFixed(d) : 'N/A';
++    const text = `${c.name}: ${sec.toFixed(0)} с, ${n} кадров · FPS ${f(1000 / avgFt, 1)} · кадр ср. ${f(avgFt)} мс · p95 ${f(pct(0.95))} мс · p99 ${f(pct(0.99))} мс · 1% low ${f(low1, 1)} FPS · макс ${f(sorted[n - 1])} мс`
++      + ` · CPU ${f(mean(c.cpu))} мс · GPU ${f(mean(c.gpu))} мс · dc ${f(mean(c.calls), 0)} · △ ${f(mean(c.tris) / 1000, 0)}k · юнитов ${f(mean(c.units), 0)} · зданий ${f(mean(c.bld), 0)} · объектов в кадре ${f(mean(c.objs), 0)} · opt=${optAllOn() ? 'ВКЛ' : opt.fixed || opt.spatial ? 'частично' : 'ВЫКЛ'}`;
++    this.captures.push({ name: c.name, seconds: sec, text }); if (this.captures.length > 12) this.captures.shift();
++    this.say('захват сохранён — он попадёт в отчёт');
++  }
++
++  /* ---------- статистика кадра ---------- */
++  private stats() {
++    const n = this.fn; if (!n) return null;
++    const a = Array.from(this.ft.subarray(0, n)), s = [...a].sort((x, y) => x - y);
++    let sum = 0; for (const v of a) sum += v;
++    const avg = sum / n, p95 = s[Math.min(n - 1, Math.floor(n * 0.95))], p99 = s[Math.min(n - 1, Math.floor(n * 0.99))];
++    const worstN = Math.max(1, Math.ceil(n * 0.01)); let ws = 0; for (let i = n - worstN; i < n; i++) ws += s[i];
++    const recent = Array.from({ length: Math.min(n, 12) }, (_, i) => this.ft[(this.fi - 1 - i + this.ft.length * 2) % this.ft.length]);
++    const cur = recent.reduce((p, c) => p + c, 0) / recent.length;
++    return { n, fps: 1000 / cur, ft: cur, avgFps: 1000 / avg, avg, minFps: 1000 / s[n - 1], low1: 1000 / (ws / worstN), p95, p99, max: s[n - 1] };
++  }
++
++  /** обход сцены: видимые объекты, экземпляры деревьев и прочей растительности */
++  private scan() {
++    const g = this.game; if (!g) return;
++    const c = this.cnt, fr = g.frustum; c.visObjs = 0; c.treeInst = 0; c.vegInst = 0; c.drawables = 0;
++    const w = g.world as any, trees = new Set<unknown>([...(w.tMesh ?? []), ...(w.fMesh ?? []), ...(w.fSh ?? [])]);
++    const walk = (o: THREE.Object3D) => {
++      if (!o.visible) return;
++      const m = o as THREE.Mesh & { isInstancedMesh?: boolean; count?: number };
++      if (m.isMesh || (o as any).isSprite || (o as any).isPoints || (o as any).isLine) {
++        c.drawables++;
++        let inView = true;
++        if (o.frustumCulled) { try { inView = fr.intersectsObject(o as any); } catch { inView = true; } }
++        if (inView) {
++          if (m.isInstancedMesh) { const k = m.count ?? 0; if (k > 0) { c.visObjs++; if (trees.has(o)) c.treeInst += k; else c.vegInst += k; } }
++          else c.visObjs++;
++        }
++      }
++      for (let i = 0; i < o.children.length; i++) walk(o.children[i]);
++    };
++    walk(g.scene);
++    c.treesTotal = (w.trees?.length ?? 0); c.units = 0; c.unitsDead = 0;
++    for (const u of g.units) { if (u.dead) c.unitsDead++; else c.units++; }
++    c.buildings = g.buildings.filter(b => !b.dead).length + g.enemyBuildings.length;
++  }
++
++  private f(v: number, d = 2) { return Number.isFinite(v) ? v.toFixed(d) : 'N/A'; }
++  /** текст панели (он же — основа отчёта) */
++  private text(full: boolean): string {
++    const g = this.game, st = this.stats(), f = (v: number, d = 2) => this.f(v, d), pad = (s: string, n: number) => (s + ' '.repeat(n)).slice(0, n), a = this.avg, gp = this.gpu;
++    const L: string[] = [];
++    if (!g || !st) return 'Нет данных (игра не запущена)';
++    L.push(`VELES RTS · Performance Monitor${this.toast ? '   ★ ' + this.toast : ''}`);
++    L.push(`FPS ${f(st.fps, 0)}  (ср. ${f(st.avgFps, 0)} · мин ${f(st.minFps, 0)} · 1% low ${f(st.low1, 0)})`);
++    L.push(`Кадр ${f(st.ft)} мс  (ср. ${f(st.avg)} · p95 ${f(st.p95)} · p99 ${f(st.p99)} · макс ${f(st.max)})  окно ${st.n} кадров`);
++    L.push('— CPU (игровой кадр, мс; ср. / пик) —');
++    const row = (name: string, id: number) => L.push(`${pad(name, 22)}${pad(f(a[id]), 7)} / ${f(this.mx[id])}`);
++    row('Весь кадр (CPU)', S.Frame); row('Симуляция (шаги)', S.Sim); row('  AI + движение + бой', S.AI); row('  объекты мира (шаг)', S.World);
++    row('Юниты (визуал, всего)', S.Units); row('  из них анимации (rig)', S.Anim); row('Растительность/лес', S.Flora); row('Звук (sfx.update)', S.Sfx); row('Отправка рендера (CPU)', S.Render);
++    L.push(`— GPU${gp.supported ? '' : ' (N/A: ' + gp.reason + ')'} / отправка команд CPU, мс —`);
++    const gm = (k: string) => gp.supported && gp.has ? f(gp.ms[k] ?? 0) : 'N/A';
++    const prow = (name: string, k: string, cpuId: number) => L.push(`${pad(name, 22)}GPU ${pad(gm(k), 6)} │ CPU-submit ${f(a[cpuId])}`);
++    prow('Water reflection', 'reflect', S.Reflect); prow('Shadow pass', 'shadow', S.Shadow); prow('Основной рендер*', 'scene', S.Scene);
++    prow('SSAO (3 прохода)', 'ssao', S.Ssao); prow('Bloom (7 проходов)', 'bloom', S.Bloom); prow('Финальный post', 'final', S.Final);
++    L.push(`${pad('GPU кадр (сумма)', 22)}${gp.supported && gp.has ? f(gp.total) + ' мс' : 'N/A'}${gp.disjoint ? `  (сбоев таймера: ${gp.disjoint})` : ''}`);
++    L.push('  * основной рендер = сцена в MSAA-буфер + resolve (тени — отдельной строкой)');
++    const c = this.cnt, pr = g.renderer.getPixelRatio();
++    L.push('— Рендер —');
++    L.push(`Draw calls ${this.calls} · Triangles ${(this.tris / 1000).toFixed(0)}k · Геометрий ${this.geos} · Текстур ${this.texs}`);
++    L.push(`Объектов в кадре ${c.visObjs} (из ${c.drawables}) · деревьев ${c.treeInst} (в мире ${c.treesTotal}) · трава/флора/камни ${c.vegInst}`);
++    L.push(`Юнитов ${c.units}${c.unitsDead ? ` (+${c.unitsDead} павших)` : ''} · зданий ${c.buildings} · pixelRatio ${pr.toFixed(2)} · ${g.renderer.domElement.width}×${g.renderer.domElement.height}`);
++    L.push(`Шаг симуляции: ${opt.fixed ? '30 Гц + интерполяция' : 'прежний (2 подшага/кадр)'} · скорость ×${g.speed}${g.paused ? ' · ПАУЗА' : ''}`);
++    L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice}`);
++    if (full) {
++      L.push(`GPU: ${this.gpuInfo}`); L.push(`UA: ${navigator.userAgent}`); L.push(`Время: ${new Date().toISOString()}`);
++      if (this.captures.length) { L.push('— Захваты —'); for (const k of this.captures) L.push(k.text); }
++    }
++    if (this.cap) L.push(`● идёт захват: ${((performance.now() - this.cap.t0) / 1000).toFixed(0)} с, ${this.cap.frames.length} кадров`);
++    return L.join('\n');
++  }
++  private refresh() {
++    if (!this.enabled || !this.pre) return;
++    this.scan(); this.pre.textContent = this.text(false);
++    if (this.btnOpt) this.btnOpt.textContent = optAllOn() ? 'Opt: ВКЛ' : 'Opt: ВЫКЛ';
++    if (this.btnCap) this.btnCap.textContent = this.cap ? 'Стоп захват' : 'Захват';
++  }
++  async copy() {
++    this.scan(); const t = this.text(true);
++    try { await navigator.clipboard.writeText(t); this.say('отчёт скопирован'); }
++    catch { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); this.say('отчёт скопирован'); } catch { this.say('не удалось скопировать — см. консоль'); console.log(t); } ta.remove(); }
++    this.refresh();
++  }
++  /** для консоли / автотестов */
++  report() { this.scan(); return this.text(true); }
++  sectionAvg(id: number) { return this.avg[id]; }
++  names() { return S_NAMES; }
++}
++
++export const perf = new Perf();
+diff --git a/src/game/post.ts b/src/game/post.ts
+index 0b7ca53..1588b76 100644
+--- a/src/game/post.ts
++++ b/src/game/post.ts
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three';
+ import { lookU } from './look';
++import { perf, S } from './perf';
+ 
+ /* =====================================================================
+    Постобработка («рисованная» мягкость). Конвейер — 1 + 1 + 3 + 3 + 1 проходов вместо EffectComposer:
+@@ -289,10 +290,13 @@ export class Post {
+     void _dt;
+     const r = this.renderer, prevAuto = r.autoClear, prevRT = r.getRenderTarget();
+     // 1) сцена → MSAA-буфер (resolve в текстуру делает three)
++    const tSc = perf.t(); perf.gpuPush('scene');
+     r.setRenderTarget(this.sceneRT); r.autoClear = true; r.render(this.scene, this.camera);
+     r.autoClear = false;
++    perf.gpuPop(); perf.add(S.Scene, tSc);
+     // 2a) SSAO в полуразрешении: глубина → AO → размытие по X → по Y (с учётом глубины)
+     const useAO = this.aoOn && !!this.sceneRT.depthTexture;
++    const tAo = perf.t(); if (useAO) perf.gpuPush('ssao');
+     if (useAO) {
+       const cam = this.camera as THREE.PerspectiveCamera, u = this.mAO.uniforms;
+       u.tDepth.value = this.sceneRT.depthTexture; u.uProj.value.copy(cam.projectionMatrix); u.uProjInv.value.copy(cam.projectionMatrixInverse);
+@@ -301,7 +305,9 @@ export class Post {
+       this.mAOB.uniforms.tSrc.value = this.aoA.texture; this.mAOB.uniforms.uDir.value.set(1 / this.aoA.width, 0); this.pass(this.mAOB, this.aoB);
+       this.mAOB.uniforms.tSrc.value = this.aoB.texture; this.mAOB.uniforms.uDir.value.set(0, 1 / this.aoA.height); this.pass(this.mAOB, this.aoA);
+     }
++    if (useAO) { perf.gpuPop(); perf.add(S.Ssao, tAo); }
+     // 2b) bloom: предфильтр (1/4) → вниз → вверх
++    const tBl = perf.t(); perf.gpuPush('bloom');
+     const D = this.down, U = this.up;
+     this.mPre.uniforms.tSrc.value = this.sceneRT.texture; this.mPre.uniforms.uThr.value = this.bloomThreshold;
+     this.mPre.uniforms.uPx.value.set(1 / this.w, 1 / this.h);
+@@ -316,7 +322,9 @@ export class Post {
+       u.uWCur.value = LEVEL_W[i]; u.uWLow.value = i === LEVELS - 2 ? LEVEL_W[i + 1] : 1;
+       this.pass(this.mUp, U[i]);
+     }
++    perf.gpuPop(); perf.add(S.Bloom, tBl);
+     // 3) финал — прямо на экран
++    const tFn = perf.t(); perf.gpuPush('final');
+     const f = this.mFinal.uniforms;
+     f.tScene.value = this.sceneRT.texture; f.tBloom.value = U[0].texture; f.uBloom.value = this.bloomStrength;
+     f.tAO.value = useAO ? this.aoA.texture : this.white; f.uAoK.value = useAO ? 1 : 0;
+@@ -325,6 +333,7 @@ export class Post {
+     const cam = this.camera as THREE.PerspectiveCamera;
+     f.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); f.uInvVP.value.copy(f.uVP.value).invert(); f.uCam.value.setFromMatrixPosition(cam.matrixWorld);
+     this.pass(this.mFinal, null);
++    perf.gpuPop(); perf.add(S.Final, tFn);
+     r.autoClear = prevAuto; r.setRenderTarget(prevRT);
+   }
+ 
+diff --git a/src/game/spatial.ts b/src/game/spatial.ts
+new file mode 100644
+index 0000000..fdd1ecd
+--- /dev/null
++++ b/src/game/spatial.ts
+@@ -0,0 +1,45 @@
++import type { Unit } from './entities';
++
++/* =====================================================================
++   SPATIAL HASH — равномерная сетка для поиска соседей среди юнитов.
++
++   Раньше расталкивание, поиск врагов (acquire), угрозы для крестьян, пугливость оленей и т. п. перебирали ВСЕ юниты на каждом подшаге
++   симуляции: O(N²). Теперь юнит попадает в ячейку 4×4 ед., и поиск смотрит только ячейки, которые пересекает окно (x ± r).
++
++   Корректность — «ничего не пропустить»:
++   • сетка перестраивается один раз в начале каждого шага симуляции (Game.step), до обновления юнитов;
++   • за шаг юнит сдвигается не больше чем на ~0,75 ед. (скорость × dt, плюс отброс боевой системы), поэтому окно запроса расширено на MARGIN;
++     точная проверка расстояния остаётся в вызывающем коде и идёт по ЖИВЫМ координатам — результат тот же, что у полного перебора;
++   • юнит, появившийся посреди шага (спавн), попадёт в сетку со следующего шага.
++   Порядок обхода соседей отличается от порядка в g.units — на результат это влияет только при точном равенстве расстояний.
++   ===================================================================== */
++const CELL = 4, MARGIN = 1.0;
++
++export class SpatialHash {
++  private cols: number; private rows: number; private heads: Int32Array; private next: Int32Array = new Int32Array(256); private items: Unit[] = [];
++  /** сколько юнитов в сетке (для диагностики) */
++  count = 0;
++  constructor(w: number, h: number) {
++    this.cols = Math.ceil(w / CELL) + 1; this.rows = Math.ceil(h / CELL) + 1;
++    this.heads = new Int32Array(this.cols * this.rows).fill(-1);
++  }
++  private cx(x: number) { const c = Math.floor(x / CELL); return c < 0 ? 0 : c >= this.cols ? this.cols - 1 : c; }
++  private cz(z: number) { const c = Math.floor(z / CELL); return c < 0 ? 0 : c >= this.rows ? this.rows - 1 : c; }
++
++  /** Перестроить по текущим координатам (вызывать один раз в начале шага). */
++  rebuild(units: Unit[]) {
++    const n = units.length;
++    if (this.next.length < n) this.next = new Int32Array(Math.max(n, this.next.length * 2));
++    this.heads.fill(-1); this.items = units; this.count = n;
++    const nx = this.next, hd = this.heads;
++    for (let i = 0; i < n; i++) { const u = units[i], c = this.cz(u.z) * this.cols + this.cx(u.x); nx[i] = hd[c]; hd[c] = i; }
++  }
++
++  /** Заполняет out кандидатами в окне (x ± r) × (z ± r) (с запасом MARGIN на смещение юнитов за шаг). Точную проверку расстояния делает вызывающий. */
++  query(x: number, z: number, r: number, out: Unit[]): Unit[] {
++    out.length = 0;
++    const rr = r + MARGIN, x0 = this.cx(x - rr), x1 = this.cx(x + rr), z0 = this.cz(z - rr), z1 = this.cz(z + rr), nx = this.next, hd = this.heads, it = this.items;
++    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) for (let k = hd[j * this.cols + i]; k >= 0; k = nx[k]) out.push(it[k]);
++    return out;
++  }
++}
+diff --git a/src/game/util.ts b/src/game/util.ts
+index bfa121b..d157b80 100644
+--- a/src/game/util.ts
++++ b/src/game/util.ts
+@@ -46,6 +46,8 @@ export function fbm(x: number, z: number, seed = 1, oct = 4) {
+ export class MinHeap<T> {
+   private a: { k: number; v: T }[] = [];
+   get size() { return this.a.length; }
++  /** очистить для повторного использования (поиск пути не создаёт новую кучу на каждый вызов) */
++  clear() { this.a.length = 0; }
+   push(k: number, v: T) {
+     const a = this.a;
+     a.push({ k, v });
+diff --git a/src/game/water.ts b/src/game/water.ts
+index 7be3061..f05e295 100644
+--- a/src/game/water.ts
++++ b/src/game/water.ts
+@@ -1,6 +1,7 @@
+ import * as THREE from 'three';
+ import { GLSL_NOISE } from './stylize';
+ import { smooth } from './util';
++import { opt } from './perf';
+ 
+ /* =====================================================================
+    Вода. Две части:
+@@ -27,7 +28,7 @@ export class WaterReflection {
+   /** общие uniform'ы шейдера воды */
+   U = { uRefl: { value: null as THREE.Texture | null }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: 0 } };
+   private wet: THREE.Box3[] = [];
+-  private frame = 0;
++  private frame = 0; private camKey = new Float64Array(18);
+   private sz = new THREE.Vector2();
+   constructor(private level: number) {}
+ 
+@@ -43,7 +44,14 @@ export class WaterReflection {
+     if (quality === 'low' || k <= 0.01 || !this.wet.length || !this.waterVisible(fr)) { this.U.uReflK.value = 0; return false; }
+     this.U.uReflK.value = k;
+     this.frame++;
+-    const every = quality === 'high' ? 1 : 2, scale = quality === 'high' ? 0.5 : 0.35;
++    // На «Высоком» отражение рисуется каждый кадр, пока камера движется (иначе у края картинки могла бы открываться необновлённая полоса).
++    // Когда камера стоит (положение, поворот, зум и пропорции те же, что в прошлом кадре), отражение обновляется через кадр — 30 раз/с:
++    // отражённые ветер и юниты «отстают» не больше чем на 1/60 с, а полный повторный проход всей сцены дешевеет вдвое. Матрица отражения (uReflVP) запоминается в момент отрисовки.
++    camera.updateMatrixWorld();
++    const ce = camera.matrixWorld.elements, ck = this.camKey; let still = ck[16] === camera.projectionMatrix.elements[5] && ck[17] === camera.projectionMatrix.elements[0];
++    for (let i = 0; i < 16; i++) { if (ck[i] !== ce[i]) still = false; ck[i] = ce[i]; }
++    ck[16] = camera.projectionMatrix.elements[5]; ck[17] = camera.projectionMatrix.elements[0];
++    const every = quality === 'high' ? (opt.reflectStill && still ? 2 : 1) : 2, scale = quality === 'high' ? 0.5 : 0.35;
+     renderer.getDrawingBufferSize(this.sz);
+     const w = Math.max(64, Math.floor(this.sz.x * scale)), h = Math.max(64, Math.floor(this.sz.y * scale));
+     if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 0d48061..f701fcc 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -14,6 +14,7 @@ import { Underwater } from './underwater';
+ import { SEASON_TINT, WATER_SEASON, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTone } from './palette';
+ import { makeKits, softPlant, attachShadowProxy, groveOak, NVAR, type Species, type TreeKit } from './trees';
+ import { settings } from './settings';
++import { opt } from './perf';
+ import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z } from './fog';
+ import { setHeightField } from './look';
+ import { RAIN_U } from './rain';
+@@ -1060,8 +1061,21 @@ export class World {
+     }
+     return c;
+   }
++  /** Сезонная перекраска деревьев. Первый вызов (старт / загрузка) — сразу для всех. Дальше, пока идёт переход сезона, applySeason вызывается каждые ~0,7 с и раньше
++   *  пересчитывал ВСЕ деревья за один кадр (скачок времени кадра). Теперь работа делится на порции по кадрам (tickForestSeason): итоговые цвета те же,
++   *  просто последние деревья перекрашиваются на несколько кадров позже — разница одного шага 0,01 сезона глазом не видна. */
++  private fsSeason = 0; private fsCursor = -1; private fsInit = false;
+   updateForestSeason(s: number) {
+-    for (const t of this.trees) this.updateTree(t, s, t.scn ? false : this.treeHidden(t));
++    if (!opt.seasonSlice || !this.fsInit) { this.fsInit = true; this.fsCursor = -1; for (const t of this.trees) this.updateTree(t, s, t.scn ? false : this.treeHidden(t)); return; }
++    this.fsSeason = s; this.fsCursor = 0;
++  }
++  /** каждый кадр: очередная порция деревьев сезонной перекраски */
++  tickForestSeason(budget = 1200) {
++    if (this.fsCursor < 0) return;
++    const T = this.trees, s = this.fsSeason, end = Math.min(T.length, this.fsCursor + budget);
++    let i = this.fsCursor;
++    for (; i < end; i++) { const t = T[i]; this.updateTree(t, s, t.scn ? false : this.treeHidden(t)); }
++    this.fsCursor = i >= T.length ? -1 : i;
+   }
+   hiddenFn: (t: Tree) => boolean = () => false;
+   treeHidden(t: Tree) { return this.hiddenFn(t); }

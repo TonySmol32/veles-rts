@@ -37,6 +37,11 @@ import { sfx } from './sfx';
 import { applyDamage, hittable, type CombatHost } from '../combat/combat';
 import { makeBeacon, updateBeacon } from './beacon';
 import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
+import { perf, S, opt } from './perf';
+import { SpatialHash } from './spatial';
+
+/** Фиксированный шаг симуляции: 30 Гц (в игровых секундах). Отрисовка идёт с частотой монитора, положения юнитов интерполируются между шагами. */
+const SIM_DT = 1 / 30, MAX_TICKS = 8;
 
 export interface ZoneState { def: ZoneDef; owner: 0 | 1; explored: number; hostile: number; ownBlend: number; capUnit: Unit | null; capT: number; banner: THREE.Group | null; buildCount: number; seen: boolean }
 export interface Notice { id: number; text: string; kind: 'info' | 'good' | 'bad' | 'warn'; t: number; /** точка на карте: клик по уведомлению переносит туда камеру */ at?: { x: number; z: number } }
@@ -83,6 +88,10 @@ export class Game {
   growT = 0; starveT = 0; coldT = 0;
   units: Unit[] = []; buildings: Building[] = [];
   villagePaths = new VillagePaths();
+  /** пространственная сетка юнитов (перестраивается в начале каждого шага симуляции) */
+  sh = new SpatialHash(W, H);
+  /** накопитель фиксированного шага (игровые секунды) и доля интерполяции 0…1 для отрисовки */
+  simAcc = 0; alpha = 1; private wasFixed = false;
   occ = new Int32Array(GW * GH);
   /** вражеские здания (лагерь разбойников) лежат отдельно от g.buildings: на них не распространяются экономика, обзор, ремонт и сохранение построек */
   enemyBuildings: Building[] = []; campOrigin = { x: 0, z: 0 }; campDead: string[] = [];
@@ -193,6 +202,15 @@ export class Game {
     this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
     sfx.attach(this);
     this.clock.start();
+    // Монитор производительности (F3). Карта теней: замеряем отдельно, обернув shadowMap.render (внутри renderer.render он вызывается каждый кадр, но рисует только когда sun.shadow.needsUpdate).
+    perf.attach(this);
+    {
+      const sm = this.renderer.shadowMap as any, orig = sm.render.bind(sm);
+      sm.render = (l: unknown, s: unknown, c: unknown) => {
+        if (!perf.enabled) return orig(l, s, c);
+        const t = perf.t(); perf.gpuPush('shadow'); orig(l, s, c); perf.gpuPop(); perf.add(S.Shadow, t);
+      };
+    }
     this.warmup();
     this.loop();
   }
@@ -243,7 +261,7 @@ export class Game {
 
   dispose() {
     this.offModels?.();
-    sfx.detach();
+    sfx.detach(); perf.detach(this);
     this.disposed = true; this.offSettings?.();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
@@ -269,7 +287,7 @@ export class Game {
   hideScene = true; offSettings?: () => void;
   frustum = new THREE.Frustum();
   /* расписание обновления карты теней (см. updateShadowSchedule) */
-  shForce = true; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
+  shForce = true; private shSoft = false; private shAcc = 0; private shQx = NaN; private shQy = NaN; private shDir = new THREE.Vector3(); private dynNow = false;
   private puffPool: Puff[] = [];
   /* Адаптивное разрешение. ВАЖНО: смена pixelRatio / размера очищает холст (canvas.width = ...), а после adaptRes() в кадре уже ничего не рисовалось —
      отсюда чёрные «моргания» (по одному на каждый шаг 1 → 0.88 → 0.76 → 0.65 в первые секунды, пока шейдеры и текстуры ещё прогреваются).
@@ -322,8 +340,16 @@ export class Game {
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
     this.renderer.info.reset();
-    if (this.usePost && this.world) this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality); // отражение воды (только если вода в кадре)
-    if (this.usePost) { this.post.farK = smooth(38, 92, this.cam.dist); this.post.setShocks(this.shock.forPost()); this.post.render(dt); } else this.renderer.render(this.scene, this.camera);
+    const tR = perf.t(); if (perf.enabled) perf.gpu.begin();
+    if (this.usePost && this.world) {
+      const t0 = perf.t(); perf.gpuPush('reflect');
+      this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality); // отражение воды (только если вода в кадре)
+      perf.gpuPop(); perf.add(S.Reflect, t0);
+    }
+    if (this.usePost) { this.post.farK = smooth(38, 92, this.cam.dist); this.post.setShocks(this.shock.forPost()); this.post.render(dt); }
+    else { const t0 = perf.t(); perf.gpuPush('scene'); this.renderer.render(this.scene, this.camera); perf.gpuPop(); perf.add(S.Scene, t0); }
+    if (perf.enabled) perf.gpu.end();
+    perf.add(S.Render, tR);
   }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   emit() { this.version++; this.listeners.forEach(f => f()); }
@@ -414,7 +440,13 @@ export class Game {
     _tg.set(px, 0, pz).addScaledVector(_right, qx - tx).addScaledVector(_up, qy - ty);
     this.sun.target.position.copy(_tg);
     this.sun.position.copy(_tg).addScaledVector(_dir, 110);
-    if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) { this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir); this.shForce = true; }
+    if (qx !== this.shQx || qy !== this.shQy || _dir.distanceToSquared(this.shDir) > 4e-6) {
+      // Поворот солнца — сразу. Сдвиг сетки текселей от движения камеры — «мягкий» запрос (не чаще 30 раз/с, см. updateShadowSchedule):
+      // карта теней рисуется на той же мировой решётке текселей, поэтому содержимое от частоты обновления не зависит — просто окно карты запаздывает не больше чем на 1/30 с.
+      const turned = _dir.distanceToSquared(this.shDir) > 4e-6;
+      this.shQx = qx; this.shQy = qy; this.shDir.copy(_dir);
+      if (turned || !opt.shadowCap) this.shForce = true; else this.shSoft = true;
+    }
     const golden = d * Math.max(0, 1 - elev * 1.5); // «золотой час»: чем ниже солнце, тем теплее небо и длиннее мягкий оранжевый свет
     this.hemi.color.setRGB(lerp(0.34, 0.62, d) + golden * 0.14, lerp(0.46, 0.8, d) + golden * 0.03, lerp(0.78, 1.0, d) - golden * 0.16); // небо — голубая тень, на закате — тёплая
     this.sun.intensity *= 1 + golden * 0.25;
@@ -464,13 +496,13 @@ export class Game {
     if (!this.sun.castShadow) { this.shForce = true; return; }
     this.shAcc += real;
     const interval = this.paused ? 0.25 : this.dynNow ? 0.033 : 0.1; // 30 обновлений/с вместо 36: на глаз не отличить, а карта теней (самый тяжёлый проход кадра) рисуется реже
-    if (this.shForce || this.shAcc >= interval) { sh.needsUpdate = true; this.shAcc = 0; this.shForce = false; }
+    if (this.shForce || (this.shSoft && this.shAcc >= 0.033) || this.shAcc >= interval) { sh.needsUpdate = true; this.shAcc = 0; this.shForce = false; this.shSoft = false; }
   }
 
   /* ---------- сущности ---------- */
   spawnUnit(kind: string, team: Team, x: number, z: number, female?: boolean) {
     const u = new Unit(kind, team, x, z, female);
-    u.y = this.world.heightAt(x, z);
+    u.y = this.world.heightAt(x, z); u.py = u.ry = u.y; u.pr = u.rr = u.rot;
     u.group.position.set(x, u.y, z);
     u.zone = this.world.zoneAt(x, z);
     this.scene.add(u.group);
@@ -624,6 +656,7 @@ export class Game {
 
   /* ---------- навигация ---------- */
   private gS = new Float32Array(GW * GH); private gP = new Int32Array(GW * GH); private gV = new Uint32Array(GW * GH); private gStamp = 1;
+  private gD = new Uint32Array(GW * GH); private gHeap = new MinHeap<number>();
   cellPassable(cx: number, cz: number, enemy: boolean) {
     if (cx < 0 || cz < 0 || cx >= GW || cz >= GH) return false;
     const i = cz * GW + cx;
@@ -657,15 +690,14 @@ export class Game {
     if (!tt) return null;
     const [tcx, tcz] = tt;
     const stamp = ++this.gStamp, S = this.gS, P = this.gP, V = this.gV;
-    const heap = new MinHeap<number>();
+    const heap = this.gHeap; heap.clear(); // куча и массив «закрытых» клеток переиспользуются: поиск пути больше не создаёт их заново на каждый вызов
     const si = scz * GW + scx, ti = tcz * GW + tcx;
     S[si] = 0; P[si] = -1; V[si] = stamp; heap.push(0, si);
-    const closed = new Uint32Array(0); void closed;
     let iter = 0, found = false;
-    const done = new Uint8Array(GW * GH);
+    const done = this.gD;
     while (heap.size && iter++ < 7000) {
       const cur = heap.pop()!;
-      if (done[cur]) continue; done[cur] = 1;
+      if (done[cur] === stamp) continue; done[cur] = stamp;
       if (cur === ti) { found = true; break; }
       const cx = cur % GW, cz = (cur / GW) | 0;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -936,7 +968,7 @@ export class Game {
   updateBuilding(b: Building, dt: number) {
     if (b.dead) return;
     b.animScaffold(dt);
-    b.builders = b.builders.filter(u => !u.dead && u.order.target === b);
+    if (b.builders.length) b.builders = b.builders.filter(u => !u.dead && u.order.target === b); // пустой список не пересоздаём на каждом шаге
     if (!b.done) {
       const active = b.builders.filter(u => u.flags.building).length;
       if (active > 0) {
@@ -1364,13 +1396,19 @@ export class Game {
   step(dt: number) {
     this.time += dt;
     this.econT += dt;
+    const tAI = perf.t();
+    this.sh.rebuild(this.units); // один раз за шаг: соседи ищутся по сетке, а не перебором всех юнитов
     for (const u of this.units) updateUnit(this, u, dt);
-    // удаляем мёртвых после анимации
-    for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; }
-    this.units = this.units.filter(u => !(u as any).gone);
+    perf.add(S.AI, tAI);
+    const tW = perf.t();
+    // удаляем мёртвых после анимации (новый массив — только когда кто-то реально ушёл, а не на каждом шаге)
+    let anyGone = false;
+    for (const u of this.units) if (u.dead && u.deadT > 4 && !u.flags.corpse) { this.scene.remove(u.group); (u as any).gone = true; anyGone = true; }
+    if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
     for (const b of this.buildings) this.updateBuilding(b, dt);
-    updateCamp(this, dt); this.burn.update(dt);
-    this.updateProjectiles(dt);
+    updateCamp(this, dt);
+    // при фиксированном шаге полёт стрел и факелов идёт покадрово (см. loop) — иначе они двигались бы рывками по 30 раз в секунду
+    if (!opt.fixed) { this.burn.update(dt); this.updateProjectiles(dt); }
     while (this.econT >= 1) { this.econT -= 1; this.econTick(); }
     // захват зон
     for (const z of this.zones) {
@@ -1392,7 +1430,10 @@ export class Game {
     updateStory(this, dt);
     checkWarehouse(this); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
     this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.updateInvaders(); }
+    perf.add(S.World, tW);
   }
+  /** запомнить состояние юнитов перед шагом симуляции: между «до» и «после» отрисовка интерполирует положение */
+  private snapshotUnits() { for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pr = u.rot; } }
 
   /* ---------- нападение: враги на землях игрока ---------- */
   /** враги (и разъярённые звери), которые сейчас находятся на территории игрока; пока список не пуст — идёт нападение */
@@ -1451,7 +1492,7 @@ export class Game {
       } else if (b.alarmOn && (b.calmFor += 0.7) > 10) b.alarmOn = false;
     }
     // --- стрельба: только с часовым на посту
-    const guards = b.workers.filter(w => onPost(w, b)).length;
+    let guards = 0; for (const w of b.workers) if (onPost(w, b)) guards++; // без filter(): не создаём массив на каждом шаге
     b.cd -= dt;
     if (b.cd > 0) return;
     if (!guards) { b.cd = 0.5; return; }
@@ -1558,7 +1599,8 @@ export class Game {
     this.raf = requestAnimationFrame(this.loop);
     const real = Math.min(0.1, this.clock.getDelta());
     // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
-    if (this.hideScene) return;
+    if (this.hideScene) { perf.idle(); return; }
+    const pf0 = perf.frameStart(performance.now());
     /* Пока экран загрузки не снят, камера не должна никуда «ехать»: к первому показанному кадру она стоит ровно на своей цели
        (иначе после входа в град вид плавно съезжал от стартовой точки / от недосчитанного положения из сохранения — «камера летит вверх»),
        а мышь считается «не показывавшейся», пока игрок сам её не двинет (см. Input.mouse.seen). */
@@ -1566,19 +1608,35 @@ export class Game {
     this.input.update(real);
     this.tut?.tick(real);
     if (!this.paused && !this.over) {
-      const steps = Math.max(1, Math.round(this.speed * 2));
-      const dt = (real * this.speed) / steps;
-      for (let i = 0; i < steps; i++) this.step(dt);
+      const tS = perf.t();
+      if (opt.fixed) {
+        // Фиксированный шаг 30 Гц: симуляция не зависит от частоты кадров (каждый шаг — ровно 1/30 игровой секунды, при ускорении ×N шагов в N раз больше),
+        // а отрисовка в каждом кадре показывает положение между двумя последними шагами (this.alpha).
+        if (!this.wasFixed) { this.wasFixed = true; this.simAcc = 0; this.snapshotUnits(); }
+        this.simAcc += real * this.speed;
+        let n = 0;
+        while (this.simAcc >= SIM_DT && n < MAX_TICKS) { this.snapshotUnits(); this.step(SIM_DT); this.simAcc -= SIM_DT; n++; }
+        if (this.simAcc >= SIM_DT) this.simAcc %= SIM_DT; // не успеваем за ускорением — лишнее время отбрасываем, а не копим «спираль смерти»
+      } else {
+        this.wasFixed = false; this.simAcc = 0;
+        const steps = Math.max(1, Math.round(this.speed * 2));
+        const dt = (real * this.speed) / steps;
+        for (let i = 0; i < steps; i++) this.step(dt);
+      }
+      perf.add(S.Sim, tS);
     }
     const sdt = this.paused ? 0 : real * this.speed;
+    this.alpha = opt.fixed && this.wasFixed ? this.simAcc / SIM_DT : 1;
+    if (opt.fixed && sdt > 0 && !this.over) { this.burn.update(sdt); this.updateProjectiles(sdt); } // стрелы и факелы — плавно, каждый кадр
     this.visuals(real, sdt);
-    sfx.update(this, real); // слушатель-камера, звуки работы, природа
+    const tSfx = perf.t(); sfx.update(this, real); perf.add(S.Sfx, tSfx); // слушатель-камера, звуки работы, природа
     this.updateShadowSchedule(real);
     this.renderFrame(real);
     if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать
     this.adaptRes(real);
     this.uiT += real;
     if (this.uiT > 0.25) { this.uiT = 0; this.emit(); }
+    perf.frameEnd(pf0);
   };
   visuals(real: number, sdt: number) {
     this.updateCamera(real);
@@ -1588,14 +1646,23 @@ export class Game {
     const cam = this.camera, fr = this.frustum;
     cam.updateMatrixWorld();
     _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(_pv);
+    const tFl = perf.t();
     const sf = this.seasonF % 4;
     if (Math.abs(sf - this.seasonKey) > 0.01 || this.seasonKey < 0) { this.seasonKey = sf; this.world.applySeason(sf); this.shForce = true; }
     if (this.world.setLeaf(this.seasonF)) this.shForce = true; // листва по сезонам: распускается, желтеет, осыпается, зимой — голые ветви
-    if (this.world.updateForestView(cam)) this.shForce = true; // рисуем только деревья в кадре, дальние — упрощённым LOD
+    if (this.world.updateForestView(cam)) { if (opt.shadowCap) this.shSoft = true; else this.shForce = true; } // рисуем только деревья в кадре, дальние — упрощённым LOD
+    this.world.tickForestSeason(); // сезонная перекраска деревьев — порциями по кадрам (см. world.updateForestSeason)
+    perf.add(S.Flora, tFl);
+    const tWo = perf.t();
     this.world.fog.tick(real);
     this.world.update(this.time);
+    perf.add(S.World, tWo);
+    const tTr = perf.t();
     this.world.trampleUpdate(real, this.units, this.cam.x, this.cam.z); // юниты пригибают траву и цветы
+    perf.add(S.Flora, tTr);
+    const tVp = perf.t();
     this.villagePaths.tick(this, real); // тропы между домами проступают со временем
+    perf.add(S.World, tVp);
     const now = performance.now() / 1000, season = this.season;
     let dyn = this.projectiles.length > 0;
     for (const b of this.buildings) {
@@ -1614,9 +1681,21 @@ export class Game {
       if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === banditZoneId() && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === leshyZoneId() && ['hostile'].includes(this.flags.leshy))); }
       if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
+    const tU = perf.t(), al = this.alpha;
     for (const u of this.units) {
-      u.group.position.set(u.x, u.y, u.z);
-      u.group.rotation.y = u.rot;
+      // положение для отрисовки: при фиксированном шаге — между состоянием до и после последнего шага; телепорт (> 3 ед. за шаг) не «растягиваем»
+      let rx = u.x, ry = u.y, rz = u.z, rr = u.rot;
+      if (al < 1) {
+        const ddx = u.x - u.px, ddz = u.z - u.pz;
+        if (ddx * ddx + ddz * ddz < 9) {
+          rx = u.px + ddx * al; rz = u.pz + ddz * al; ry = u.py + (u.y - u.py) * al;
+          let dr = u.rot - u.pr; while (dr > Math.PI) dr -= Math.PI * 2; while (dr < -Math.PI) dr += Math.PI * 2;
+          rr = u.pr + dr * al;
+        }
+      }
+      u.rx = rx; u.ry = ry; u.rz = rz; u.rr = rr;
+      u.group.position.set(rx, ry, rz);
+      u.group.rotation.y = rr;
       if (u.dead) {
         if (u.flags.corpse) u.deadT = 1; else u.deadT += sdt; // павшие на берегу лежат вечно
         const dk = Math.max(0.3, u.bodyH / 2.5), cbk = u.cb;
@@ -1668,7 +1747,7 @@ export class Game {
           if (l === 2) step = 0;
           else if (l === 1) { u.lodAcc += sdt; if (++u.lodTick % 3 !== 0) step = 0; else { step = u.lodAcc; u.lodAcc = 0; } }
         }
-        if (step > 0) u.animate(step, mode);
+        if (step > 0) { const tA = perf.t(); u.animate(step, mode); perf.add(S.Anim, tA); }
         if (mode !== 'idle') dyn = true;
       }
       const showBar = !u.flags.noBar && (u.selected || u.hp < u.maxHp * 0.99); // noBar — сюжетная схватка обучения: жизней не видно
@@ -1680,6 +1759,7 @@ export class Game {
       }
       if (u.kind === 'leshy' && u.parts.glow) (u.parts.glow as THREE.PointLight).intensity = 0.5 + (1 - this.lightLevel) * 1.5;
     }
+    perf.add(S.Units, tU);
     this.dynNow = dyn;
     this.updatePuffs(sdt);
     this.sky.update({ dt: real, camX: this.cam.x, camZ: this.cam.z, seasonF: this.seasonF, season: this.season, night: 1 - this.lightLevel, leafFall: this.world.leafFall, pixelRatio: this.renderer.getPixelRatio() });

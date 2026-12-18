@@ -46,6 +46,8 @@ export function fbm(x: number, z: number, seed = 1, oct = 4) {
 export class MinHeap<T> {
   private a: { k: number; v: T }[] = [];
   get size() { return this.a.length; }
+  /** очистить для повторного использования (поиск пути не создаёт новую кучу на каждый вызов) */
+  clear() { this.a.length = 0; }
   push(k: number, v: T) {
     const a = this.a;
     a.push({ k, v });

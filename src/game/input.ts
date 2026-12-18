@@ -783,8 +783,9 @@ export class Input {
       if (!u || u.dead) continue;
       const sc = Math.max(0.5, u.bodyH * (u.kind === 'leshy' ? 0.85 : u.kind === 'totem' ? 0.32 : 0.5));
       const col = u.team === 'player' ? RING_PLAYER : u.team === 'enemy' || u.flags.hostile ? RING_HOSTILE : RING_NEUTRAL, shape = SHAPE_OF[u.kind];
-      if (shape) { this.shapes.add(shape, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qY, _s3.set(sc, sc, sc)), col); continue; } // военный юнит — фигура своей специальности
-      rings.setMatrixAt(k, _m4.compose(_p3.set(u.x, u.y + 0.12, u.z), _qI, _s3.set(sc, sc, sc)));
+      // rx/ry/rz — положение, в котором юнит реально нарисован в этом кадре (интерполяция фиксированного шага): кольцо идёт вместе с моделью
+      if (shape) { this.shapes.add(shape, _m4.compose(_p3.set(u.rx, u.ry + 0.12, u.rz), _qY, _s3.set(sc, sc, sc)), col); continue; } // военный юнит — фигура своей специальности
+      rings.setMatrixAt(k, _m4.compose(_p3.set(u.rx, u.ry + 0.12, u.rz), _qI, _s3.set(sc, sc, sc)));
       rings.setColorAt(k, col);
       k++;
     }

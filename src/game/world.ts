@@ -14,6 +14,7 @@ import { Underwater } from './underwater';
 import { SEASON_TINT, WATER_SEASON, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTone } from './palette';
 import { makeKits, softPlant, attachShadowProxy, groveOak, NVAR, type Species, type TreeKit } from './trees';
 import { settings } from './settings';
+import { opt } from './perf';
 import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z } from './fog';
 import { setHeightField } from './look';
 import { RAIN_U } from './rain';
@@ -1060,8 +1061,21 @@ export class World {
     }
     return c;
   }
+  /** Сезонная перекраска деревьев. Первый вызов (старт / загрузка) — сразу для всех. Дальше, пока идёт переход сезона, applySeason вызывается каждые ~0,7 с и раньше
+   *  пересчитывал ВСЕ деревья за один кадр (скачок времени кадра). Теперь работа делится на порции по кадрам (tickForestSeason): итоговые цвета те же,
+   *  просто последние деревья перекрашиваются на несколько кадров позже — разница одного шага 0,01 сезона глазом не видна. */
+  private fsSeason = 0; private fsCursor = -1; private fsInit = false;
   updateForestSeason(s: number) {
-    for (const t of this.trees) this.updateTree(t, s, t.scn ? false : this.treeHidden(t));
+    if (!opt.seasonSlice || !this.fsInit) { this.fsInit = true; this.fsCursor = -1; for (const t of this.trees) this.updateTree(t, s, t.scn ? false : this.treeHidden(t)); return; }
+    this.fsSeason = s; this.fsCursor = 0;
+  }
+  /** каждый кадр: очередная порция деревьев сезонной перекраски */
+  tickForestSeason(budget = 1200) {
+    if (this.fsCursor < 0) return;
+    const T = this.trees, s = this.fsSeason, end = Math.min(T.length, this.fsCursor + budget);
+    let i = this.fsCursor;
+    for (; i < end; i++) { const t = T[i]; this.updateTree(t, s, t.scn ? false : this.treeHidden(t)); }
+    this.fsCursor = i >= T.length ? -1 : i;
   }
   hiddenFn: (t: Tree) => boolean = () => false;
   treeHidden(t: Tree) { return this.hiddenFn(t); }

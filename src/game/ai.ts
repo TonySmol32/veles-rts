@@ -10,8 +10,13 @@ import { sfx } from './sfx';
 import { cancelSwing, tryAttack, updateCombat } from '../combat/combat';
 import { canTorch, TORCH_RANGE } from './burn';
 import { towerArcherAI } from './camp';
+import { opt } from './perf';
+import type { Unit as UnitT } from './entities';
 
 const rnd = Math.random;
+/** Кандидаты в соседи: из пространственной сетки (окно x ± r) либо — в «прежнем» режиме — весь список юнитов. Точную проверку расстояния делает вызывающий код. */
+const _nbA: UnitT[] = [], _nbB: UnitT[] = [];
+function near(g: Game, x: number, z: number, r: number, scratch: UnitT[]): UnitT[] { return opt.spatial ? g.sh.query(x, z, r, scratch) : g.units; }
 function turn(a: number, b: number, k: number) {
   let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
   return a + d * Math.min(1, k);
@@ -28,8 +33,10 @@ export function orderMove(g: Game, u: Unit, x: number, z: number, keep = false) 
 }
 export function moveTo(g: Game, u: Unit, x: number, z: number) {
   const enemy = u.team === 'enemy';
+  // Негативный кэш: поиск в ту же недостижимую точку только что не удался — полчаса игровой секунды не повторяем (раньше такой воин искал путь на КАЖДОМ шаге).
+  if (opt.acq && u.pfT > g.time && Math.abs(u.pfX - x) < 0.5 && Math.abs(u.pfZ - z) < 0.5) { u.path = []; u.pi = 0; return; }
   let p = g.findPath(u.x, u.z, x, z, enemy);
-  if (!p) p = g.blockedFor(x, z, enemy) ? [] : [{ x, z }];
+  if (!p) { if (g.blockedFor(x, z, enemy)) { p = []; u.pfT = g.time + 0.5; u.pfX = x; u.pfZ = z; } else p = [{ x, z }]; }
   u.path = p; u.pi = 0;
 }
 export function orderAttack(g: Game, u: Unit, t: Unit | Building) { u.order = { type: 'attack', target: t }; u.target = t; u.path = []; u.flags.building = false; void g; }
@@ -65,9 +72,21 @@ export function hostile(a: Unit, b: Unit, g: Game): boolean {
   if (a.team === 'enemy') return b.team === 'player' && !b.flags.inTower; // часовой в башне врагу не виден
   return false;
 }
+/** Поиск цели с коротким кэшем: результат (в том числе «никого нет») живёт ≈0,1–0,18 с (у каждого юнита свой период — поиски не выстраиваются в один шаг).
+ *  Кэш держится, пока цель жива, всё ещё враг и рядом; иначе поиск идёт сразу. */
 function acquire(g: Game, u: Unit, r: number, vision = true): Unit | Building | null {
+  if (opt.acq && u.acqR === r && g.time - u.acqT < 0.1 + (u.id % 5) * 0.02 && g.time >= u.acqT) {
+    const c = u.acqRes;
+    if (!c) return null;
+    if (!(c as any).dead && (c instanceof Unit ? hostile(u, c, g) && (c.x - u.x) ** 2 + (c.z - u.z) ** 2 < r * r * 1.3 && !(u.team === 'player' && vision && !g.cellVisible(c.x, c.z)) : true)) return c;
+  }
+  const res = acquireScan(g, u, r, vision);
+  u.acqT = g.time; u.acqR = r; u.acqRes = res;
+  return res;
+}
+function acquireScan(g: Game, u: Unit, r: number, vision: boolean): Unit | Building | null {
   let best: Unit | Building | null = null, bd = r * r;
-  for (const t of g.units) {
+  for (const t of near(g, u.x, u.z, r, _nbB)) {
     if (!hostile(u, t, g)) continue;
     if (t.flags.towerOf && !u.def.ranged) continue; // лучника на вышке достанут только лучники
     if (u.team === 'player' && vision && !g.cellVisible(t.x, t.z)) continue;
@@ -220,15 +239,15 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
   if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); // серия прервана (цель сменилась, приказ отдан) — возвращаемся в стойку
   // расталкивание
   if (u.state === 'idle' || u.state === 'work') {
-    for (const o of g.units) {
+    for (const o of near(g, u.x, u.z, 0.75, _nbA)) {
       if (o === u || o.dead) continue;
       const dx = u.x - o.x, dz = u.z - o.z, d2 = dx * dx + dz * dz;
       if (d2 < 0.5 && d2 > 0.0001) { const d = Math.sqrt(d2), p = (0.7 - d) * dt * 2.5; const nx = u.x + (dx / d) * p, nz = u.z + (dz / d) * p; if (!g.blockedFor(nx, nz, false)) { u.x = nx; u.z = nz; } }
     }
     u.y = Math.max(0, g.world.heightAt(u.x, u.z));
   } else if (u.state === 'attack' && !u.flags.bld) {
-    // бойцы в схватке не встают друг в друга: мягко расходятся по радиусам тел
-    for (const o of g.units) {
+    // бойцы в схватке не встают друг в друга: мягко расходятся по радиусам тел (радиус тела ≤ ~1 ед.: окно запроса с запасом)
+    for (const o of near(g, u.x, u.z, (u.radius + 1.1) * 1.05, _nbA)) {
       if (o === u || o.dead) continue;
       const dx = u.x - o.x, dz = u.z - o.z, d2 = dx * dx + dz * dz, m = (u.radius + o.radius) * 1.05;
       if (d2 >= m * m || d2 < 1e-6) continue;
@@ -254,7 +273,7 @@ function buildSpot(g: Game, u: Unit, b: Building) {
 }
 function threatNear(g: Game, u: Unit, r: number): Unit | null {
   let best: Unit | null = null, bd = r * r;
-  for (const t of g.units) { if (t.dead || !(t.team === 'enemy' || (t.team === 'wild' && t.flags.hostile))) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
+  for (const t of near(g, u.x, u.z, r, _nbB)) { if (t.dead || !(t.team === 'enemy' || (t.team === 'wild' && t.flags.hostile))) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
   return best;
 }
 
@@ -732,14 +751,14 @@ function wildAI(g: Game, u: Unit, dt: number) {
         const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; return;
       }
       // пугается людей рядом
-      for (const o of g.units) if (!o.dead && o.team === 'player' && (o.x - u.x) ** 2 + (o.z - u.z) ** 2 < 25 && o.prof !== 'hunter') { u.fleeT = 1; const a = Math.atan2(u.x - o.x, u.z - o.z); const fx = u.x + Math.sin(a) * 6, fz = u.z + Math.cos(a) * 6; if (g.world.zoneAt(fx, fz) === u.zone && !g.blockedFor(fx, fz, false)) { u.path = [{ x: fx, z: fz }]; u.pi = 0; } break; }
+      for (const o of near(g, u.x, u.z, 5, _nbB)) if (!o.dead && o.team === 'player' && (o.x - u.x) ** 2 + (o.z - u.z) ** 2 < 25 && o.prof !== 'hunter') { u.fleeT = 1; const a = Math.atan2(u.x - o.x, u.z - o.z); const fx = u.x + Math.sin(a) * 6, fz = u.z + Math.cos(a) * 6; if (g.world.zoneAt(fx, fz) === u.zone && !g.blockedFor(fx, fz, false)) { u.path = [{ x: fx, z: fz }]; u.pi = 0; } break; }
       wander(g, u, dt, 12, 0.4, true); return;
     }
     case 'boar': case 'bear': {
       const peace = g.techs.has('peace') ? 0.6 : 1;
       const warded = g.wardUntil > g.time;
       if (u.kind === 'bear' && !u.flags.hostile && !warded) {
-        for (const o of g.units) if (!o.dead && o.team === 'player' && dist(o.x, o.z, u.x, u.z) < 7.5 * peace) { u.flags.hostile = true; u.provoked = o; g.notify('Медведь заметил ваших людей!', 'warn'); break; }
+        for (const o of near(g, u.x, u.z, 7.5 * peace, _nbB)) if (!o.dead && o.team === 'player' && dist(o.x, o.z, u.x, u.z) < 7.5 * peace) { u.flags.hostile = true; u.provoked = o; g.notify('Медведь заметил ваших людей!', 'warn'); break; }
       }
       if (u.flags.hostile) {
         const t = (u.provoked && !u.provoked.dead) ? u.provoked : acquireNearPlayer(g, u, 12);
@@ -754,7 +773,7 @@ function wildAI(g: Game, u: Unit, dt: number) {
 }
 function acquireNearPlayer(g: Game, u: Unit, r: number): Unit | null {
   let best: Unit | null = null, bd = r * r;
-  for (const t of g.units) { if (t.dead || t.team !== 'player' || t.flags.inTower) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
+  for (const t of near(g, u.x, u.z, r, _nbB)) { if (t.dead || t.team !== 'player' || t.flags.inTower) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
   return best;
 }
 function leshyAI(g: Game, u: Unit, dt: number) {

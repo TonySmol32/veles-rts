@@ -70,8 +70,15 @@ export class Unit {
   /** боевая система (src/combat): очередь ударов, отлёты, смерть; радиус тела; фаза процедурного удара у зверей */
   cb: CombatState = newCombatState();
   radius = 0.25; atkPh = 0;
+  /** состояние на начало последнего шага симуляции (для интерполяции при фиксированном шаге 30 Гц, см. Game.loop) и то, что реально нарисовано */
+  px = 0; py = 0; pz = 0; pr = 0; rx = 0; ry = 0; rz = 0; rr = 0;
+  /** кэш поиска цели (ai.acquire): время последнего поиска, радиус, результат */
+  acqT = -1; acqR = 0; acqRes: Unit | Building | null = null;
+  /** «путь не нашёлся»: до какого времени игры не искать повторно в ту же точку (ai.moveTo) */
+  pfT = -1; pfX = 0; pfZ = 0;
   constructor(kind: string, team: Team, x: number, z: number, female?: boolean) {
     this.kind = kind; this.def = UDEFS[kind]; this.team = team;
+    this.px = this.rx = x; this.pz = this.rz = z;
     if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
       this.female = team === 'player' ? (female ?? randomFemale()) : false;
       this.name = team === 'player' ? makeName(this.female) : makeBanditName();
