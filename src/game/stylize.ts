@@ -229,7 +229,7 @@ export function addCluster(b: CrownBuf, o: ClusterOpts) {
       let rho = 1 + amp * 2 * (vnoise3(x1 * 1.9 + o.seed, sth * 1.9, x2 * 1.9 - o.seed) - 0.5) + amp * 1.1 * (vnoise3(x1 * 5.3 - o.seed, sth * 5.3 + 3, x2 * 5.3 + o.seed) - 0.5); // крупные бугры + мелкая «лиственная» неровность
       let fg = 0;
       for (let k = 0; k < nF; k++) { const dd = Math.abs((((ph - fa[k]) % TAU) + 3 * Math.PI) % TAU - Math.PI); fg = Math.max(fg, fk[k] * Math.exp(-(dd * dd) / 0.2)); }
-      rho *= 1 + fg * rim * 1.05;
+      rho *= 1 + fg * rim * 0.62; // «пальцы» по кромке умереннее: издали они читались как торчащие шипы
       P.copy(C).addScaledVector(T1, x1 * o.r * st * rho).addScaledVector(T2, x2 * o.r * st * rho).addScaledVector(A, sth * o.r * sq * rho);
       push(P, cu + hu * rp * Math.cos(ph), cv + hv * rp * Math.sin(ph), 0.3 + 0.4 * rim);
     }

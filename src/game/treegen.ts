@@ -311,7 +311,8 @@ function broadParts(H: number, lod: number, seed: number, S: BroadSpec, sp: 'oak
       const sqz = S.flat * (0.9 + 0.2 * cr()), stc = 1.05 + 0.2 * cr(), fing = cr() < 0.55 ? S.fingers : 0;
       addCluster(buf, {
         c: c.p, r: c.r * LD.grow, axis: ax, seed: seed + ci * 3, rnd: cr, squash: sqz, stretch: stc, amp: 0.27, fingers: fing,
-        segs: LD.segs, rings: LD.rings, cards: nc, cardSegs: LD.cs, cardLen: 1.2 + 0.3 * cr(), cardW: 1.05 + 0.25 * cr(), droop: 0.05 + S.droop * 0.5,
+        segs: LD.segs, rings: LD.rings, cards: nc, cardSegs: LD.cs, cardLen: 1.0 + 0.22 * cr(), cardW: 1.15 + 0.25 * cr(), tilt: [0.4, 1.05], droop: 0.05 + S.droop * 0.5, // карточки короче и лежат ближе к куполу: не торчат из кроны «лопатами»
+       
         domeUv: dome, fanUv, ao: aoAt, paint, nCenter: cc, nMix: NMIX,
       });
       radius = Math.max(radius, Math.hypot(c.p[0], c.p[2]) + c.r * 1.3);

@@ -90,15 +90,15 @@ function paintAtlas(): Uint8Array {
   for (const ci of DOME_CELLS) {
     const c = LEAF_CELLS[ci], mx = c.x + c.w / 2, my = c.y + c.h / 2, RR = c.w * 0.5;
     const layers: { sp: number; p: number; b: [number, number]; t: [number, number]; L: [number, number] }[] = [
-      // листья мелкие (≈ вдвое-втрое мельче прежних): крона читается тонкой фактурой, а не крупными «лопухами»
-      { sp: 38, p: 0.84, b: [0.28, 0.5], t: [0, 0.1], L: [56, 84] },      // тёмная глубина
-      { sp: 42, p: 0.7, b: [0.5, 0.76], t: [0.06, 0.3], L: [50, 76] },    // середина
-      { sp: 46, p: 0.58, b: [0.66, 1.0], t: [0.24, 0.66], L: [44, 68] },  // свет, чуть более тёплые кончики
+      // листья средние (между «лопухами» старого атласа и слишком мелкими: издалека мелкая фактура даёт рваный силуэт и мерцание)
+      { sp: 50, p: 0.86, b: [0.28, 0.5], t: [0, 0.1], L: [78, 118] },      // тёмная глубина
+      { sp: 56, p: 0.74, b: [0.5, 0.76], t: [0.06, 0.3], L: [72, 108] },    // середина
+      { sp: 62, p: 0.62, b: [0.66, 1.0], t: [0.24, 0.66], L: [64, 96] },    // свет, чуть более тёплые кончики
     ];
     for (const ly of layers) for (let gy = c.y; gy < c.y + c.h; gy += ly.sp) for (let gx = c.x; gx < c.x + c.w; gx += ly.sp) {
       if (rnd() > ly.p) continue;
       const x = gx + R(0, ly.sp), y = gy + R(0, ly.sp), r = Math.hypot(x - mx, y - my); if (r > RR * 1.02) continue;
-      if (rnd() < sstep01(RR * 0.5, RR * 1.0, r) * 0.6) continue; // к кромке купола листья редеют: рваный «подол» из отдельных листьев
+      if (rnd() < sstep01(RR * 0.62, RR * 1.0, r) * 0.28) continue; // к кромке купола листья лишь слегка редеют: подол из отдельных листьев, но без «лохмотьев»
       const L = R(ly.L[0], ly.L[1]);
       leaf(c, x, y, Math.atan2(y - my, x - mx) + R(-0.85, 0.85) + (r < 14 ? R(-3, 3) : 0), L, L * R(0.4, 0.56), R(ly.b[0], ly.b[1]), R(ly.t[0], ly.t[1]), R(0.12, 1), R(-0.3, 0.3));
     }
@@ -109,13 +109,13 @@ function paintAtlas(): Uint8Array {
         if (Math.hypot(x - mx, y - my) > RR * 0.7) continue; // покрытие добиваем только в основной части диска — кромка остаётся рваной
         tot++; if (cov(x, y)) hit++; else holes.push([x, y]);
       }
-      if (hit / tot >= 0.88) break;
+      if (hit / tot >= 0.92) break;
       for (let i = holes.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = holes[i]; holes[i] = holes[j]; holes[j] = t; }
-      const need = Math.ceil((0.88 - hit / tot) * tot * 0.9);
+      const need = Math.ceil((0.92 - hit / tot) * tot * 0.9);
       for (let k = 0, n = 0; k < holes.length && n < need * 0.7; k++) {
         const [x, y] = holes[k]; if (cov(x, y)) continue;
-        const L = R(40, 62);
-        leaf(c, x, y, Math.atan2(y - my, x - mx) + R(-0.9, 0.9), L, L * R(0.42, 0.56), R(0.4, 0.8), R(0.1, 0.4), R(0.12, 1), R(-0.25, 0.25)); n++;
+        const L = R(58, 88);
+        leaf(c, x, y, Math.atan2(y - my, x - mx) + R(-0.9, 0.9), L, L * R(0.44, 0.58), R(0.4, 0.8), R(0.1, 0.4), R(0.12, 1), R(-0.25, 0.25)); n++;
       }
     }
   }
@@ -129,17 +129,17 @@ function paintAtlas(): Uint8Array {
     for (const si of order) {
       const f = si / (stems - 1) - 0.5;
       const sang = -Math.PI / 2 + f * R(1.0, 1.3) + R(-0.08, 0.08), len = (si === order[order.length - 1] || Math.abs(f) < 0.2 ? R(360, 440) : R(280, 350)), curve = R(-0.12, 0.12);
-      const nP = Math.round(R(8, 10)); // много пар мелких листьев на побеге
+      const nP = Math.round(R(6, 8)); // пары листьев на побеге (листья крупнее, чем были, — побег читается цельной веткой)
       // сам побег — тонкий тёмный «лист-стебель»
       leaf(c, bx + Math.cos(sang) * len * 0.5, by + Math.sin(sang) * len * 0.5, sang, len, R(4, 6), 0.28, 0.0, 0.5, curve * 0.5);
       for (let p = 0; p < nP; p++) {
         const s = 0.16 + (p / (nP - 1)) * 0.74, ex = bx + Math.cos(sang) * len * s, ey = by + Math.sin(sang) * len * s;
         for (const side of [-1, 1]) {
-          const L = R(68, 108) * (1 - 0.38 * s) * big, a = sang + side * R(0.5, 1.0);
+          const L = R(96, 150) * (1 - 0.34 * s) * big, a = sang + side * R(0.5, 1.0);
           leaf(c, ex + Math.cos(a) * L * 0.46, ey + Math.sin(a) * L * 0.46, a, L, L * R(0.4, 0.56), R(0.42, 0.95) * (0.8 + 0.3 * s), R(0, 0.3) + 0.22 * s, R(0.12, 1), side * R(0.05, 0.25));
         }
       }
-      const L = R(70, 96) * big;
+      const L = R(100, 134) * big;
       leaf(c, bx + Math.cos(sang) * (len + L * 0.35), by + Math.sin(sang) * (len + L * 0.35), sang + R(-0.15, 0.15), L, L * R(0.42, 0.54), R(0.7, 1.0), R(0.4, 0.8), R(0.12, 1), R(-0.12, 0.12));
     }
   }

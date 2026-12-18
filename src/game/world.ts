@@ -4,11 +4,14 @@ import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN } from './defs';
 import { clamp, dist, fbm, lerp, rng, smooth } from './util';
 import { add, boxG, cylG, sphG, coneG, M, cm } from './models';
 import {
-  rockGeo, rockClusterGeo, makeStoneNode, makeBush, rockMat,
+  rockGeo, rockClusterGeo, makeStoneNode, rockMat,
 } from './nature';
 import { SNOW_U, TREE_U, GROUND_U, applySnow } from './fx';
 import { leafState, litterTexture, autumnProgress, autumnTint } from './leaves';
-import { SEASON_TINT, WATER_COLOR, ICE_COLOR, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTone } from './palette';
+import { Shrubs } from './shrubs';
+import { WaterReflection, makeWaterUniforms, WATER_HEAD, WATER_MAP, WATER_NORMAL, WATER_FINAL } from './water';
+import { Underwater } from './underwater';
+import { SEASON_TINT, WATER_SEASON, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTone } from './palette';
 import { makeKits, softPlant, attachShadowProxy, groveOak, NVAR, type Species, type TreeKit } from './trees';
 import { settings } from './settings';
 import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z } from './fog';
@@ -156,6 +159,8 @@ export class World {
   protGrove = MAPCFG.tutorial ? { x: -60, z: -60, r: 1 } : { x: 114, z: 56, r: 9 };
   /** кусты с ягодами на Ягодной поляне — сюда ходят собирать ягоды свободные крестьяне */
   berrySpots: { x: number; z: number }[] = [];
+  /** кусты и ягодные кусты — листовые кластеры, как у деревьев (shrubs.ts) */
+  shrubs = new Shrubs();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -687,12 +692,12 @@ export class World {
     return t;
   }
 
-  lastSeasonKey = '';
+  lastSeasonKey = ''; lastSeasonVal = -1;
   applySeason(s: number) {
     const a = Math.floor(s) % 4, b = (a + 1) % 4, f = smooth(0.8, 1, s - Math.floor(s));
     const key = `${a}${f.toFixed(2)}|${Math.round(autumnProgress(s) * 60)}|${Math.round(SNOW_U.value * 40)}`;
     if (key === this.lastSeasonKey) return;
-    this.lastSeasonKey = key;
+    this.lastSeasonKey = key; this.lastSeasonVal = s;
     const A = SEASON_TINT[a], B = SEASON_TINT[b];
     const T = A.map((v, i) => lerp(v, B[i], f));
     const col = this.terrainGeo.attributes.color as THREE.BufferAttribute;
@@ -718,35 +723,39 @@ export class World {
     const PA = GROUND_PATCH[a], PB = GROUND_PATCH[b]; GROUND_U.uPatch.value.set(lerp(PA[0], PB[0], f), lerp(PA[1], PB[1], f));
     this.updateGrass(a, f);
     this.updateScatter(a, f);
+    this.shrubs.setSeason(s);
     this.flora.updateSeason(a, f);
-    // вода и лёд
+    // вода и лёд: озёра замерзают целиком, море — полосой у берега (граница льда считается в шейдере, см. water.ts)
     const ice = a === 3 ? 1 - smooth(0.7, 1.0, s - Math.floor(s)) : b === 3 ? f : 0; // лёд тает вместе со снегом
-    this.waterMat.color.setRGB(lerp(WATER_COLOR[0], ICE_COLOR[0], ice), lerp(WATER_COLOR[1], ICE_COLOR[1], ice), lerp(WATER_COLOR[2], ICE_COLOR[2], ice));
-    this.waterMat.opacity = lerp(0.82, 0.97, ice);
-    this.waterMat.roughness = lerp(0.12, 0.35, ice);
-    this.waterU.uAmp.value = 1 - ice * 0.9; // подо льдом прибой не ходит
-    if (this.under) this.under.visible = ice < 0.55; // подо льдом водорослей и рыбы не видно
+    const WS = WATER_SEASON, WA = WS[a], WB = WS[b], wu = this.waterU;
+    wu.uWShallow.value.setRGB(lerp(WA[0], WB[0], f), lerp(WA[1], WB[1], f), lerp(WA[2], WB[2], f));
+    wu.uWDeep.value.setRGB(lerp(WA[3], WB[3], f), lerp(WA[4], WB[4], f), lerp(WA[5], WB[5], f));
+    wu.uIce.value = ice; wu.uAmp.value = 1;
+    this.waterMat.roughness = lerp(0.55, 0.6, ice);
     this.updateForestSeason(s);
   }
 
-  waterU = { uSea: { value: null as THREE.Texture | null }, uSeaDom: { value: new THREE.Vector4() }, uWTime: { value: 0 }, uAmp: { value: 1 }, uLevel: { value: 0.02 } };
+  waterRefl = new WaterReflection(0.02 + 0.21);
+  waterU = { uSea: { value: null as THREE.Texture | null }, uSeaDom: { value: new THREE.Vector4() }, uWTime: { value: 0 }, uAmp: { value: 1 }, uLevel: { value: 0.02 },
+    ...makeWaterUniforms(this.ponds, SNOW_U, TREE_U.uSunDir, TREE_U.uSunCol), ...this.waterRefl.U };
   buildWater() {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d')!;
-    const r = rng(9);
-    c.fillStyle = '#fff'; c.fillRect(0, 0, 256, 256);
-    c.strokeStyle = 'rgba(150,200,230,0.55)'; c.lineWidth = 2;
-    for (let i = 0; i < 70; i++) { const x = r() * 256, y = r() * 256, l = 10 + r() * 24; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + l / 2, y - 3, x + l, y); c.stroke(); }
-    this.waterTex = new THREE.CanvasTexture(cv); this.waterTex.wrapS = this.waterTex.wrapT = THREE.RepeatWrapping; this.waterTex.repeat.set(30 * (W + 700) / (W + 80), 22 * (H + 700) / (H + 80)); this.waterTex.colorSpace = THREE.SRGBColorSpace;
-    this.waterMat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...WATER_COLOR), map: this.waterTex, transparent: true, opacity: 0.84, roughness: 0.12, metalness: 0.1 });
+    // карта «воды» без рисованных штрихов: всё считает шейдер (water.ts). Текстура осталась пустой заглушкой — на неё ссылается update().
+    const cv = document.createElement('canvas'); cv.width = cv.height = 2;
+    this.waterTex = new THREE.CanvasTexture(cv);
+    this.waterMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 1, roughness: 0.55, metalness: 0 });
     this.waterMat.userData.noLook = true;
     /* Прибой: плоскость воды лежит чуть выше среднего уровня (на амплитуду волны), а видимая часть определяется в шейдере — уровень воды качается
        «вперёд-назад» (медленный накат + мелкая зыбь), и по карте высот дна урез то наползает на берег, то отступает; на кромке — пена и прозрачная мелкая вода.
        Карта высот дна: 1 текселя на единицу, весь картинный мир (вместе с материком за краем). */
     const sx = W + EXT_X + 1, sz = H + 2 * EXT_Z + 1, sd = new Uint16Array(sx * sz);
+    const wetCells = new Map<number, [number, number, number, number]>();
     for (let j = 0; j < sz; j++) for (let i = 0; i < sx; i++) {
       const zz = j - EXT_Z;
-      sd[j * sx + i] = THREE.DataUtils.toHalfFloat(i < this.egX0 ? (zz >= 0 && zz <= H ? this.hv[zz * (W + 1) + i] : -1.5) : this.eg[j * this.egNX + (i - this.egX0)]);
+      const hv = i < this.egX0 ? (zz >= 0 && zz <= H ? this.hv[zz * (W + 1) + i] : -1.5) : this.eg[j * this.egNX + (i - this.egX0)];
+      sd[j * sx + i] = THREE.DataUtils.toHalfFloat(hv);
+      if (hv < this.waterU.uLevel.value + 0.25) { const ci = Math.floor(i / 8), cj = Math.floor(j / 8), key = cj * 4096 + ci; if (!wetCells.has(key)) wetCells.set(key, [ci * 8, cj * 8 - EXT_Z, ci * 8 + 8, cj * 8 + 8 - EXT_Z]); }
     }
+    this.waterRefl.setWet([...wetCells.values()]);
     const seaTex = new THREE.DataTexture(sd, sx, sz, THREE.RedFormat, THREE.HalfFloatType);
     seaTex.magFilter = seaTex.minFilter = THREE.LinearFilter; seaTex.wrapS = seaTex.wrapT = THREE.ClampToEdgeWrapping; seaTex.generateMipmaps = false; seaTex.unpackAlignment = 1; seaTex.needsUpdate = true;
     this.waterU.uSea.value = seaTex; this.waterU.uSeaDom.value.set(0, -EXT_Z, sx, sz);
@@ -754,27 +763,12 @@ export class World {
     this.waterMat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
       prevC.call(this, shader, renderer);
       Object.assign(shader.uniforms, U);
-      shader.fragmentShader = 'uniform sampler2D uSea; uniform vec4 uSeaDom; uniform float uWTime, uAmp, uLevel;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-        {
-          float th_ = texture2D(uSea, (vWPos.xz - uSeaDom.xy + 0.5) / uSeaDom.zw).r;      // высота дна / суши под этой точкой
-          float ph_ = vWPos.x * 0.06 + vWPos.z * 0.045;                                      // фаза зависит от места — урез не ходит ровной полосой
-          float sw_ = 0.16 * sin(uWTime * 0.55 + ph_) + 0.05 * sin(uWTime * 1.3 + ph_ * 2.7 + 1.7);
-          float dp_ = uLevel + sw_ * uAmp - th_;                                              // глубина воды над дном
-          if (dp_ < 0.0) discard;
-          float e_ = smoothstep(0.0, 0.2, dp_);
-          float fn_ = 0.55 + 0.45 * sin(vWPos.x * 2.1 + uWTime * 0.9) * sin(vWPos.z * 1.7 - uWTime * 0.7);
-          float foam_ = (1.0 - smoothstep(0.0, 0.075, dp_)) * (0.6 + 0.4 * fn_) * uAmp;      // пена на накате
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.95, 1.0), foam_ * 0.85);
-          // прозрачная вода: на мелководье и в озёрах видно дно (водоросли, рыбу), с глубиной вода темнеет и мутнеет; лёд остаётся плотным
-          float ice_ = clamp((1.0 - uAmp) / 0.9, 0.0, 1.0);
-          float deep_ = smoothstep(0.2, 2.2, dp_);
-          diffuseColor.rgb = mix(diffuseColor.rgb * vec3(1.7, 2.1, 1.9), diffuseColor.rgb, max(deep_, ice_));
-          diffuseColor.a *= mix(mix(0.14, 1.0, deep_), 1.0, ice_);
-          diffuseColor.a = mix(diffuseColor.a * 0.2, diffuseColor.a, e_);
-          diffuseColor.a = max(diffuseColor.a, foam_ * 0.9);
-        }`);
+      shader.fragmentShader = WATER_HEAD + shader.fragmentShader
+        .replace('#include <map_fragment>', WATER_MAP)
+        .replace('#include <normal_fragment_maps>', WATER_NORMAL)
+        .replace('#include <opaque_fragment>', WATER_FINAL);
     };
-    this.waterMat.customProgramCacheKey = () => key + '|sea1';
+    this.waterMat.customProgramCacheKey = () => key + '|sea2';
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(W + 700, H + 700).rotateX(-Math.PI / 2), this.waterMat); // огромная: край плоскости никогда не попадает в кадр
     this.water.position.set(W / 2, this.waterU.uLevel.value + 0.21, H / 2);
     this.water.receiveShadow = true;
@@ -976,7 +970,7 @@ export class World {
       const op = st.litter * (1 - SNOW_U.value * 0.94), mat = this.litter.material as THREE.MeshLambertMaterial;
       mat.opacity = op; this.litter.visible = op > 0.01;
     }
-    let changed = false; const bare = st.leaf < 0.02, cast = st.leaf > 0.55;
+    let changed = this.shrubs.setLeaf(st.leaf); const bare = st.leaf < 0.02, cast = st.leaf > 0.55;
     for (let s = 3 * NV; s <= 9 * NV - 1; s++) { // слоты лиственных пород (берёза, дуб) × варианты × 3 уровня детализации
       const fm = this.fMesh[s]; if (!fm) continue;
       if (fm.visible === bare) { fm.visible = !bare; changed = true; }
@@ -1243,24 +1237,28 @@ export class World {
       m.count++; n++;
     }
     // цветы и грибы — в flora.ts (раньше здесь были разбросанные цветные шарики: они читались как камушки)
-    // кусты ягод
+    // кусты: листовые кластеры, как у деревьев (shrubs.ts), а не «облачка» — ягодные на Ягодной поляне и обычные по карте
+    const hsh = (x: number, z: number, k: number) => { const q = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return q - Math.floor(q); };
     for (let i = 0; i < 26; i++) {
       const a = r() * 6.28, rr = 3 + r() * 11;
       const x = 38 + Math.cos(a) * rr * 1.2, z = 24 + Math.sin(a) * rr;
       if (this.heightAt(x, z) < 0.3 || this.zoneAt(x, z) !== 1) continue;
-      const b = makeBush(i % 2 === 0); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.9 + r() * 0.6); b.rotation.y = r() * 6;
+      const sc = 0.95 + r() * 0.5, rot = r() * 6;
       if (MAPCFG.tutorial) continue; // обучение: на поляне и побережье кустов нет (сквозь них проходят герои в заставках)
-      this.props.add(b); this.deco.push(b);
-      if (i % 2 === 0) this.berrySpots.push({ x, z });
+      const berry = i % 2 === 0;
+      this.shrubs.add({ x, y: this.heightAt(x, z) - 0.04, z, s: sc, rot, v: berry ? 3 + (i % 4 === 0 ? 0 : 1) : Math.floor(hsh(x, z, 1) * 3), hue: hsh(x, z, 2) * 2 - 1, val: hsh(x, z, 3) * 2 - 1 });
+      if (berry) this.berrySpots.push({ x, z });
     }
     for (let i = 0; i < 40; i++) {
       const x = r() * W, z = r() * H; if (this.heightAt(x, z) < 0.3 || r() > 0.4) continue;
       const zn = this.zoneAt(x, z); if (zn === 3 || zn === 4 || zn === 7) continue;
       if (dist(x, z, 40, 62) < 10) continue;
-      const b = makeBush(false); b.position.set(x, this.heightAt(x, z) - 0.05, z); b.scale.setScalar(0.7 + r() * 0.6);
+      const sc = 0.8 + r() * 0.5;
       if (MAPCFG.tutorial && zn <= 1) continue; // обучение: кустов на побережье и на поляне нет (сквозь них проходят герои в заставках)
-      this.props.add(b); this.deco.push(b);
+      this.shrubs.add({ x, y: this.heightAt(x, z) - 0.04, z, s: sc, rot: hsh(x, z, 4) * 6.28, v: Math.floor(hsh(x, z, 1) * 3), hue: hsh(x, z, 2) * 2 - 1, val: hsh(x, z, 3) * 2 - 1 });
     }
+    this.shrubs.build(); this.props.add(this.shrubs.group);
+    if (this.lastSeasonVal >= 0) this.shrubs.setSeason(this.lastSeasonVal); // сезон мог быть применён раньше, чем кусты собраны
     // грибы
     let mushN = 0; // обучающая карта: на поляне растут ровно два гриба
     for (let i = 0; i < (MAPCFG.tutorial ? 4000 : 220); i++) {
@@ -1314,88 +1312,19 @@ export class World {
     this.deco = [];
   }
 
-  /* ---------- подводная жизнь: водоросли и рыба ---------- */
-  under!: THREE.Group;
-  fishes: { g: THREE.Group; tail: THREE.Mesh; cx: number; cz: number; rx: number; rz: number; sp: number; ph: number; dir: number; depth: number; k: number }[] = [];
-  /** Водоросли (одна слитая сетка лент, качаются течением в вершинном шейдере) и стайки рыб. Растут только там, где дно глубже ≈ 0.5 под уровнем воды:
-   *  кончики лент всегда остаются под поверхностью даже на отливе волны. Вода прозрачная (см. buildWater), поэтому всё это видно сквозь неё. */
+  /* ---------- подводная жизнь: водоросли и рыба (underwater.ts) ---------- */
+  underwater!: Underwater; private lastUT = 0;
   buildUnderwater() {
-    const R = rng(4242), hAt = (x: number, z: number) => this.heightAt(x, z);
-    this.under = new THREE.Group(); this.scene.add(this.under);
-    const inMap = (x: number, z: number) => x > 2 && z > 2 && x < W - 2 && z < H - 2;
-    // --- водоросли ---
-    const sites: [number, number][] = [];
-    for (const p of this.ponds) for (let i = 0; i < 26; i++) { const a = R() * 6.283, r = Math.sqrt(R()) * p.r * 0.95; const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (hAt(x, z) <= -0.42) sites.push([x, z]); }
-    let sea = 0;
-    for (let i = 0; i < 6000 && sea < 170; i++) { const x = 2 + R() * (W - 4), z = 2 + R() * (H - 4); if (hAt(x, z) <= -0.5) { sites.push([x, z]); sea++; } }
-    const pos: number[] = [], col: number[] = [], sway: number[] = [], idx: number[] = [];
-    const SEG = 5;
-    for (const [sx, sz] of sites) {
-      const n = 7 + Math.floor(R() * 6), tone = R();
-      for (let s = 0; s < n; s++) {
-        const a0 = R() * 6.283, rr = R() * 0.5, bx = sx + Math.cos(a0) * rr, bz = sz + Math.sin(a0) * rr, by = hAt(bx, bz);
-        if (!inMap(bx, bz)) continue;
-        const len = Math.min(0.7 + R() * 1.1, -0.28 - by); if (len < 0.18) continue;
-        const wd = 0.14 + R() * 0.1, ya = R() * 3.14, la = R() * 6.283, lean = len * (0.12 + R() * 0.3);
-        const rx = Math.cos(ya), rz = Math.sin(ya), base = pos.length / 3;
-        const g0 = 0.17 + tone * 0.12 + R() * 0.05;
-        for (let j = 0; j <= SEG; j++) {
-          const t = j / SEG, cx = bx + Math.cos(la) * lean * t * t, cz = bz + Math.sin(la) * lean * t * t, cy = by - 0.04 + len * t, hw = wd * 0.5 * (1 - t * 0.82);
-          for (const sg of [-1, 1]) {
-            pos.push(cx + rx * hw * sg, cy, cz + rz * hw * sg); sway.push(t);
-            col.push(0.07 + 0.12 * t + tone * 0.05, g0 + 0.3 * t, 0.05 + 0.05 * t);
-          }
-          if (j < SEG) { const q = base + j * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
-        }
-      }
-    }
-    if (idx.length) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      geo.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1)); geo.setIndex(idx); geo.computeVertexNormals();
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
-      const prev = mat.onBeforeCompile, U = this.waterU;
-      mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
-        prev.call(this, shader, renderer);
-        shader.uniforms.uWT = U.uWTime;
-        shader.vertexShader = 'attribute float aSway; uniform float uWT;\n' + shader.vertexShader.replace('#include <begin_vertex>',
-          `#include <begin_vertex>
-           { float sw_ = aSway * aSway, ph_ = position.x * 1.7 + position.z * 1.3;
-             transformed.x += sin(uWT * 1.4 + ph_) * 0.15 * sw_; transformed.z += cos(uWT * 1.1 + ph_ * 1.3) * 0.11 * sw_; }`);
-      };
-      mat.customProgramCacheKey = () => 'algae1';
-      geo.computeBoundingSphere();
-      const m = new THREE.Mesh(geo, mat); m.receiveShadow = false; m.frustumCulled = false; this.under.add(m);
-    }
-    // --- рыба ---
-    const body = new THREE.SphereGeometry(0.5, 10, 7).scale(1, 0.42, 0.3);
-    const tailG = new THREE.ConeGeometry(0.22, 0.45, 4).rotateZ(-Math.PI / 2).translate(-0.225, 0, 0).scale(1, 1.5, 0.18);
-    const palette = [0xd9742f, 0xa9b9b4, 0x8c9a52, 0xd8a03a, 0x6f8fa0].map(c => { const col = new THREE.Color(c); return new THREE.MeshStandardMaterial({ color: col, emissive: col.clone().multiplyScalar(0.4), roughness: 0.55, metalness: 0.1 }); });
-    const school = (cx: number, cz: number, rx: number, rz: number, n: number) => {
-      const sp = 0.16 + R() * 0.16, dir = R() < 0.5 ? 1 : -1, mat = palette[Math.floor(R() * palette.length)], size = 0.75 + R() * 0.4;
-      for (let i = 0; i < n; i++) {
-        const g = new THREE.Group(), b = new THREE.Mesh(body, mat), t = new THREE.Mesh(tailG, mat);
-        t.position.x = -0.45; g.add(b); g.add(t); g.scale.setScalar(size * (0.85 + R() * 0.3)); this.under.add(g);
-        this.fishes.push({ g, tail: t, cx: cx + (R() - 0.5) * 0.4, cz: cz + (R() - 0.5) * 0.4, rx: rx * (0.9 + R() * 0.2), rz: rz * (0.9 + R() * 0.2), sp: sp * (0.92 + R() * 0.16), ph: R() * 6.283 + i * 0.35, dir, depth: R() * 0.45, k: R() * 6 });
-      }
-    };
-    const okOrbit = (cx: number, cz: number, rx: number, rz: number) => { for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6, x = cx + Math.cos(a) * (rx + 0.5), z = cz + Math.sin(a) * (rz + 0.5); if (!inMap(x, z) || hAt(x, z) > -0.45) return false; } return hAt(cx, cz) <= -0.45; };
-    for (const p of this.ponds) {
-      let made = 0;
-      for (let i = 0; i < 60 && made < 2; i++) { const a = R() * 6.283, r = R() * p.r * 0.5, cx = p.x + Math.cos(a) * r, cz = p.z + Math.sin(a) * r, rx = 0.8 + R() * 1.0, rz = 0.7 + R() * 0.9; if (okOrbit(cx, cz, rx, rz)) { school(cx, cz, rx, rz, 2 + Math.floor(R() * 3)); made++; } }
-    }
-    let seaN = 0;
-    for (let i = 0; i < 8000 && seaN < 9; i++) { const cx = 4 + R() * (W - 8), cz = 4 + R() * (H - 8), rx = 1.5 + R() * 2.2, rz = 1.2 + R() * 2; if (okOrbit(cx, cz, rx, rz)) { school(cx, cz, rx, rz, 2 + Math.floor(R() * 4)); seaN++; } }
+    this.underwater = new Underwater({ W, H, ponds: this.ponds, hAt: (x, z) => this.heightAt(x, z), waterU: this.waterU });
+    this.scene.add(this.underwater.group);
   }
   updateUnderwater(t: number) {
-    for (const f of this.fishes) {
-      const th = f.ph + f.dir * f.sp * t * 6.283 * 0.5, x = f.cx + Math.cos(th) * f.rx, z = f.cz + Math.sin(th) * f.rz;
-      const vx = -Math.sin(th) * f.rx * f.dir, vz = Math.cos(th) * f.rz * f.dir;
-      const h = this.heightAt(x, z), y = Math.min(-0.3, Math.max(h + 0.14, -0.42 - f.depth + Math.sin(t * 0.7 + f.k) * 0.05));
-      f.g.position.set(x, y, z);
-      f.g.rotation.y = -Math.atan2(vz, vx) + Math.sin(t * 7 + f.k) * 0.07;
-      f.tail.rotation.y = Math.sin(t * 9 + f.k) * 0.6;
-    }
+    const dt = Math.max(0, Math.min(0.1, t - this.lastUT)); this.lastUT = t;
+    this.underwater?.update(t, dt, this.waterU.uIce.value);
+  }
+  /** Проход отражения воды: вызывается раз в кадр перед основным рендером (game.renderFrame). */
+  reflectPass(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, fr: THREE.Frustum, camDist: number, quality: string) {
+    this.waterRefl.render(renderer, this.scene, camera, fr, [this.water, this.underwater.group], camDist, quality);
   }
 
   /* ---------- особые места ---------- */
@@ -1729,6 +1658,7 @@ export class World {
     };
     for (const c of this.grassChunks) sweep(c.mesh, c.cx, c.cz, 12 * 1.5);
     this.flora?.sweep(inside, cx, cz, R);
+    this.shrubs.sweep(inside);
     for (const c of this.scatter) if (c.kind === 'fern' || c.kind === 'shrub') sweep(c.mesh, c.cx, c.cz, 20 * 1.5);
   }
   /** Утоптанность земли в точке (0…255): двор у построек, тропы между домами */
@@ -2063,7 +1993,6 @@ export class World {
   }
 
   update(t: number) {
-    this.waterTex.offset.set(t * 0.004, t * 0.003);
     this.waterU.uWTime.value = performance.now() / 1000;
     this.updateUnderwater(t);
     this.wisps.forEach((w, i) => { w.position.y = 1.2 + Math.sin(t * 1.5 + i) * 0.4; w.position.x += Math.sin(t * 0.5 + i) * 0.003; });

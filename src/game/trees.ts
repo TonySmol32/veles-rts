@@ -103,7 +103,7 @@ export function softPlant(mat: THREE.Material, leaf: boolean, sway: number, crow
  *   • подповерхностное рассеяние на контровом свете: окрашенное в жёлто-зелёный, сильнее на тонких слоях (карточки, кромка) и снаружи кроны (AO);
  *   • AO запечён в вершины (aCr.x) — от центра кроны; пол яркости не даёт теням стать чёрными.
  *  Крона не отбрасывает тень сама (карточки с вырезом дали бы квадраты) — вместо неё работает упрощённая крона (kit.sMat, см. attachShadowProxy). */
-function leafCut(mat: THREE.MeshStandardMaterial) {
+export function leafCut(mat: THREE.MeshStandardMaterial) {
   mat.side = THREE.DoubleSide; mat.alphaTest = 0.5; mat.alphaToCoverage = true;
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
@@ -119,8 +119,13 @@ function leafCut(mat: THREE.MeshStandardMaterial) {
       {
         vec4 lt_ = texture2D(uLeafTex, vLUv);
         // у силуэта листья выпадают ПО ОДНОМУ (по номеру листа в атласе): контур кроны и подушек собран из настоящих листьев, а не гладких сфер
-        float ed_ = smoothstep(0.22, 1.0, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))));
-        diffuseColor.a *= lt_.a * smoothstep(lt_.g - 0.1, lt_.g, uLeaf_ * 1.08 * (1.0 - 0.72 * ed_));
+        // издали листья выпадают на кромке слабее (иначе контур дерева «рваный»), а покрытие мип-уровней компенсируется: мелкие листья не тают в дымку и не мерцают
+        vec2 dxl_ = dFdx(vLUv) * 1024.0, dyl_ = dFdy(vLUv) * 1024.0;
+        float lod_ = max(0.0, 0.5 * log2(max(max(dot(dxl_, dxl_), dot(dyl_, dyl_)), 1.0)));
+        lt_.a = min(1.0, lt_.a * (1.0 + 0.2 * lod_));
+        float far_ = smoothstep(24.0, 60.0, length(vViewPosition));
+        float ed_ = smoothstep(0.22, 1.0, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)))) * (1.0 - far_);
+        diffuseColor.a *= lt_.a * smoothstep(lt_.g - 0.1, lt_.g, uLeaf_ * 1.08 * (1.0 - 0.38 * ed_));
         // R — яркость листа, B — оттенок: холодная глубина (синевато-зелёный) → тёплые кончики (жёлто-зелёный)
         // оттенок листа — лишь лёгкий сдвиг (раньше от синего до жёлтого: крона «горела» кислотными пятнами)
         diffuseColor.rgb *= mix(0.44, 1.48, lt_.r) * mix(vec3(0.9, 0.98, 1.03), vec3(1.1, 1.04, 0.8), lt_.b);
@@ -151,7 +156,7 @@ function leafCut(mat: THREE.MeshStandardMaterial) {
         }
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => key + '|leafcut2';
+  mat.customProgramCacheKey = () => key + '|leafcut3';
   mat.needsUpdate = true;
   return mat;
 }
@@ -174,7 +179,7 @@ export function attachShadowProxy(fm: THREE.InstancedMesh, shadow: THREE.BufferG
   return sm;
 }
 
-const plantMat = (o: SnowOpts, leaf: boolean, sway: number) =>
+export const plantMat = (o: SnowOpts, leaf: boolean, sway: number) =>
   softPlant(applySnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: leaf ? 0.88 : 0.95, metalness: 0 }), o), leaf, sway);
 
 /** Белая кора берёзы с тёмными горизонтальными штрихами — процедурно, по мировым координатам. */

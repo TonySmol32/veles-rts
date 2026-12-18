@@ -322,6 +322,7 @@ export class Game {
   /** кадр: через постобработку (bloom, цветокоррекция) либо напрямую на слабых настройках */
   renderFrame(dt = 0.016) {
     this.renderer.info.reset();
+    if (this.usePost && this.world) this.world.reflectPass(this.renderer, this.camera, this.frustum, this.cam.dist, settings.quality); // отражение воды (только если вода в кадре)
     if (this.usePost) { this.post.farK = smooth(38, 92, this.cam.dist); this.post.setShocks(this.shock.forPost()); this.post.render(dt); } else this.renderer.render(this.scene, this.camera);
   }
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -448,6 +449,11 @@ export class Game {
     const li = this.townhall?.model.userData.light as THREE.PointLight | undefined;
     if (li) li.userData.base = 1.0 + night * 2.4;
     this.rain.applyLighting(this.sun, this.hemi, this.scene.fog as THREE.FogExp2, d);
+    if (this.world) { // небо для отражения в воде: горизонт — цвет дымки, зенит — цвет полусферы неба
+      const wu = this.world.waterU;
+      wu.uSkyH.value.copy((this.scene.fog as THREE.FogExp2).color).multiplyScalar(0.62);
+      wu.uSkyZ.value.copy(this.hemi.color).multiplyScalar(0.3 + 0.35 * d);
+    }
     void dt;
   }
 
