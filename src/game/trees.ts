@@ -118,9 +118,12 @@ function leafCut(mat: THREE.MeshStandardMaterial) {
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec4 lt_ = texture2D(uLeafTex, vLUv);
-        diffuseColor.a *= lt_.a * smoothstep(lt_.g - 0.1, lt_.g, uLeaf_ * 1.08);
+        // у силуэта листья выпадают ПО ОДНОМУ (по номеру листа в атласе): контур кроны и подушек собран из настоящих листьев, а не гладких сфер
+        float ed_ = smoothstep(0.22, 1.0, 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))));
+        diffuseColor.a *= lt_.a * smoothstep(lt_.g - 0.1, lt_.g, uLeaf_ * 1.08 * (1.0 - 0.72 * ed_));
         // R — яркость листа, B — оттенок: холодная глубина (синевато-зелёный) → тёплые кончики (жёлто-зелёный)
-        diffuseColor.rgb *= mix(0.42, 1.55, lt_.r) * mix(vec3(0.78, 0.97, 1.12), vec3(1.2, 1.07, 0.66), lt_.b);
+        // оттенок листа — лишь лёгкий сдвиг (раньше от синего до жёлтого: крона «горела» кислотными пятнами)
+        diffuseColor.rgb *= mix(0.44, 1.48, lt_.r) * mix(vec3(0.9, 0.98, 1.03), vec3(1.1, 1.04, 0.8), lt_.b);
         // осенью холодный сине-зелёный низ подушек не остаётся зелёным: он уходит в тёмную красно-бурую глубину
         diffuseColor.rgb *= mix(vec3(1.0), vec3(1.9, 0.4, 0.34), vAut * vCr.z) * mix(1.0, 0.5, vAut); // и общая яркость ниже: множители осени (×8) иначе пережигают светлые верха в кремовый
         if (!gl_FrontFacing) diffuseColor.rgb *= 0.88; // изнанка подушки (видна сквозь просветы) чуть темнее, но без чёрных «дыр»
@@ -134,17 +137,17 @@ function leafCut(mat: THREE.MeshStandardMaterial) {
           float lit_ = clamp(dot(Nw_, Ls_) * 0.5 + 0.5, 0.0, 1.0);
           // низ подушки и тень: холодный сине-зелёный заполняющий свет вместо серо-чёрного
           float under_ = smoothstep(0.1, -0.75, Nw_.y);
-          outgoingLight += diffuseColor.rgb * vec3(0.05, 0.13, 0.15) * (0.4 + 0.9 * under_) * (1.0 - 0.55 * lit_) * (0.3 + 0.7 * day_);
-          // верх и центр освещённой стороны подушки: тёплый жёлто-зелёный
+          outgoingLight += diffuseColor.rgb * vec3(0.05, 0.085, 0.08) * (0.4 + 0.9 * under_) * (1.0 - 0.55 * lit_) * (0.3 + 0.7 * day_);
+          // верх и центр освещённой стороны подушки: тёплый золотистый оттенок (мягкий)
           float top_ = smoothstep(0.3, 0.95, Nw_.y) * smoothstep(0.35, 1.0, lit_) * (0.4 + 0.6 * ao_);
-          outgoingLight += diffuseColor.rgb * uSunCol_ * vec3(0.85, 0.8, 0.22) * 0.2 * top_;
+          outgoingLight += diffuseColor.rgb * uSunCol_ * vec3(0.8, 0.76, 0.3) * 0.13 * top_;
           // подповерхностное рассеяние: солнце позади листвы (если смотреть с камеры) просвечивает её жёлто-зелёным
           vec3 Hs_ = normalize(Ls_ + Nw_ * 0.3);
           float tr_ = pow(clamp(dot(Vw_, -Hs_), 0.0, 1.0), 2.2);
           float sss_ = tr_ * (0.3 + 0.7 * thin_) * (0.35 + 0.65 * ao_) * (1.0 - 0.45 * lit_);
-          outgoingLight += diffuseColor.rgb * mix(vec3(1.0), vec3(0.7, 1.2, 0.3), 0.85) * uSunCol_ * sss_ * 1.9;
-          // пол яркости: самые тёмные места — глубокий холодный зелёный, не чёрный
-          outgoingLight = max(outgoingLight, diffuseColor.rgb * vec3(0.09, 0.13, 0.13) * (0.25 + 0.75 * day_));
+          outgoingLight += diffuseColor.rgb * mix(vec3(1.0), vec3(0.88, 1.1, 0.5), 0.7) * uSunCol_ * sss_ * 1.45;
+          // пол яркости: самые тёмные места — глубокий зелёный, не чёрный
+          outgoingLight = max(outgoingLight, diffuseColor.rgb * vec3(0.1, 0.12, 0.1) * (0.25 + 0.75 * day_));
         }
         #include <opaque_fragment>`);
   };

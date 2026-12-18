@@ -180,6 +180,9 @@ export interface ClusterOpts {
   domeUv: Rect4; fanUv: Rect4[];
   ao: (p: THREE.Vector3) => number;
   paint: (p: THREE.Vector3, n: THREE.Vector3, ao: number, thin: number) => THREE.Color;
+  /** центр всей кроны и доля «общей» нормали (0 — каждая подушка светится как отдельный шар, 1 — крона как один цельный шар):
+   *  смешивание убирает эффект «цветной капусты» — свет читается крупными массами, а подушки лишь слегка лепят объём */
+  nCenter?: V3; nMix?: number;
 }
 
 const _AY = new THREE.Vector3(0, 1, 0), _AX = new THREE.Vector3(1, 0, 0);
@@ -191,9 +194,13 @@ export function addCluster(b: CrownBuf, o: ClusterOpts) {
   const sq = o.squash ?? 0.85, st = o.stretch ?? 1.08, amp = o.amp ?? 0.2, th0 = -0.34, phi0 = rnd() * TAU, segs = o.segs, rings = o.rings;
   const nF = o.fingers ?? 0, fa: number[] = [], fk: number[] = [];
   for (let k = 0; k < nF; k++) { fa.push(rnd() * TAU); fk.push(0.4 + rnd() * 0.55); }
-  const P = new THREE.Vector3(), N = new THREE.Vector3(), W = new THREE.Vector3(), D = new THREE.Vector3(), Nc = new THREE.Vector3();
+  const P = new THREE.Vector3(), N = new THREE.Vector3(), W = new THREE.Vector3(), D = new THREE.Vector3(), Nc = new THREE.Vector3(), Nc2 = new THREE.Vector3();
   const push = (p: THREE.Vector3, u: number, v: number, thin: number) => {
     N.copy(p).sub(C); if (N.lengthSq() < 1e-8) N.copy(A); N.normalize();
+    if (o.nCenter && o.nMix) { // общая нормаль кроны: от центра дерева наружу
+      Nc2.set(p.x - o.nCenter[0], p.y - o.nCenter[1], p.z - o.nCenter[2]);
+      if (Nc2.lengthSq() > 1e-8) { Nc2.normalize(); N.multiplyScalar(1 - o.nMix).addScaledVector(Nc2, o.nMix).normalize(); }
+    }
     const ao = o.ao(p), col = o.paint(p, N, ao, thin);
     b.pos.push(p.x, p.y, p.z); b.nor.push(N.x, N.y, N.z); b.col.push(col.r, col.g, col.b); b.uv.push(u, v); b.cr.push(ao, thin, 1 - sstep(0.1, 0.62, 0.5 + 0.5 * N.y - (1 - ao) * 0.35));
     return b.pos.length / 3 - 1;
@@ -219,7 +226,7 @@ export function addCluster(b: CrownBuf, o: ClusterOpts) {
     const rim = 1 - sstep(th0, 0.95, th);
     for (let j = 0; j < ns; j++) {
       const ph = phi0 + (j / segs) * TAU, x1 = cth * Math.cos(ph), x2 = cth * Math.sin(ph);
-      let rho = 1 + amp * 2 * (vnoise3(x1 * 1.9 + o.seed, sth * 1.9, x2 * 1.9 - o.seed) - 0.5);
+      let rho = 1 + amp * 2 * (vnoise3(x1 * 1.9 + o.seed, sth * 1.9, x2 * 1.9 - o.seed) - 0.5) + amp * 1.1 * (vnoise3(x1 * 5.3 - o.seed, sth * 5.3 + 3, x2 * 5.3 + o.seed) - 0.5); // крупные бугры + мелкая «лиственная» неровность
       let fg = 0;
       for (let k = 0; k < nF; k++) { const dd = Math.abs((((ph - fa[k]) % TAU) + 3 * Math.PI) % TAU - Math.PI); fg = Math.max(fg, fk[k] * Math.exp(-(dd * dd) / 0.2)); }
       rho *= 1 + fg * rim * 1.05;

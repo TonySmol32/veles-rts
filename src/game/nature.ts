@@ -139,7 +139,7 @@ export function deadTrunkGeo() {
    запечённая раскраска (тёплый серо-бежевый, тень снизу, светлые кромки, мох сверху). */
 const STONE_PAL = pal3('#4a4038', '#8c7e69', '#d0bf9a');
 const IRON_PAL = pal3('#3c2a25', '#7a5646', '#b58a6c');
-const MOSS_A = hex('#5d8a34'), MOSS_B = hex('#3d6224');
+const MOSS_A = hex('#68843b'), MOSS_B = hex('#465d2b'); // мох — олива в тон кронам и траве (был ярко-зелёный)
 
 function rockColor(seed: number, pal: Pal3, moss: number): ColorFn {
   const c = new THREE.Color(), m = new THREE.Color();

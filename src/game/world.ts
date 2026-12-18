@@ -494,7 +494,7 @@ export class World {
               float rr_ = rT_.r * 0.64 + rT2_.r * 0.36;
               vec3 rockB_ = mix(vec3(0.25, 0.235, 0.215), vec3(0.33, 0.255, 0.18), smoothstep(0.35, 0.65, rn_));
               rockB_ = mix(rockB_, vec3(0.4, 0.2, 0.1), smoothstep(0.55, 0.85, rT2_.b * 0.6 + rn_ * 0.55 + (dN_ - 0.5) * 0.3) * 0.3);
-              vec3 rockC_ = mix(rockB_, vec3(0.11, 0.2, 0.06), moss_) * (0.26 + 0.95 * rr_);
+              vec3 rockC_ = mix(rockB_, vec3(0.105, 0.15, 0.06), moss_) * (0.26 + 0.95 * rr_);
               rockC_ = mix(rockC_, vec3(0.36, 0.41, 0.24) * (0.6 + rr_), clamp(rT_.b * 0.8 + rT2_.b * 0.4, 0.0, 1.0) * 0.38 * (1.0 - moss_));
               // неровность: градиент высоты камня → наклон нормали (в normal_fragment_maps)
               {
@@ -539,7 +539,8 @@ export class World {
                 float eM_ = 0.0035, hMx_ = texture2D(uRockTex, mu_ + vec2(eM_, 0.0)).g, hMz_ = texture2D(uRockTex, mu_ + vec2(0.0, eM_)).g;
                 // трава → грунт: пятнами (шум), а не равномерным серым налётом
                 float wM_ = mix(mt_, smoothstep(0.34, 0.62, mt_ * 1.1 + (dT_.r - 0.5) * 0.75 + (dN_ - 0.5) * 0.35) * smoothstep(0.0, 0.1, mt_), 0.65);
-                diffuseColor.rgb = mix(diffuseColor.rgb, mix(mGr_, mRock_, rkW_), clamp(wM_, 0.0, 1.0) * 0.97);
+                // тёплый землистый оттенок камня (палитра игры): нейтральный серый под голубым небом читался холодным «лунным»
+                diffuseColor.rgb = mix(diffuseColor.rgb, mix(mGr_, mRock_, rkW_) * vec3(1.06, 0.96, 0.84), clamp(wM_, 0.0, 1.0) * 0.97);
                 gB_.xy = mix(gB_.xy, vec2(hMx_ - rM_.g, hMz_ - rM_.g) * (0.034 / eM_) * 0.45, rkW_);
                 gB_.z = mix(gB_.z, rkW_ * 0.3, mt_);
                 rw_ = mix(rw_, rkW_, mt_);
@@ -1050,7 +1051,7 @@ export class World {
     const ia = broad && a === 2 ? 1 : a, ib = broad && (b === 2 || (a === 2 && b === 3)) ? 1 : b;
     const A = set[ia][t.variant % 3], B = set[ib][t.variant % 3];
     const c = this.tcol.setRGB(lerp(A[0], B[0], f), lerp(A[1], B[1], f), lerp(A[2], B[2], f)).multiply(kit.base);
-    c.r *= 1 + t.val * 0.17 + t.hue * 0.16; c.g *= 1 + t.val * 0.14 + t.hue * 0.03; c.b *= 1 + t.val * 0.12 - t.hue * 0.24; // от жёлто-оливковых до сине-зелёных крон
+    c.r *= 1 + t.val * 0.13 + t.hue * 0.09; c.g *= 1 + t.val * 0.11 + t.hue * 0.02; c.b *= 1 + t.val * 0.1 - t.hue * 0.13; // от тёплых оливковых до чуть более прохладных крон (мягко, без кислотных сдвигов)
     if (t.zone === 6 && a < 3) c.multiplyScalar(0.84); // Древняя чаща — гуще и темнее
     if (t.zone === 5) c.multiplyScalar(0.8); // болото
     if (broad) {
@@ -1947,14 +1948,14 @@ export class World {
       return g;
     })();
     // — кустик: 3 слитых «облачка» с градиентом тень → свет
-    const shrubCol: ColorFn = (p, n) => { const L = Math.min(1, Math.max(0, 0.3 + p.y * 0.9 + n.y * 0.25)); return ramp(pal3('#26401a', '#53792f', '#8aab4e'), L, new THREE.Color()); };
+    const shrubCol: ColorFn = (p, n) => { const L = Math.min(1, Math.max(0, 0.3 + p.y * 0.9 + n.y * 0.25)); return ramp(pal3('#24331c', '#475f2d', '#788a42'), L, new THREE.Color()); };
     const shrubGeo = mergeAll([
       blob({ detail: 1, amp: 0.2, seed: 3, scale: [0.46, 0.36, 0.42], pos: [0, 0.3, 0], color: shrubCol, crown: [0, 0.2, 0], normK: 0.6 }),
       blob({ detail: 0, amp: 0.2, seed: 5, scale: [0.34, 0.28, 0.32], pos: [0.36, 0.22, 0.12], color: shrubCol, crown: [0.1, 0.2, 0], normK: 0.6 }),
       blob({ detail: 0, amp: 0.2, seed: 8, scale: [0.3, 0.26, 0.3], pos: [-0.3, 0.2, -0.16], color: shrubCol, crown: [-0.1, 0.2, 0], normK: 0.6 }),
     ]);
     // — галька: горка из трёх мелких камней
-    const stoneCol: ColorFn = (p) => { const v = 0.7 + Math.min(0.4, p.y * 0.8); return new THREE.Color(v, v * 0.98, v * 0.94); };
+    const stoneCol: ColorFn = (p) => { const v = 0.56 + Math.min(0.3, p.y * 0.6); return new THREE.Color(v * 1.02, v * 0.97, v * 0.9); }; // тёплый серый камень, а не белый
     const pebbleGeo = mergeAll([
       blob({ detail: 0, amp: 0.25, seed: 2, scale: [0.2, 0.13, 0.17], pos: [0, 0.07, 0], color: stoneCol, cuts: 3, cutD: 0.7 }),
       blob({ detail: 0, amp: 0.25, seed: 6, scale: [0.12, 0.09, 0.11], pos: [0.24, 0.05, 0.1], color: stoneCol, cuts: 3, cutD: 0.7 }),
@@ -2015,9 +2016,9 @@ export class World {
       geo.setAttribute('color', new THREE.BufferAttribute(ca, 3)); return geo;
     };
     const flatGeo = mergeGeometries([
-      piece(new THREE.IcosahedronGeometry(1, 0), 0.2, 0.034, 0.15, 0, 0.02, 0, 0.3, [0.95, 0.93, 0.88]),
-      piece(new THREE.IcosahedronGeometry(1, 0), 0.13, 0.03, 0.1, 0.27, 0.015, 0.1, 1.1, [0.78, 0.76, 0.72]),
-      piece(new THREE.IcosahedronGeometry(1, 0), 0.1, 0.025, 0.075, -0.2, 0.012, 0.17, 2.0, [1.0, 0.97, 0.9]),
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.2, 0.034, 0.15, 0, 0.02, 0, 0.3, [0.8, 0.76, 0.69]),
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.13, 0.03, 0.1, 0.27, 0.015, 0.1, 1.1, [0.66, 0.63, 0.58]),
+      piece(new THREE.IcosahedronGeometry(1, 0), 0.1, 0.025, 0.075, -0.2, 0.012, 0.17, 2.0, [0.84, 0.79, 0.7]),
     ], false)!;
     const clodGeo = mergeGeometries([
       piece(new THREE.IcosahedronGeometry(1, 1), 0.2, 0.09, 0.17, 0, 0.03, 0, 0.5, [0.22, 0.145, 0.08]),
@@ -2031,7 +2032,7 @@ export class World {
       this.groundVar(x, z, gv);
       if (!this.plant.free(x, z)) continue;
       const pf = gv.shore * (0.2 + 0.55 * gv.gravel) + gv.bald * 0.5, pc = gv.bald * 0.3; // комки грунта — только на голых проплешинах (на лугу они читались как грибы)
-      if (flats.length < 900 && r() < pf * 0.9) { const k = 0.55 + r() * 0.3; flats.push({ x, y: h - 0.005, z, s: 0.65 + r() * 0.9, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); }
+      if (flats.length < 900 && r() < pf * 0.9) { const k = 0.4 + r() * 0.22; flats.push({ x, y: h - 0.005, z, s: 0.65 + r() * 0.9, rot: r() * 6.28, c: [k, k * 0.97, k * 0.92], v: 0 }); }
       else if (clods.length < 110 && r() < pc * 0.6) { const k = 0.8 + r() * 0.4; clods.push({ x, y: h - 0.01, z, s: 0.6 + r() * 0.9, rot: r() * 6.28, c: [k, k, k], v: 0 }); }
     }
     // горы: плоские камни и комки грунта между скальными выходами

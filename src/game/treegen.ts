@@ -17,11 +17,12 @@ import { rng } from './util';
 /** Пять палитр ели (тень / середина / свет): у каждой формы свой оттенок хвои — тёмно-изумрудная, сизая голубая, молодая оливково-жёлтая,
  *  старая глубоко-бирюзовая и серо-оливковая с тёплыми сухими кончиками. Поверх — оттенок яруса, сезон (TREE_TINT) и оттенок самого дерева. */
 export const FIR_PALS: Pal3[] = [
-  pal3('#08272d', '#1b5032', '#4f7c38'),
-  pal3('#0b2c3a', '#1d5748', '#5f8f5e'),
-  pal3('#10301f', '#31622a', '#86a03d'),
-  pal3('#0d3330', '#1f5a4a', '#4f8558'),
-  pal3('#26341f', '#4a6638', '#98a753'),
+  // хвоя — тёмная, но тёплая и землистая (без сине-чёрных теней и бирюзы): родня оливковой траве и кронам лиственных
+  pal3('#14281d', '#2b4a2c', '#5d7b3c'),
+  pal3('#172d29', '#2f4e41', '#667f58'),
+  pal3('#1c2d19', '#3d5a2a', '#82923f'),
+  pal3('#15292a', '#2c4a3c', '#5b7757'),
+  pal3('#28301e', '#4b5b35', '#8b9552'),
 ];
 export const TREE_PAL = { fir: FIR_PALS[0] };
 const BARK: Record<'fir' | 'birch' | 'oak', Pal3> = {
@@ -165,8 +166,9 @@ export function firParts(H: number, lod: number, seed: number, v = 0): TreeParts
    ===================================================================== */
 /** Раскраска кроны: холодная глубина → холодный сине-зелёный (низ подушки) → средний зелёный → тёплый жёлто-зелёный (свет сверху / в центре). */
 const CROWN_STOPS: Record<'oak' | 'birch', THREE.Color[]> = {
-  oak: ['#143f45', '#1f6a58', '#3d7c2c', '#779d34'].map(hex),
-  birch: ['#1a4a48', '#2b7a5a', '#4d8e33', '#92b23c'].map(hex),
+  // приглушённые землистые зелёные (мох, олива): тень — глубокий зелёный с чуть холодной нотой, свет — тёплая олива, без бирюзы и лайма
+  oak: ['#1e3326', '#2f4a29', '#4f6733', '#7c8a42'].map(hex),
+  birch: ['#233a29', '#385530', '#5e7739', '#93a04d'].map(hex),
 };
 
 interface BroadSpec {
@@ -199,9 +201,13 @@ const norm3 = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; retu
 
 function broadParts(H: number, lod: number, seed: number, S: BroadSpec, sp: 'oak' | 'birch'): TreeParts {
   const LD = CROWN_LOD[lod], stops = CROWN_STOPS[sp], bark = BARK[sp], buf = crownBuf(), trunks: THREE.BufferGeometry[] = [], shadow: THREE.BufferGeometry[] = [];
+  /* Крона естественнее: подушек больше (×NK), но они мельче (×RK) и разного размера; нормали частично общие на всю крону (NMIX) —
+     свет ложится крупными массами, а не отдельными шарами («цветная капуста»); карточки-веера короче и уже. */
+  const NK = 1.4, RK = 0.8, NMIX = 0.62;
   const domeUv = DOME_CELLS.map(cellUV), fanUv = FAN_CELLS.map(cellUV);
   const col = new THREE.Color(), pv = new THREE.Vector3();
-  const stems = S.twin ? [{ ox: 0, oz: 0, k: 1, n: Math.ceil(S.n * 0.55) }, { ox: S.twin.ox * H, oz: S.twin.oz * H, k: S.twin.k, n: Math.floor(S.n * 0.45) }] : [{ ox: 0, oz: 0, k: 1, n: S.n }];
+  const nAll = Math.round(S.n * NK);
+  const stems = S.twin ? [{ ox: 0, oz: 0, k: 1, n: Math.ceil(nAll * 0.55) }, { ox: S.twin.ox * H, oz: S.twin.oz * H, k: S.twin.k, n: Math.floor(nAll * 0.45) }] : [{ ox: 0, oz: 0, k: 1, n: nAll }];
   let radius = 0, cyOut = 0;
 
   stems.forEach((st, si) => {
@@ -215,8 +221,8 @@ function broadParts(H: number, lod: number, seed: number, S: BroadSpec, sp: 'oak
       return (0.4 + 0.6 * sstep(0.2, 1.05, d)) * (0.84 + 0.16 * sstep(-1.0, 0.7, ey));
     };
     const paint = (p: THREE.Vector3, n: THREE.Vector3, ao: number, thin: number) => {
-      const up = n.y * 0.5 + 0.5, hh = clamp01((p.y - (cc[1] - ry)) / (2 * ry)), nz = vnoise3(p.x * 2.2 + seed, p.y * 2.2, p.z * 2.2);
-      const L = (0.05 + 0.6 * up + 0.2 * hh + (nz - 0.5) * 0.26 + thin * 0.03) * (0.56 + 0.44 * ao);
+      const up = n.y * 0.5 + 0.5, hh = clamp01((p.y - (cc[1] - ry)) / (2 * ry)), nz = vnoise3(p.x * 2.2 + seed, p.y * 2.2, p.z * 2.2) * 0.62 + vnoise3(p.x * 6.1 + seed * 0.7, p.y * 6.1, p.z * 6.1) * 0.38; // два масштаба пятен: крупные массы + мелкая «листовая» пестрота
+      const L = (0.05 + 0.6 * up + 0.2 * hh + (nz - 0.5) * 0.3 + thin * 0.03) * (0.63 + 0.37 * ao);
       rampN(stops, L, col);
       // верх кроны под высоким солнцем не должен «выгорать»: чуть приглушаем самые светлые верхние грани
       const t = sstep(0.6, 0.97, n.y) * (0.5 + 0.5 * hh); col.multiplyScalar(1 - 0.16 * t);
@@ -255,7 +261,8 @@ function broadParts(H: number, lod: number, seed: number, S: BroadSpec, sp: 'oak
 
     /* ---- кластеры ---- */
     const cl: Cl[] = [], twigs: { pts: V3[]; r: number }[] = [];
-    const rcOf = () => h * (S.rc[0] + (S.rc[1] - S.rc[0]) * rnd()) * 0.9;
+    // размер подушки: чаще средние, изредка крупные «массы» и мелкие «спутники» — силуэт не из одинаковых шаров
+    const rcOf = () => { const q = rnd(); return h * (S.rc[0] * 0.78 + (S.rc[1] * 1.04 - S.rc[0] * 0.78) * q * q * (3 - 2 * q)) * 0.9 * RK; };
     const envNorm = (p: V3) => Math.hypot((p[0] - cc[0]) / rx, (p[1] - cc[1]) / ry, (p[2] - cc[2]) / rz);
     const add = (p: V3, r: number, grp: number) => { if (cl.length < nTarget) cl.push({ p, r, grp }); };
     limbs.forEach((lb, k) => {
@@ -282,11 +289,11 @@ function broadParts(H: number, lod: number, seed: number, S: BroadSpec, sp: 'oak
     }
     // окна-просветы: направления (азимут), в которых добивка кроны не ставится — там видны ветви и небо
     const gapA: number[] = []; for (let g = 0; g < S.gaps; g++) gapA.push(rnd() * TAU);
-    for (let tries = 0; tries < 90 && cl.length < nTarget; tries++) {
+    for (let tries = 0; tries < 200 && cl.length < nTarget; tries++) {
       const az = rnd() * TAU, ey = -0.2 + 1.2 * rnd(), e = 0.78 + 0.22 * rnd(), cr = Math.sqrt(Math.max(0, 1 - ey * ey));
       if (gapA.some(g => Math.abs(((az - g) % TAU + 3 * Math.PI) % TAU - Math.PI) < 0.42)) { rnd(); continue; }
       const p: V3 = [cc[0] + Math.cos(az) * cr * rx * e, cc[1] + ey * ry * e, cc[2] + Math.sin(az) * cr * rz * e], r = rcOf() * (0.9 + 0.2 * rnd());
-      if (cl.some(c => Math.hypot(c.p[0] - p[0], c.p[1] - p[1], c.p[2] - p[2]) < 1.0 * Math.max(r, c.r))) continue;
+      if (cl.some(c => Math.hypot(c.p[0] - p[0], c.p[1] - p[1], c.p[2] - p[2]) < 0.82 * Math.max(r, c.r))) continue;
       let bd = 1e9, bq: V3 = lead[1], bg = nL;
       limbs.forEach((lb, k) => lb.pts.forEach(q => { const d = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); if (d < bd) { bd = d; bq = q; bg = k; } }));
       twigs.push({ pts: [bq, [(bq[0] + p[0]) / 2, (bq[1] + p[1]) / 2 + bd * 0.05, (bq[2] + p[2]) / 2], p], r: r0 * 0.3 });
@@ -303,13 +310,13 @@ function broadParts(H: number, lod: number, seed: number, S: BroadSpec, sp: 'oak
       const dome = domeUv[cr() < 0.5 ? 0 : 1], nc = Math.round((S.cards[0] + Math.floor(cr() * (S.cards[1] - S.cards[0] + 1))) * LD.cardMul);
       const sqz = S.flat * (0.9 + 0.2 * cr()), stc = 1.05 + 0.2 * cr(), fing = cr() < 0.55 ? S.fingers : 0;
       addCluster(buf, {
-        c: c.p, r: c.r * LD.grow, axis: ax, seed: seed + ci * 3, rnd: cr, squash: sqz, stretch: stc, amp: 0.2, fingers: fing,
-        segs: LD.segs, rings: LD.rings, cards: nc, cardSegs: LD.cs, cardLen: 1.6 + 0.4 * cr(), cardW: 1.45 + 0.3 * cr(), droop: 0.05 + S.droop * 0.5,
-        domeUv: dome, fanUv, ao: aoAt, paint,
+        c: c.p, r: c.r * LD.grow, axis: ax, seed: seed + ci * 3, rnd: cr, squash: sqz, stretch: stc, amp: 0.27, fingers: fing,
+        segs: LD.segs, rings: LD.rings, cards: nc, cardSegs: LD.cs, cardLen: 1.2 + 0.3 * cr(), cardW: 1.05 + 0.25 * cr(), droop: 0.05 + S.droop * 0.5,
+        domeUv: dome, fanUv, ao: aoAt, paint, nCenter: cc, nMix: NMIX,
       });
       radius = Math.max(radius, Math.hypot(c.p[0], c.p[2]) + c.r * 1.3);
       if (LD.forks) for (let f = 0; f < 2; f++) { // голые развилки на концах веточек — зимой кончики не «обрублены»
-        const a = cr() * TAU, ln = c.r * (0.55 + 0.4 * cr()), p1: V3 = [c.p[0] + Math.cos(a) * ln, c.p[1] + ln * (0.5 + 0.4 * cr()), c.p[2] + Math.sin(a) * ln];
+        const a = cr() * TAU, ln = c.r * (0.4 + 0.32 * cr()), p1: V3 = [c.p[0] + Math.cos(a) * ln, c.p[1] + ln * (0.5 + 0.4 * cr()), c.p[2] + Math.sin(a) * ln];
         trunks.push(tube([c.p, p1], [h * 0.006, h * 0.002], 3, bc, 0, seed + ci + f));
       }
     });
