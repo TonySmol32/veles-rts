@@ -38,6 +38,8 @@ export interface FloraHost {
   zoneAt(x: number, z: number): number;
   groveAt(x: number, z: number): number;
   landMetric(x: number, z: number): number;
+  /** тон земли в точке (линейный RGB) — от него зависит оттенок травы */
+  groundColor(x: number, z: number): [number, number, number];
   groundVar(x: number, z: number): { yel: number; bright: number; dry: number; bald: number; tramp: number; shore: number; gravel: number };
   plant: PlantMask;
   trees: Tree[];
@@ -154,7 +156,8 @@ function arcBlade(g: GB, ox: number, oz: number, a: number, h: number, lean: num
 }
 
 /* ---------- виды ---------- */
-const STEM0 = hexC('#2c5216'), STEM1 = hexC('#5b8c32'), LEAF = hexC('#3d7022');
+/* зелень цветов — приглушённая оливковая, в тон земле, кронам и мху (раньше — яркая «салатовая» #5b8c32 / #3d7022, она кричала на фоне луга) */
+const STEM0 = hexC('#34461f'), STEM1 = hexC('#5f7439'), LEAF = hexC('#4b6330');
 
 /** колос на конце стебля: веретено (две призмы + крестообразные ленты) вдоль направления tan */
 function ear(g: GB, p: V, tan: V, len: number, rad: number, c0: C, c1: C, c2: C) {
@@ -452,7 +455,10 @@ const ALL = Object.keys(KINDS) as FloraKind[];
 const zw = (a: number[], zn: number) => a[zn] ?? 0;
 const patch = (x: number, z: number, seed: number, sc: number, lo: number, hi: number) => smooth(lo, hi, fbm(x * sc, z * sc, seed, 3));
 const WHITE: C = [1, 1, 1];
-const FESCUE_TINTS: { c: C; w: number }[] = [{ c: hexC('#8fb2a6'), w: 4 }, { c: hexC('#7ea8a4'), w: 2 }, { c: hexC('#9db27a'), w: 3 }, { c: hexC('#b1b886'), w: 1.2 }, { c: hexC('#a6a65a'), w: 1.4 }];
+/** Оттенки сизой травы — НЕ абсолютные цвета, а множители к тону земли в точке посадки (см. World.groundColor):
+ *  пучок чуть светлее и теплее земли под ним (к кончикам), без голубовато-мятного сдвига, который раньше выбивался из палитры игры.
+ *  Тёплая палитра: оливковый, жёлто-оливковый («выгоревший» на солнце), тёмный лесной, золотистый — как кроны берёз и дубов. */
+const FESCUE_TINTS: { c: C; w: number }[] = [{ c: [1.5, 1.4, 1.0], w: 4 }, { c: [1.4, 1.38, 1.05], w: 2.5 }, { c: [1.68, 1.44, 0.88], w: 2 }, { c: [1.26, 1.26, 1.0], w: 2 }, { c: [1.82, 1.46, 0.84], w: 0.8 }];
 const SPIKE_TINTS: { c: C; w: number }[] = [{ c: hexC('#d8b050'), w: 4.5 }, { c: hexC('#cfc07a'), w: 2.5 }, { c: hexC('#9fb050'), w: 2.5 }, { c: hexC('#cfd2a8'), w: 1 }, { c: hexC('#c0683a'), w: 0.7 }];
 const RED_TINTS: { c: C; w: number }[] = [{ c: hexC('#c4501e'), w: 3.5 }, { c: hexC('#8a2030'), w: 2.5 }, { c: hexC('#d8782a'), w: 2.5 }, { c: hexC('#c9a03a'), w: 1.5 }, { c: hexC('#b04058'), w: 0.7 }];
 const pickW = <T extends { w: number }>(r: () => number, a: T[]): T => { let t = r() * a.reduce((s, e) => s + e.w, 0); for (const e of a) { if (t < e.w) return e; t -= e.w; } return a[0]; };
@@ -494,6 +500,8 @@ export class Flora {
     };
     const sc = (kind: FloraKind) => lerp(KINDS[kind].scale[0], KINDS[kind].scale[1], r());
     const jit = (c: C): C => mul(c, 0.92 + r() * 0.16);
+    /** множитель оттенка × тон земли в точке (так пучок всегда «из этой земли») */
+    const onGround = (t: C, x: number, z: number): C => { const g = host.groundColor(x, z); return [g[0] * t[0], g[1] * t[1], g[2] * t[2]]; };
     /** не ближе gap друг к другу (пуассоновский отбор центров колоний) */
     const spacing = (gap: number) => {
       const cell = new Map<number, [number, number][]>(), key = (i: number, j: number) => i * 4096 + j;
@@ -527,7 +535,7 @@ export class Flora {
         const R = 0.7 + Math.pow(r(), 1.5) * 2.5, n = Math.round(3 + R * R * (1.3 + r() * 1.7)), ch = FESCUE_CHAR[Math.floor(r() * FESCUE_CHAR.length)], tint = pickW(r, FESCUE_TINTS).c, s0 = 0.82 + r() * 0.28;
         around(x, z, R, n, (px, pz) => P.fit(px, pz) * (0.3 + 0.7 * P.green(px, pz)), 0.9, (px, pz, dd) => {
           const kind = r() < 0.04 ? 'redtuft' : pickW(r, ch.map(e => ({ k: e.k, w: e.w }))).k;
-          put(kind, px, pz, sc(kind) * s0 * (1 - 0.25 * dd) * (0.85 + r() * 0.25), kind === 'redtuft' ? jit(pickW(r, RED_TINTS).c) : jit(tint));
+          put(kind, px, pz, sc(kind) * s0 * (1 - 0.25 * dd) * (0.85 + r() * 0.25), kind === 'redtuft' ? jit(pickW(r, RED_TINTS).c) : jit(onGround(tint, px, pz)));
         });
       }
     }
@@ -608,7 +616,7 @@ export class Flora {
             if (r() < (big ? 0.12 : 0.35)) spots.push({ x: px, y: 0.2 + 0.1 * sc(kind), z: pz });
           });
           // у края поляны — пара пучков сизой травы: цветы не растут «в пустоте»
-          if (big) around(x, z, R * 1.15, Math.round(R * 1.2), (px, pz) => P.fit(px, pz) * P.green(px, pz), 0.8, (px, pz) => { const kind: FloraKind = r() < 0.5 ? 'fescueMix' : 'fescueLow'; put(kind, px, pz, sc(kind) * 0.85, jit(FESCUE_TINTS[0].c)); });
+          if (big) around(x, z, R * 1.15, Math.round(R * 1.2), (px, pz) => P.fit(px, pz) * P.green(px, pz), 0.8, (px, pz) => { const kind: FloraKind = r() < 0.5 ? 'fescueMix' : 'fescueLow'; put(kind, px, pz, sc(kind) * 0.85, jit(onGround(FESCUE_TINTS[0].c, px, pz))); });
         }
       };
       glades(tut ? 0 : 58, true);

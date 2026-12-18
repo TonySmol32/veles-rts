@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { lerp, rng } from './util';
 import { add, cm, sphG } from './models';
 import { TRUNK_HEX, DEAD_HEX, GRASS_PROP } from './palette';
-import { blob, mergeAll, pal3, ramp, hex, sstep, vnoise3, yawPitch, GLSL_NOISE, type Pal3, type ColorFn } from './stylize';
+import { blob, mergeAll, pal3, ramp, vnoise3, yawPitch, GLSL_NOISE, type Pal3, type ColorFn } from './stylize';
 import { applySnow } from './fx';
 
 /* =====================================================================
@@ -135,44 +135,118 @@ export function deadTrunkGeo() {
 }
 
 /* ---------- КАМНИ ----------
-   Валуны — сглаженные «речные» глыбы со сколами: шумовое смещение, плоские грани, мягкие нормали,
-   запечённая раскраска (тёплый серо-бежевый, тень снизу, светлые кромки, мох сверху). */
-const STONE_PAL = pal3('#4a4038', '#8c7e69', '#d0bf9a');
-const IRON_PAL = pal3('#3c2a25', '#7a5646', '#b58a6c');
-const MOSS_A = hex('#68843b'), MOSS_B = hex('#465d2b'); // мох — олива в тон кронам и траве (был ярко-зелёный)
+   Валуны — «рисованные» глыбы: угловатая форма со сколами, нормали наполовину плоские, а цвет граней усредняется —
+   читается гранёная low-poly фактура, а не гладкая «картофелина». Раскраска запечена слоями (нейтрально-серый камень, как у моделей каменоломни).
+   Покрытие сверху (мох), трещины и неровность рисует шейдер материала по МИРОВОЙ нормали и шуму: край покрытия — неровный и чёткий,
+   поверх мха лежит снег. Доля мха на каждом камне — атрибут aMoss (у щебня 0 — он голый).
+   Железные россыпи (ironRockMat): тёмный бурый камень, а в нём — металлические жилы (сталь с серебристыми бликами и ржавой каймой) — никаких кристаллов. */
+const STONE_PAL = pal3('#3b3733', '#847c6d', '#bdb39d');
+const IRON_PAL = pal3('#2c2827', '#6c5b51', '#a29080');
 
-function rockColor(seed: number, pal: Pal3, moss: number): ColorFn {
-  const c = new THREE.Color(), m = new THREE.Color();
+function rockColor(seed: number, pal: Pal3): ColorFn {
+  const c = new THREE.Color();
   return (p, n) => {
-    const nz = vnoise3(p.x * 3.1 + seed, p.y * 3.1, p.z * 3.1), nz2 = vnoise3(p.x * 9 + seed, p.y * 9 - seed, p.z * 9);
-    const L = (n.y * 0.5 + 0.5) * 0.5 + (nz - 0.5) * 0.55 + (nz2 - 0.5) * 0.2 + 0.04;
-    ramp(pal, L, c);
-    if (moss > 0) { const k = sstep(0.45, 0.8, n.y + (nz - 0.5) * 0.6) * moss; m.copy(MOSS_B).lerp(MOSS_A, nz2); c.lerp(m, Math.min(1, k * 1.15)); }
-    return c;
+    const nz = vnoise3(p.x * 2.6 + seed, p.y * 2.6, p.z * 2.6), nz2 = vnoise3(p.x * 8 + seed, p.y * 8 - seed, p.z * 8);
+    const layer = Math.sin(p.y * 9 + nz * 4) * 0.5 + 0.5; // слои породы
+    const L = (n.y * 0.5 + 0.5) * 0.46 + (nz - 0.5) * 0.5 + (nz2 - 0.5) * 0.16 + (layer - 0.5) * 0.12 + 0.08;
+    return ramp(pal, L, c);
   };
 }
-/** один валун: pos — центр, sc — полуоси, detail 0–2, moss 0..1 — доля мха сверху */
+
+/** Граневая подача: нормали на kn плоские, цвет вершин на kc подтянут к среднему по грани; добавляет aMoss. */
+function facet(src: THREE.BufferGeometry, kn: number, kc: number, moss: number) {
+  const g = src.toNonIndexed();
+  const pa = g.attributes.position as THREE.BufferAttribute, na = g.attributes.normal as THREE.BufferAttribute, ca = g.attributes.color as THREE.BufferAttribute;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), f = new THREE.Vector3(), t = new THREE.Vector3();
+  for (let i = 0; i + 2 < pa.count; i += 3) {
+    a.fromBufferAttribute(pa, i); b.fromBufferAttribute(pa, i + 1); c.fromBufferAttribute(pa, i + 2);
+    f.subVectors(c, b).cross(t.subVectors(a, b)).normalize();
+    const ar = (ca.getX(i) + ca.getX(i + 1) + ca.getX(i + 2)) / 3, ag = (ca.getY(i) + ca.getY(i + 1) + ca.getY(i + 2)) / 3, ab = (ca.getZ(i) + ca.getZ(i + 1) + ca.getZ(i + 2)) / 3;
+    for (let j = 0; j < 3; j++) {
+      t.fromBufferAttribute(na, i + j).lerp(f, kn).normalize(); na.setXYZ(i + j, t.x, t.y, t.z);
+      ca.setXYZ(i + j, lerp(ca.getX(i + j), ar, kc), lerp(ca.getY(i + j), ag, kc), lerp(ca.getZ(i + j), ab, kc));
+    }
+  }
+  g.setAttribute('aMoss', new THREE.BufferAttribute(new Float32Array(pa.count).fill(moss), 1));
+  return g;
+}
+/** один валун: pos — центр, sc — полуоси, detail 0–2, moss 0..1 — сколько покрытия сверху */
 function boulder(seed: number, pos: V3, sc: V3, yaw: number, pal: Pal3, moss: number, detail = 1) {
-  return blob({ detail, amp: 0.26, seed, scale: sc, pos, q: yawPitch(yaw), cuts: 6, cutD: 0.64, color: rockColor(seed, pal, moss) });
+  const g = blob({ detail, amp: 0.2, seed, scale: sc, pos, q: yawPitch(yaw), cuts: 10, cutD: 0.6, color: rockColor(seed, pal) });
+  return facet(g, detail === 0 ? 0.75 : 0.55, 0.5, moss);
 }
 
-export const rockMat = (() => {
+/** Общие функции шейдера камня: шум (GLSL_NOISE), неровность по экранным производным высоты (h — в единицах мира). */
+const ROCK_GLSL = `
+varying float vMoss;
+vec3 rkBump_(vec3 n, float h) {
+  vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+  vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
+  float det = dot(dpx, r1);
+  vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - g);
+}`;
+/** Рабочая часть: слои и трещины, мох сверху с чёткой неровной кромкой, неровность; у железа — рудные жилы. */
+const rockFrag = (iron: boolean) => `
+{
+  float dv_ = length(vViewPosition), fl_ = 1.0 - smoothstep(35.0, 95.0, dv_); // мелкая фактура гаснет вдали (не «кипит» на расстоянии)
+  vec3 wN_ = inverseTransformDirection(nonPerturbedNormal, viewMatrix);
+  float n1_ = vn3_(vWPos * 3.3), n2_ = vn3_(vWPos * 9.0 + 4.3), n3_ = mix(0.5, vn3_(vWPos * 24.0 + 1.7), fl_);
+  float hg_ = (n2_ - 0.5) * 0.012;
+  // слои породы и тонкие тёмные трещины
+  diffuseColor.rgb *= 0.94 + 0.12 * (sin(vWPos.y * 11.0 + n1_ * 4.0) * 0.5 + 0.5);
+  float ck_ = (1.0 - smoothstep(0.0, 0.03, abs(vn3_(vWPos * 3.6 + 7.7) - 0.5))) * smoothstep(0.3, 0.6, n2_)${iron ? ' * 0.3' : ''};
+  diffuseColor.rgb *= 1.0 - 0.55 * ck_; hg_ -= ck_ * 0.012;
+  ${iron ? `
+  // рудные жилы: извилистые полосы вдоль поверхности (изоповерхность шума) + тонкие ответвления; вдоль оси жилы — серебристый гребень, вокруг — ржавая кайма
+  float vg_ = smoothstep(0.33, 0.58, vn3_(vWPos * 0.7 + 3.1));
+  float vd_ = abs(vn3_(vWPos * 1.45 + vec3(n1_ * 0.6) + vec3(1.0, 5.0, 2.0)) - 0.5);
+  float vd2_ = abs(vn3_(vWPos * 3.4 + vec3(9.0, 2.0, 4.0)) - 0.5);
+  float vgb_ = smoothstep(0.35, 0.6, vn3_(vWPos * 1.3 + 11.0));
+  float core_ = (1.0 - smoothstep(0.045, 0.1 + 0.05 * n2_, vd_)) * vg_;
+  core_ = max(core_, (1.0 - smoothstep(0.03, 0.06, vd2_)) * vgb_);
+  float ridge_ = (1.0 - smoothstep(0.0, 0.035, vd_)) * vg_;
+  float halo_ = (1.0 - smoothstep(0.09, 0.26, vd_)) * vg_;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.085, 0.032) * (0.7 + 0.6 * n2_), halo_ * 0.6);
+  vec3 steel_ = mix(vec3(0.095, 0.105, 0.125), vec3(0.21, 0.23, 0.26), clamp(smoothstep(0.45, 0.95, n3_) + ridge_ * 0.55, 0.0, 1.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, steel_, core_);
+  roughnessFactor = mix(roughnessFactor, 0.5, core_); metalnessFactor = mix(metalnessFactor, 0.2, core_);
+  hg_ += core_ * 0.025;` : ''}
+  // покрытие сверху: мох ложится на всё, что смотрит вверх; граница рваная (шум сдвигает порог), у кромки — тёмная полоска тени
+  float up_ = wN_.y + (n1_ - 0.5) * 0.7 + (n2_ - 0.5) * 0.35, th_ = ${iron ? '0.9' : '0.66'} - vMoss * 0.36;
+  float mk_ = smoothstep(th_, th_ + 0.07, up_) * step(0.02, vMoss);
+  // цвет мха — оливковый, в тон траве и кронам (светлее и спокойнее прежнего): крупные пятна оттенков, лишь редкие сухие крапинки
+  vec3 mc_ = mix(vec3(0.085, 0.12, 0.04), vec3(0.2, 0.26, 0.082), smoothstep(0.2, 0.85, n1_ * 0.45 + n2_ * 0.4 + n3_ * 0.15));
+  mc_ = mix(mc_, vec3(0.29, 0.31, 0.115), smoothstep(0.84, 0.97, n3_) * 0.4);
+  mc_ *= 1.0 - 0.25 * (1.0 - smoothstep(th_ + 0.07, th_ + 0.22, up_));
+  diffuseColor.rgb = mix(diffuseColor.rgb, mc_, mk_);
+  hg_ += mk_ * (n2_ * 0.55 + n3_ * 0.45) * 0.03;
+  roughnessFactor = mix(roughnessFactor, 1.0, mk_);
+  normal = rkBump_(normal, hg_ * fl_);
+}`;
+
+function makeRockMat(iron: boolean) {
   const mat = applySnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 }), { lo: 0.42, hi: 0.7 });
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey();
   mat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
     prev.call(this, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL_NOISE)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        { float g_ = vn3_(vWPos * 7.0) * 0.6 + vn3_(vWPos * 19.0) * 0.4; diffuseColor.rgb *= 0.86 + 0.28 * g_; }`);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aMoss; varying float vMoss;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMoss = aMoss;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL_NOISE + ROCK_GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n{ float g_ = vn3_(vWPos * 7.0) * 0.6 + vn3_(vWPos * 19.0) * 0.4; diffuseColor.rgb *= 0.88 + 0.24 * g_; }`)
+      // снег (applySnow) вставлен сразу после этой точки — он ложится поверх мха и жил
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + rockFrag(iron));
   };
-  mat.customProgramCacheKey = () => key + '|rock';
+  mat.customProgramCacheKey = () => key + (iron ? '|ironrock3' : '|rock3');
   mat.needsUpdate = true;
   return mat;
-})();
+}
+export const rockMat = makeRockMat(false);
+/** железная россыпь: тот же камень, но с металлическими жилами */
+export const ironRockMat = makeRockMat(true);
 
 /** простой валун — для логовищ, пещер и т.п. (без раскраски: цвет задаёт материал) */
 export function rockGeo(seed = 3) {
-  const g = boulder(seed, [0, 0, 0], [1, 1, 1], seed, STONE_PAL, 0, 1);
+  const g = blob({ detail: 1, amp: 0.26, seed, scale: [1, 1, 1], pos: [0, 0, 0], q: yawPitch(seed), cuts: 6, cutD: 0.64 });
   g.deleteAttribute('color'); return g;
 }
 /** Кластер для россыпи: главный валун, 2–3 спутника, щебень. Цвет — через instanceColor (почти белый множитель). */
@@ -182,7 +256,7 @@ export function rockClusterGeo(seed: number) {
   const n = 2 + Math.floor(r() * 2);
   for (let i = 0; i < n; i++) {
     const a = r() * 6.28, d = 0.9 + r() * 0.5, s = 0.34 + r() * 0.28;
-    parts.push(boulder(seed + i + 1, [Math.cos(a) * d, s * 0.2, Math.sin(a) * d], [s * 1.1, s * 0.8, s], r() * 6, STONE_PAL, 0.4, 1));
+    parts.push(boulder(seed + i + 1, [Math.cos(a) * d, s * 0.2, Math.sin(a) * d], [s * 1.1, s * 0.8, s], r() * 6, STONE_PAL, 0.5, 1));
   }
   for (let i = 0; i < 4; i++) {
     const a = r() * 6.28, d = 1.25 + r() * 0.9, s = 0.09 + r() * 0.1;
@@ -191,39 +265,28 @@ export function rockClusterGeo(seed: number) {
   return mergeAll(parts);
 }
 
-/** Ресурсная россыпь: 6–8 валунов, «шапки» сверху, щебень по кругу; у железа — рудные наросты и кристаллы. */
+/** Ресурсная россыпь: массивная глыба в центре, кольцо валунов поменьше, «шапки» сверху и щебень по кругу.
+ *  Камень — с мохом сверху; железо — тёмная порода с металлическими жилами (материал ironRockMat), без выступающих кристаллов. */
 export function makeStoneNode(kind: 'stone' | 'iron', seed: number) {
   const g = new THREE.Group();
-  const r = rng(seed);
-  const pal = kind === 'stone' ? STONE_PAL : IRON_PAL, moss = kind === 'stone' ? 0.7 : 0.15;
+  const r = rng(seed), iron = kind === 'iron';
+  const pal = iron ? IRON_PAL : STONE_PAL, moss = iron ? 0.12 : 0.85;
   const parts: THREE.BufferGeometry[] = [];
-  const n = 6 + Math.floor(r() * 3);
+  parts.push(boulder(seed, [0, 0.5, 0], [1.3, iron ? 1.15 : 0.95, 1.15], r() * 6, pal, moss, 2));
+  const n = 5 + Math.floor(r() * 3);
   for (let i = 0; i < n; i++) {
-    const s = 0.5 + r() * 1.05, a = r() * 6.28, d = r() * 1.35;
-    parts.push(boulder(seed + i, [Math.cos(a) * d, s * 0.4, Math.sin(a) * d], [s, s * (0.65 + r() * 0.4), s * (0.85 + r() * 0.3)], r() * 6, pal, moss, 2));
+    const s = 0.5 + r() * 0.55, a = (i / n) * 6.283 + (r() - 0.5) * 0.7, d = 1.05 + r() * 0.55;
+    parts.push(boulder(seed + 1 + i, [Math.cos(a) * d, s * 0.34, Math.sin(a) * d], [s, s * (0.6 + r() * 0.45), s * (0.85 + r() * 0.3)], r() * 6, pal, moss * (0.65 + r() * 0.35), 2));
   }
   for (let i = 0; i < 2; i++) {
-    const s = 0.42 + r() * 0.25;
-    parts.push(boulder(seed + 40 + i, [(r() - 0.5) * 0.9, 0.95 + r() * 0.35, (r() - 0.5) * 0.9], [s, s * 0.75, s], r() * 6, pal, moss, 1));
+    const s = 0.4 + r() * 0.22;
+    parts.push(boulder(seed + 40 + i, [(r() - 0.5) * 0.9, 1.1 + r() * 0.3, (r() - 0.5) * 0.9], [s, s * 0.7, s], r() * 6, pal, moss, 1));
   }
   for (let i = 0; i < 9; i++) {
-    const s = 0.1 + r() * 0.14, a = r() * 6.28, d = 1.5 + r() * 1.0;
+    const s = 0.1 + r() * 0.14, a = r() * 6.28, d = 1.6 + r() * 1.0;
     parts.push(boulder(seed + 60 + i, [Math.cos(a) * d, s * 0.4, Math.sin(a) * d], [s * 1.2, s * 0.7, s], r() * 6, pal, 0, 0));
   }
-  const body = new THREE.Mesh(mergeAll(parts), rockMat); body.castShadow = true; body.receiveShadow = true; g.add(body);
-  if (kind === 'iron') {
-    const ore: THREE.BufferGeometry[] = [], cry: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 10; i++) {
-      const a = r() * 6.28, d = r() * 1.2;
-      ore.push(piece(ico(1, 0, 0.3, seed + 80 + i), [Math.cos(a) * d, 0.55 + r() * 0.9, Math.sin(a) * d], [r() * 3, r() * 3, r() * 3], [0.2, 0.2 * (1.2 + r() * 0.8), 0.2], {}, r));
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = r() * 6.28, d = r() * 1.2;
-      cry.push(piece(new THREE.OctahedronGeometry(0.16, 0), [Math.cos(a) * d, 0.7 + r() * 0.8, Math.sin(a) * d], [(r() - 0.5) * 0.8, r() * 6, (r() - 0.5) * 0.8], [0.8, 2.2 + r(), 0.8], {}, r));
-    }
-    const o = new THREE.Mesh(merge(ore), cm(0xb8602c, 0.5, 0x5a2008, 0.35)); o.castShadow = true; g.add(o);
-    const c = new THREE.Mesh(merge(cry), cm(0x8fb2e0, 0.3, 0x2a4a80, 0.6)); c.castShadow = true; g.add(c);
-  }
+  const body = new THREE.Mesh(mergeAll(parts), iron ? ironRockMat : rockMat); body.castShadow = true; body.receiveShadow = true; g.add(body);
   return g;
 }
 

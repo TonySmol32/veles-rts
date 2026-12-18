@@ -1231,7 +1231,7 @@ export class World {
       const s = (0.2 + r() * (zn === 3 ? 0.9 : 0.5)) * 0.8;
       d.position.set(x, h + s * 0.1, z); d.rotation.set((r() - 0.5) * 0.4, r() * 6.28, (r() - 0.5) * 0.4); d.scale.set(s, s * (0.8 + r() * 0.5), s); d.updateMatrix();
       const rc = new THREE.Color(rockCols[Math.floor(r() * rockCols.length)]).multiplyScalar(0.85 + r() * 0.3);
-      if (zn === 3) rc.multiply(new THREE.Color().setRGB(0.92, 0.7, 0.62)); // в горах камни землистее и без яркого мха
+      if (zn === 3) rc.multiply(new THREE.Color().setRGB(0.95, 0.8, 0.72)); // в горах камни землистее и без яркого мха
       m.setMatrixAt(m.count, d.matrix); m.setColorAt(m.count, rc);
       this.rocks.push({ m, mat: d.matrix.toArray(), col: rc, x, y: h, z, r: 3.4 * s * Math.max(1, d.scale.y / s) });
       m.count++; n++;
@@ -1547,7 +1547,7 @@ export class World {
     const lists: { x: number; z: number; h: number; m: number[]; jit: number[] }[][] = Array.from({ length: cols * rows }, () => []);
     const d = new THREE.Object3D(); let n = 0; const cap = 7500; // пучков чуть больше, но каждый — из 9 изогнутых травинок
     // оттенки пучков: у каждого — свой тон (сочный, светло-салатовый, тёмный, сизоватый, жёлто-оливковый…)
-    const TONES: [number, number, number][] = [[1, 1, 1], [1.14, 1.06, 0.74], [0.78, 0.92, 0.9], [0.92, 1.04, 1.16], [1.2, 1.0, 0.66], [0.7, 0.82, 0.7], [1.05, 1.12, 0.9], [0.9, 0.98, 0.8]];
+    const TONES: [number, number, number][] = [[1, 1, 1], [1.1, 1.04, 0.78], [0.86, 0.94, 0.82], [0.95, 1.02, 0.9], [1.14, 1.0, 0.7], [0.8, 0.88, 0.76], [1.03, 1.08, 0.9], [0.9, 0.97, 0.8]]; // тёплая оливковая гамма: голубоватых и «мятных» оттенков нет
     for (let tries = 0; tries < 260000 && n < cap; tries++) {
       const x = 1 + r() * (W - 2), z = 1 + r() * (H - 2);
       // пучки растут скоплениями: крупные пятна покрова × мелкие островки (по шуму), между ними — голая трава
@@ -1599,6 +1599,11 @@ export class World {
       c.mesh.visible = c.kind === 'pebble' || c.kind === 'flat' || c.kind === 'clod' || (this.grassOn && this.grassQ > 0.3); void d; // не исчезают при отдалении камеры
     }
   }
+  /** «Земляной» тон (линейный RGB, без сезонной окраски) в точке: от него флора берёт оттенок травы, чтобы пучки не выбивались из общей картины. */
+  groundColor(x: number, z: number): [number, number, number] {
+    const k = Math.max(0, Math.min(H, Math.round(z))) * (W + 1) + Math.max(0, Math.min(W, Math.round(x))), b = this.baseColors;
+    return [b[k * 3], b[k * 3 + 1], b[k * 3 + 2]];
+  }
   /** цвет пучка = цвет земли в этой точке (сезонный) × светлее × свой оттенок; зимой под снегом травы не видно */
   updateGrass(a: number, f: number) {
     void a; void f;
@@ -1610,7 +1615,7 @@ export class World {
       for (let i = 0; i < c.n; i++) {
         const k = c.idx[i], j = J[i * 8], hue = J[i * 8 + 1], dry = Math.min(1, J[i * 8 + 2] + J[i * 8 + 3] * dk * 1.1), yel = J[i * 8 + 4] * yk;
         // пожухлые пучки — тусклые соломенно-бурые, пожелтевшие — жёлтые; под первым снегом — слегка припорошены
-        let r = col.getX(k) * 2.1 * j * (1 + hue * 0.1 + dry * 0.38) * (1 + yel * 0.24) * J[i * 8 + 5], g = col.getY(k) * 2.35 * j * (1 + hue * 0.03 - dry * 0.2) * (1 + yel * 0.1) * J[i * 8 + 6], b = col.getZ(k) * 1.7 * j * (1 - hue * 0.1 - dry * 0.4) * (1 - yel * 0.42) * J[i * 8 + 7];
+        let r = col.getX(k) * 1.95 * j * (1 + hue * 0.1 + dry * 0.38) * (1 + yel * 0.24) * J[i * 8 + 5], g = col.getY(k) * 2.2 * j * (1 + hue * 0.03 - dry * 0.2) * (1 + yel * 0.1) * J[i * 8 + 6], b = col.getZ(k) * 1.55 * j * (1 - hue * 0.1 - dry * 0.4) * (1 - yel * 0.42) * J[i * 8 + 7];
         r += (0.62 - r) * fr; g += (0.66 - g) * fr; b += (0.72 - b) * fr;
         ic.setXYZ(i, r, g, b);
       }
@@ -1919,7 +1924,9 @@ export class World {
       const v = Math.floor(r() * 3);
       // папоротники — в подлеске и на опушках
       if (q < 0.5 && ferns.length < 1900 && dS > 9 && (r() < 0.13 + g * g * 0.87) && zn !== 3 && zn !== 4 && r() < 0.12 + 0.88 * smooth(0.42, 0.6, fbm(x * 0.28 + 2, z * 0.28 + 6, 509, 2)) && r() < this.plant.fit(x, z)) { // папоротники — семейками
-        const k = 0.8 + r() * 0.4; ferns.push({ x, y: h - 0.02, z, s: 0.55 + r() * 0.55, rot: r() * 6.28, c: [0.42 * k, 0.62 * k, 0.24 * k], v });
+        // цвет пучка — от тона земли в точке (раньше константа лаймового [0.42, 0.62, 0.24] была ≈ в 2,3 раза ярче земли и «кричала» на лугу):
+        // к кончикам чуть светлее и теплее земли, основание темнее; в лесу и на разных землях пучок сам подстраивается
+        const k = 0.88 + r() * 0.24, gc = this.groundColor(x, z); ferns.push({ x, y: h - 0.02, z, s: 0.55 + r() * 0.55, rot: r() * 6.28, c: [gc[0] * 1.2 * k, gc[1] * 1.15 * k, gc[2] * 1.3 * k], v });
       } else if (false as boolean && q < 0.75 && dS > 11 && g > 0.08 && g < 0.75 && zn !== 3) { // круглые кустики-«комочки» на земле убраны
         const t = r(), c: [number, number, number] = t < 0.7 ? [0.85, 1.0, 0.7] : t < 0.9 ? [1.05, 0.9, 0.55] : [0.8, 0.7, 0.75]; // зелёные / охристые / сизые
         const k = (0.75 + r() * 0.5) * 0.66; shrubs.push({ x, y: h - 0.04, z, s: 0.7 + r() * 0.9, rot: r() * 6.28, c: [c[0] * k, c[1] * k, c[2] * k], v });
