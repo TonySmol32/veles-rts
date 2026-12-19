@@ -1,5 +1,5 @@
 import type { Reveal, Sid } from '../../game/mapState';
-import { _t } from '../../i18n';
+import { _t, lang } from '../../i18n';
 
 /* Данные карты земель Велеса: координаты, тропы, тексты. Всё в системе координат мира 1400×781
    (картинка 3358×1874 вписана в неё целиком, поэтому точки всегда стоят на своих местах). */
@@ -9,11 +9,14 @@ export const IMG_W = 3358, IMG_H = 1874;
 
 /* ссылки на файлы из public/map — через document.baseURI, чтобы работало на подпути GitHub Pages (/veles-rts/) */
 const asset = (f: string) => new URL(`map/${f}`, document.baseURI).href;
+/* На карте нарисованы надписи (логотип, «Северный океан», девиз), поэтому у каждого языка своя картинка:
+   русская — оригинал, английская и древнерусская собираются скриптом tools/worldmap/localize-map.py */
+const L = lang === 'ru' ? '' : `-${lang}`;
 export const URLS = {
-  hd: asset('veles-map-hd.webp'),
+  hd: asset(`veles-map-hd${L}.webp`),
   /** запасная картинка, если HD не декодировалась (слабые устройства/старые браузеры) */
-  mid: asset('veles-map.webp'),
-  mini: asset('veles-map-mini.webp'),
+  mid: asset(`veles-map${L}.webp`),
+  mini: asset(`veles-map-mini${L}.webp`),
   water: asset('water-mask.png'),
   fogBottom: asset('fog-bottom.png'),
   fogTop: asset('fog-top.png'),

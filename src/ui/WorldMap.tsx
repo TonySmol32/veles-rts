@@ -19,6 +19,7 @@ import { JOURNAL_NOTES, addJournal, closeJournal } from '../game/journal';
 import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState, type RoadId } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
+import { Veil } from './worldmap/Veil';
 import { bootDone } from '../boot';
 import './worldmap.css';
 import { _t } from '../i18n';
@@ -157,6 +158,7 @@ interface Api {
   jumpTo: (wx: number, wy: number) => void;
 }
 interface FxPts { water: [number, number][]; forest: [number, number][]; smokeB: [number, number][]; smokeT: [number, number][] }
+const NO_TILES: string[] = [];
 type Tex = { bottom: string[]; top: string[]; veil: string[]; rip: string[] };
 
 /** выполнить тяжёлую работу в простое — чтобы генерация текстур и разбор масок не превращались в один длинный кадр */
@@ -284,7 +286,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const visible = POINT_LIST.filter(p => shown(p.id)).map(p => places[p.id]);
   statesRef.current = Object.fromEntries(POINT_LIST.map(p => [p.id, shown(p.id) ? places[p.id].state : null])) as Record<PlaceId, PtState | null>;
 
-  const veil = Object.fromEntries(POINT_LIST.map(p => [`--v-${p.id}`, `${shown(p.id) ? CLEAR_R[p.id] : 0}px`]));
+  const veilR = Object.fromEntries(POINT_LIST.map(p => [p.id, shown(p.id) ? CLEAR_R[p.id] : 0])) as Record<PlaceId, number>;
 
   /* Текстуры дымки рисуем не одним куском (это был один длинный кадр на ~0.3–1 с, из-за него карта «висла» при входе),
      а по одной в простое браузера: каждая плитка — отдельная порция работы. Пока их нет, слои просто не показаны.
@@ -869,10 +871,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         {tex && <Mist kind="top" mask={URLS.fogTop} tiles={tex.top} />}
 
         {/* завеса тумана над неоткрытыми землями: «просветы» растут вокруг открытых мест */}
-        <div className="wm-veil" aria-hidden style={veil as React.CSSProperties}>
-          <div className="wm-veil-shade" />
-          {tex?.veil[0] && <div className="wm-veil-haze"><div className="wm-hz a" style={{ backgroundImage: `url(${tex.veil[0]})` }} />{tex.veil[1] && <div className="wm-hz b" style={{ backgroundImage: `url(${tex.veil[1]})` }} />}</div>}
-        </div>
+        <Veil radii={veilR} tiles={tex?.veil ?? NO_TILES} paused={!!playing || !!dlg || !!report || naming} />
 
         {/* тропы */}
         <svg className="wm-svg" viewBox={`0 0 ${W} ${H}`}>

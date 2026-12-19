@@ -242,7 +242,7 @@ function SettingsModal({ onClose, onWipe, onLang }: { onClose: () => void; onWip
   return (
     <Modal title={_t('Настройки')} onClose={onClose}>
       <div className="vm-row"><div>Язык / Language<small>{_t('Применяется после перезагрузки страницы')}</small></div>
-        <Seg<Lang> value={settings.lang} opts={[['ru', 'Русский'], ['en', 'English']]} onChange={onLang} /></div>
+        <Seg<Lang> value={settings.lang} opts={[['ru', 'Русский'], ['en', 'English'], ['orv', 'Древнерусскій']]} onChange={onLang} /></div>
       {fullscreenSupported() && <div className="vm-row"><div>{_t('На весь экран')}<small>{_t('Игра занимает весь монитор (Esc — выйти)')}</small></div><Switch on={fs} onChange={v => setFullscreen(v)} /></div>}
       <div className="vm-row"><div>{_t('Музыка')}<small>{_t('Фоновая музыка в меню и в игре')}</small></div><Switch on={settings.music} onChange={v => updateSettings({ music: v })} /></div>
       <div className="vm-row" style={settings.music ? undefined : { opacity: .45 }}><div>{_t('Громкость музыки')}<small>{_t('Ползунок вправо — громче')}</small></div>
@@ -288,7 +288,7 @@ function CreditsModal({ onClose }: { onClose: () => void }) {
           <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>{_t('Движок')}</div>
           <div>Three.js · React · Vite · Tailwind CSS</div>
           <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>{_t('Шрифты')}</div>
-          <div>Podkova · Philosopher</div>
+          <div>Podkova · Philosopher · Monomakh · Ponomar</div>
         </div>
         <button className="vm-cbtn" style={{ marginTop: 16 }} onClick={onClose}>{_t('Назад')}</button>
       </div>

@@ -10,9 +10,24 @@
     <!-- Шрифты (Inter, Philosopher, Podkova) лежат в самой сборке — см. src/fonts.ts. Внешних запросов к Google Fonts нет,
          поэтому нет и «перескока» запасного шрифта на настоящий: заставка ниже ждёт их и показывает текст уже готовым. -->
     <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
-         чтобы к моменту входа на карту она уже была в кэше. Раньше оба файла начинали качаться только после монтирования React. -->
-    <link rel="preload" as="image" href="./map/veles-map-mini.webp" fetchpriority="high" />
-    <link rel="preload" as="image" href="./map/veles-map-hd.webp" fetchpriority="low" />
+         чтобы к моменту входа на карту она уже была в кэше. У каждого языка своя картинка (на ней нарисованы надписи):
+         русская — veles-map-*.webp, английская — *-en.webp, древнерусская — *-orv.webp; ссылки создаёт скрипт ниже. -->
+    <script>
+      (function () {
+        var L = 'ru';
+        try {
+          var st = JSON.parse(localStorage.getItem('veles-settings-v1') || 'null');
+          if (st && (st.lang === 'ru' || st.lang === 'en' || st.lang === 'orv')) L = st.lang;
+          else L = /^(ru|uk|be|kk)/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'ru') ? 'ru' : 'en';
+        } catch (e) {}
+        var sfx = L === 'ru' ? '' : '-' + L;
+        [['veles-map-mini', 'high'], ['veles-map-hd', 'low']].forEach(function (a) {
+          var l = document.createElement('link');
+          l.rel = 'preload'; l.as = 'image'; l.href = './map/' + a[0] + sfx + '.webp'; l.setAttribute('fetchpriority', a[1]);
+          document.head.appendChild(l);
+        });
+      })();
+    </script>
     <style>
       /* Заставка загрузки — та же, что «Начинаем приключение…» внутри игры, но живёт прямо в HTML:
          она видна с первого кадра страницы, ещё до того как распарсился бандл. Поэтому ни белого экрана,
@@ -71,13 +86,13 @@
         var LANG = 'ru';
         try {
           var st = JSON.parse(localStorage.getItem('veles-settings-v1') || 'null');
-          if (st && (st.lang === 'ru' || st.lang === 'en')) LANG = st.lang;
+          if (st && (st.lang === 'ru' || st.lang === 'en' || st.lang === 'orv')) LANG = st.lang;
           else LANG = /^(ru|uk|be|kk)/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'ru') ? 'ru' : 'en';
         } catch (e) {}
-        var EN = LANG === 'en';
+        var EN = LANG === 'en', OLD = LANG === 'orv';
         document.documentElement.lang = LANG;
-        document.title = EN ? 'Veles — Build a New World' : 'Велес — построй новый мир';
-        var T_TITLE = EN ? 'VELES' : 'ВЕЛЕС', T_LOAD = EN ? 'Loading…' : 'Загрузка…', T_SLOW = EN ? 'Taking long? Check your connection…' : 'Долго? Проверьте соединение…';
+        document.title = EN ? 'Veles — Build a New World' : OLD ? 'Велесъ — созиждемъ новый міръ' : 'Велес — построй новый мир';
+        var T_TITLE = EN ? 'VELES' : OLD ? 'ВЕЛЕСЪ' : 'ВЕЛЕС', T_LOAD = EN ? 'Loading…' : OLD ? 'Грядетъ…' : 'Загрузка…', T_SLOW = EN ? 'Taking long? Check your connection…' : OLD ? 'Долго ли? Проверьте соединеніе…' : 'Долго? Проверьте соединение…';
         el.querySelector('.vb-title').textContent = T_TITLE;
         el.querySelector('.vb-cap').textContent = T_LOAD;
         var bar = el.querySelector('.vb-bar i'), cap = el.querySelector('.vb-cap');

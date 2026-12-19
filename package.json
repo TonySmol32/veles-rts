@@ -9,9 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/fira-mono": "^5.3.1",
     "@fontsource/inter": "^5.3.2",
+    "@fontsource/monomakh": "^5.3.1",
     "@fontsource/philosopher": "^5.3.1",
     "@fontsource/podkova": "^5.3.1",
+    "@fontsource/ponomar": "^5.3.1",
+    "@fontsource/ruslan-display": "^5.3.1",
     "@types/three": "^0.187.0",
     "clsx": "2.1.1",
     "lucide-react": "^1.94.0",

@@ -36,7 +36,7 @@ const FACES = [
   '600 16px Podkova', '800 16px Podkova',
 ];
 /** образец текста: кириллица + латиница + цифры — браузер подтянет оба подмножества (cyrillic / latin) */
-const SAMPLE = 'Велес Земли АБВ абв Aa Zz 0123456789';
+const SAMPLE = 'Велес Земли АБВ абв Aa Zz 0123456789 ѣѢіІѳѲѵ';
 
 let ready: Promise<void> | null = null;
 
