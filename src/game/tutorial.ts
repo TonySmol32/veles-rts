@@ -5,7 +5,7 @@ import { BDEFS, type BDef } from './defs';
 import { CS, GW, GH } from './world';
 import { orderMove, orderAttack } from './ai';
 import { dist, lerp, clamp, rng } from './util';
-import { makeLadya, makePlank, makeBarrel, makeSack } from './tutorialProps';
+import { makeLadya, LADYA_WATERLINE, makePlank, makeBarrel, makeSack } from './tutorialProps';
 import { makeScaffold } from './scaffold';
 import { releaseName, reserveName } from './names';
 import { sfx } from './sfx';
@@ -166,7 +166,7 @@ export class Tutorial {
     let bx = xs - 6, bz = 47;
     for (let x = xs; x > 6; x -= 0.5) if (w.heightAt(x, bz) < -0.7) { bx = x - 3.2; break; }
     const WATER = 0.23;
-    boat.position.set(bx, WATER - 0.56, bz);
+    boat.position.set(bx, WATER - LADYA_WATERLINE, bz);
     boat.rotation.set(0.02, Math.PI / 2 + 0.16, -0.05);
     sc.add(boat);
     const ground = (x: number, z: number) => w.heightAt(x, z);

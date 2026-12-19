@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { MainMenu } from './ui/MainMenu';
 import { WorldMap } from './ui/WorldMap';
 import { Loading } from './ui/Loading';
@@ -32,21 +32,16 @@ export default function App() {
       if (sessionStorage.getItem(NEW_KEY) === '1' || sessionStorage.getItem(LOAD_KEY) !== null) v = 'game';
       else if (sessionStorage.getItem(VIEW_KEY) === 'map') { sessionStorage.removeItem(VIEW_KEY); if (hasMapProgress()) v = 'map'; }
     } catch { /* ignore */ }
-    // заставка «The Game In Development» — только при обычном запуске в главное меню (не при «Новой игре» с перезагрузкой и не после смены языка)
-    return { view: v, splash: v === 'menu' && consumeSplashFlag() };
+    // заставка «The Game In Development» — только при запуске игры в главное меню (не при перезагрузках внутри игры и не при возврате в меню)
+    const first = consumeSplashFlag(); // помечаем запуск состоявшимся при любом стартовом экране
+    return { view: v, splash: v === 'menu' && first };
   });
   const [view, setViewState] = useState<View>(boot.view);
   // show — чёрная заставка поверх; reveal — меню уже открыто, заставка гаснет; off — убрана
   const [splash, setSplash] = useState<'show' | 'reveal' | 'off'>(boot.splash ? 'show' : 'off');
-  /* Единственная точка смены экрана. Раньше заставка «The Game In Development» решалась один раз при запуске (useState-инициализатор),
-     а «Назад» с карты просто делал setView('menu') без перезагрузки страницы — и заставка больше не появлялась.
-     Теперь при каждом входе в главное меню из другого экрана заставка запускается заново (Splash при этом монтируется с нуля). */
-  const viewRef = useRef<View>(boot.view);
-  const setView = useCallback((v: View) => {
-    if (v === 'menu' && viewRef.current !== 'menu') setSplash('show');
-    viewRef.current = v;
-    setViewState(v);
-  }, []);
+  /* Единственная точка смены экрана. Заставка «The Game In Development» — только при запуске игры (см. consumeSplashFlag выше):
+     возврат в главное меню с карты, из игры или после перезагрузки страницы её не повторяет. */
+  const setView = useCallback((v: View) => { setViewState(v); }, []);
   /* Карта земель звучит главной темой, а не OST поселения. Эффект держим здесь, в App,
      а не в WorldMap: экран меняется снаружи компонента (возврат из поселения и с карты в меню),
      и после смены тему нужно поднять заново — иначе карта открывается в тишине. */

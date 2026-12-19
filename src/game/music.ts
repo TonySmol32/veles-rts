@@ -79,8 +79,10 @@ const learned: number[] = []; // настоящая длительность т�
 const xf = { active: false, begun: false, since: 0, token: 0 };
 
 const url = (p: string) => new URL(`${p}?v=${MUSIC_VER}`, document.baseURI).href;
+/** временное приглушение сюжетом (вступительная катсцена): множитель к громкости по ползунку, 1 — без приглушения */
+let duck = 1;
 /** громкость по ползунку: квадратичная кривая — на слух ползунок ведёт себя равномерно */
-const userGain = () => (settings.music ? Math.pow(Math.max(0, Math.min(1, settings.musicVolume)), 2) : 0);
+const userGain = () => (settings.music ? Math.pow(Math.max(0, Math.min(1, settings.musicVolume)), 2) * duck : 0);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const N = OST_TRACKS.length;
 const norm = (i: number) => ((i % N) + N) % N;
@@ -404,6 +406,15 @@ export function hushMusic(sec = 3) {
     ramp(ch, 0, sec);
     window.setTimeout(() => { if (hushed) ch.el.pause(); }, (sec + 0.3) * 1000);
   }
+}
+
+/** Плавно приглушает (level < 1) или возвращает (level = 1) общую громкость музыки, не останавливая треки: так вступительная катсцена
+    опускает OST под шум моря на чёрном экране, поднимает на видео и отпускает перед обучением. Ползунок громкости в настройках
+    остаётся главным — это лишь множитель поверх него. Переход идёт на аудио-часах Web Audio (ровно, даже когда страница занята). */
+export function duckMusic(level: number, sec = 2) {
+  duck = clamp01(level);
+  if (master && ctx) { const now = ctx.currentTime; master.gain.cancelScheduledValues(now); master.gain.setTargetAtTime(userGain(), now, Math.max(0.05, sec / 3)); }
+  else for (const ch of allChans()) if (!ch.timer) ch.el.volume = clamp01(ch.level * userGain());
 }
 
 /** Заставка с названием игры (конец обучения): OST плавно уходит, главная тема включается с припева (≈ 2:23). */

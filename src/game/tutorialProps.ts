@@ -2,88 +2,12 @@ import * as THREE from 'three';
 import { add, boxG, cylG, coneG, sphG, cm, M } from './models';
 
 /* =====================================================================
-   Декор обучающей карты (процедурный, без GLB): древнеславянская весельная ладья,
+   Декор обучающей карты (процедурный, без GLB): ладья (ladya.ts),
    обломки досок, бочки и мешки на берегу, временный лагерь на месте будущей градницы.
    ===================================================================== */
 
-/** профиль корпуса ладьи в сечении s ∈ [−1 (корма) … +1 (нос)] */
-function hull(s: number) {
-  const a = Math.abs(s);
-  const half = 1.55 * Math.pow(Math.max(0.02, 1 - Math.pow(a, 2.6)), 0.55);
-  const sheer = 1.1 + 1.55 * Math.pow(a, 3.2) * (s > 0 ? 1.12 : 0.82);
-  const keel = 0.22 + 0.9 * Math.pow(a, 3);
-  return { half, sheer, keel };
-}
-
-/** Ладья: длина вдоль оси X (нос — в +X), ≈ 12 ед. Борта подняты к носу и корме, по бортам — щиты, на носу — резная голова коня, вёсла, свёрнутый парус. */
-export function makeLadya(): THREE.Group {
-  const g = new THREE.Group();
-  const L = 6.2, N = 30, MC = 12;
-  const pos: number[] = [], col: number[] = [], idx: number[] = [];
-  const cA = new THREE.Color(0x7d5632), cB = new THREE.Color(0x5f3f20);
-  for (let i = 0; i <= N; i++) {
-    const s = (i / N) * 2 - 1, { half, sheer, keel } = hull(s);
-    for (let j = 0; j <= MC; j++) {
-      const th = (j / MC) * Math.PI, t = Math.pow(Math.sin(th), 0.75);
-      pos.push(s * L, keel + (sheer - keel) * (1 - t), Math.cos(th) * half);
-      const c = Math.floor((j / MC) * 11) % 2 ? cA : cB; col.push(c.r, c.g, c.b);
-    }
-  }
-  for (let i = 0; i < N; i++) for (let j = 0; j < MC; j++) {
-    const a = i * (MC + 1) + j, b = a + 1, c = a + MC + 1, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setIndex(idx); geo.computeVertexNormals();
-  const hullMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, flatShading: true }));
-  hullMesh.castShadow = true; hullMesh.receiveShadow = true; g.add(hullMesh);
-  // дно внутри и скамьи-банки
-  add(g, boxG(L * 1.5, 0.08, 1.7), M.plank, -0.2, 0.62, 0);
-  for (let k = -3; k <= 3; k++) { const x = k * 1.45 - 0.2, h = hull(x / L); add(g, boxG(0.22, 0.14, h.half * 1.8), M.wood, x, 1.02, 0); }
-  // щиты по бортам
-  const shieldCols = [0xb3302a, 0xd9b44a, 0xe6dcc0, 0x2f5f8a];
-  for (let k = 0; k < 8; k++) {
-    const s = -0.78 + k * 0.2, h = hull(s), x = s * L;
-    for (const side of [-1, 1]) {
-      const sh = add(g, cylG(0.46, 0.46, 0.06, 12), cm(shieldCols[(k + (side > 0 ? 1 : 0)) % 4], 0.8), x, h.sheer - 0.32, side * (h.half * 0.9 + 0.1), Math.PI / 2, 0, 0);
-      sh.rotation.x = Math.PI / 2;
-      add(g, sphG(0.1, 0), M.iron, x, h.sheer - 0.32, side * (h.half * 0.9 + 0.16));
-    }
-  }
-  // вёсла: часть торчит за борт, часть сложена внутри
-  for (let k = 0; k < 5; k++) {
-    const s = -0.55 + k * 0.28, h = hull(s), x = s * L;
-    for (const side of [-1, 1]) {
-      const o = new THREE.Group();
-      add(o, cylG(0.045, 0.05, 4.4, 5), M.wood, 0, 0, 0);
-      add(o, boxG(0.55, 0.05, 0.22), M.wood, 0, -2.1, 0).rotation.y = 0.0;
-      o.position.set(x, h.sheer + 0.05, side * (h.half + 0.35));
-      o.rotation.set(side * 0.35, 0, k % 2 ? 0.55 : -0.5); // лежат наклонно: рукоять внутри, лопасть снаружи
-      o.rotation.x = side * 1.15; o.rotation.z = 0.12 * (k % 3 - 1);
-      g.add(o);
-    }
-  }
-  // резной нос — голова коня, и невысокий загнутый хвост на корме
-  const bow = hull(1), st = hull(-1);
-  add(g, cylG(0.13, 0.17, 1.5, 6), M.dark, L * 0.995, bow.sheer + 0.45, 0, 0, 0, -0.35);
-  add(g, sphG(0.34, 1), M.dark, L * 1.045, bow.sheer + 1.2, 0);
-  add(g, coneG(0.2, 0.62, 6), M.dark, L * 1.14, bow.sheer + 1.05, 0, 0, 0, -Math.PI / 2 - 0.25);
-  add(g, coneG(0.1, 0.34, 5), M.gold, L * 1.06, bow.sheer + 1.62, 0.12, 0, 0, 0.25);
-  add(g, coneG(0.1, 0.34, 5), M.gold, L * 1.06, bow.sheer + 1.62, -0.12, 0, 0, 0.25);
-  add(g, cylG(0.1, 0.14, 1.2, 6), M.dark, -L * 0.995, st.sheer + 0.3, 0, 0, 0, 0.4);
-  add(g, sphG(0.22, 1), M.dark, -L * 1.06, st.sheer + 0.95, 0);
-  // мачта и свёрнутый парус на райне
-  add(g, cylG(0.09, 0.13, 6.4, 6), M.wood, 0.9, 3.5, 0);
-  add(g, cylG(0.06, 0.06, 4.6, 6), M.wood, 0.9, 5.7, 0, Math.PI / 2, 0, 0);
-  add(g, cylG(0.19, 0.19, 4.2, 8), cm(0xcdbf9a, 0.95), 0.9, 5.45, 0, Math.PI / 2, 0, 0);
-  // ящики и сорванный груз
-  add(g, boxG(0.8, 0.6, 0.7), M.plank, -2.6, 0.95, 0.35, 0, 0.3, 0);
-  add(g, cylG(0.34, 0.34, 0.7, 8), M.wood, -3.4, 0.98, -0.45);
-  add(g, boxG(0.6, 0.4, 0.8), cm(0x8a7a5a, 0.95), 2.8, 0.82, -0.3, 0, -0.4, 0);
-  return g;
-}
+/** Ладья — см. ladya.ts (отдельный файл: корпус внахлёст, щиты с узорами, вёсла, резной конь) */
+export { makeLadya, LADYA_WATERLINE } from './ladya';
 
 /** обломок доски / бревнышка: лежит на песке */
 export function makePlank(len: number, thick = 0.09): THREE.Mesh {

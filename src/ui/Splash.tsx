@@ -10,11 +10,20 @@ import { lang } from '../i18n';
    Порядок: ждём шрифты и картинки меню (под заставкой из index.html) → надпись проявляется → держится → гаснет вместе с чёрным
    фоном, и открывается главное меню (оно монтируется в момент начала затухания, поэтому его анимации стартуют «с нуля»). */
 
-/** после смены языка страница перезагружается — повторно показывать заставку не нужно */
+/** Заставка показывается ТОЛЬКО при запуске игры (первая загрузка страницы в этой вкладке).
+ *  Любая перезагрузка страницы внутри игры — смена языка, «В главное меню» из песочницы, «Играть снова», новая партия —
+ *  заставку не повторяет: запуск уже состоялся, и флаг об этом лежит в sessionStorage (живёт, пока открыта вкладка).
+ *  Закрыли вкладку и открыли игру заново — это новый запуск, заставка снова будет. */
 export const SKIP_SPLASH_KEY = 'veles-skip-splash';
-/** нужна ли заставка при этом запуске (флаг одноразовый) */
+const SPLASH_SEEN_KEY = 'veles-splash-seen';
+/** нужна ли заставка при этом запуске (проверка одноразовая: сразу помечает, что запуск уже был) */
 export function consumeSplashFlag(): boolean {
-  try { const skip = sessionStorage.getItem(SKIP_SPLASH_KEY) === '1'; sessionStorage.removeItem(SKIP_SPLASH_KEY); return !skip; } catch { return true; }
+  try {
+    sessionStorage.removeItem(SKIP_SPLASH_KEY); // старый одноразовый флаг (после смены языка) больше не нужен — хватает SEEN
+    if (sessionStorage.getItem(SPLASH_SEEN_KEY) === '1') return false;
+    sessionStorage.setItem(SPLASH_SEEN_KEY, '1');
+    return true;
+  } catch { return true; }
 }
 
 const TEXT = 'The Game In Development';

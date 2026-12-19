@@ -1597,5 +1597,13 @@
  "Сменить язык?": "Change language?",
  "Перезагрузить": "Reload",
  "Игра будет сохранена, а страница перезагружена, чтобы применить язык. Продолжить?": "The game will be saved and the page reloaded to apply the language. Continue?",
- "Язык изменится после перезапуска игры": "The language will change after the game restarts"
+ "Язык изменится после перезапуска игры": "The language will change after the game restarts",
+ "За лесами дремучими и морями неведомыми лежат земли, доселе не хоженые человеком": "Beyond the deep forests and uncharted seas lie lands never yet trodden by man",
+ "По приказу князя ладьи отправились к неизведанным берегам.": "By the prince's command, the longships set out for unknown shores.",
+ "Искать новые земли, богатые угодья и места, где народ сможет обрести новый дом.": "To seek new lands, rich hunting grounds, and a place where the people might find a new home.",
+ "Так начался путь": "Thus began the journey",
+ "Esc — пропустить": "Esc — skip",
+ "Древнерусский шрифт": "Old Russian font",
+ "Устав и полуустав (Monomakh и Ponomar) вместо Podkova и Philosopher": "Ustav and poluustav scripts (Monomakh and Ponomar) instead of Podkova and Philosopher",
+ "Всегда включён для древнерусского языка": "Always on for the Old Russian language"
 }

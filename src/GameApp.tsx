@@ -29,6 +29,7 @@ import { resetWorldProgress } from './game/enter';
 import { SID_KEY, type Sid } from './game/mapState';
 import { SB_KEY, isSbMap, type SbMap } from './game/sandboxInfo';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
+import { IntroCutscene, preloadIntroVideo } from './ui/IntroCutscene';
 import { isDialogOpen } from './ui/dialog';
 import { showMarketIntro, syncGlobalUnlocks } from './game/story';
 import { _t } from './i18n';
@@ -36,7 +37,8 @@ import { _t } from './i18n';
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
 
-function Hud({ g, resume }: { g: Game; resume: boolean }) {
+/* intro — идёт вступительная катсцена новой игры (ui/IntroCutscene.tsx): обучение стартует только после неё */
+function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean }) {
   useGame(g);
   const mobile = useIsMobile();
   // сюда попадаем уже после «Новой игры» (главное меню — отдельно, см. App.tsx): сразу показываем брифинг
@@ -51,7 +53,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
       if (sessionStorage.getItem(FAIL_KEY)) { sessionStorage.removeItem(FAIL_KEY); g.notify(_t('Не удалось загрузить сохранение — начата новая игра'), 'warn', true); }
     } catch { /* ignore */ }
   }, [g]);
-  useEffect(() => { g.tut?.start(); }, [g]);
+  useEffect(() => { if (!intro) g.tut?.start(); }, [g, intro]); // start() безопасно звать повторно: катсцена сама запускает обучение в момент затемнения
   useEffect(() => { syncGlobalUnlocks(g); }, [g]); // пристань рыбака и склад, открытые в другом граде, доступны и здесь
   useEffect(() => { if (g.sid === 's1' && !g.tut) showMarketIntro(g); }, [g]); // Первый Град: крестьянин говорит про рынок на побережье (один раз, и только после посещения рощи)
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
@@ -88,7 +90,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
      иначе открыть меню. Когда меню уже открыто, Esc обрабатывает само меню (закрыть окно настроек / продолжить игру). */
   const escRef = useRef<(e: KeyboardEvent) => void>(() => {});
   escRef.current = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.repeat || (menu && !g.mapPrompt) || isDialogOpen()) return;
+    if (e.key !== 'Escape' || e.repeat || intro || (menu && !g.mapPrompt) || isDialogOpen()) return; // во время катсцены Esc — «пропустить» (её обработчик)
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (g.mapPrompt) { e.preventDefault(); e.stopImmediatePropagation(); g.mapPrompt = false; g.emit(); return; } // окно «Вернуться на карту?»
@@ -177,6 +179,11 @@ export default function GameApp() {
   const [resumed, setResumed] = useState(false);
   // новая игра начинается с обучающего уровня; из обучения («Далее») и при загрузке сохранения он пропускается
   const [tutorial] = useState(() => { if (boot.sandbox) return false; try { return sessionStorage.getItem(LOAD_KEY) === null && sessionStorage.getItem(SKIP_TUT_KEY) !== '1'; } catch { return true; } });
+  /* вступительная катсцена: только в новой партии с обучением. Экран загрузки уходит в чёрный → узор и надпись → видео с ладьёй → затемнение → обучение.
+     covered — катсцена уже закрыла экран загрузки чёрным (теперь его можно убрать без «скачка»); done — катсцена окончена или пропущена */
+  const [introDone, setIntroDone] = useState(false);
+  const [covered, setCovered] = useState(false);
+  const intro = tutorial && !introDone;
   const [shown, setShown] = useState(false); // первый настоящий кадр уже на экране: до этого держим экран загрузки (иначе — тёмный холст между загрузкой и картой)
   // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
   // вместе с моделями и стилизацией иконок ждём картинки интерфейса (портреты, иконки, фон меню):
@@ -184,6 +191,7 @@ export default function GameApp() {
   useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e)), warmupImages()]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
     if (!ready) return;
+    if (tutorial) preloadIntroVideo(); // ролик катсцены качается, пока строится мир
     let g: Game | null = null;
     let failed = false;
     try {
@@ -224,12 +232,15 @@ export default function GameApp() {
       try { g?.dispose(); } catch (e) { console.warn('dispose', e); }
     };
   }, [ready, loadId, tutorial, boot]);
+  // пока играет катсцена, сцену под ней не рисуем (экономим видеокарту: ролик и звук идут без рывков); обучение само вернёт отрисовку (Tutorial.start)
+  useEffect(() => { if (game && intro && shown) game.hideScene = true; }, [game, intro, shown]);
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />
-      {game && <Hud g={game} resume={resumed} />}
+      {game && <Hud g={game} resume={resumed} intro={intro} />}
       <FpsCounter g={game} />
-      {(!ready || !game || !shown) && !err && <Loading prog={prog} text={ready ? _t('Создаём мир…') : _t('Начинаем приключение…')} />}
+      {(!ready || !game || !shown || (intro && !covered)) && !err && <Loading prog={prog} text={ready ? _t('Создаём мир…') : _t('Начинаем приключение…')} />}
+      {intro && game && shown && !err && <IntroCutscene onCovered={() => setCovered(true)} onDone={() => { game.tut?.start(); setIntroDone(true); }} />}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}
     </div>
   );

@@ -5,6 +5,8 @@ export type Quality = 'low' | 'medium' | 'high';
 export interface Settings {
   /** язык интерфейса: применяется при загрузке страницы (см. i18n.ts) */
   lang: Lang;
+  /** древнерусский шрифт (Monomakh + Ponomar) вместо Podkova + Philosopher + Inter; для языка «orv» включён всегда (см. fonts.ts) */
+  oldFont: boolean;
   quality: Quality;
   shadows: boolean;
   edgeScroll: boolean;
@@ -48,6 +50,7 @@ const ALWAYS_ON = { sfxVoices: true, sfxSpatial: true, sfxHrtf: true } as const;
 const KEY = 'veles-settings-v1';
 const defaults = (): Settings => ({
   lang: currentLang,
+  oldFont: false,
   quality: isTouchDevice() ? 'medium' : 'high',
   shadows: true,
   edgeScroll: !isTouchDevice(),
