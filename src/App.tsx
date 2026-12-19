@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MainMenu } from './ui/MainMenu';
 import { WorldMap } from './ui/WorldMap';
 import { Loading } from './ui/Loading';
@@ -35,9 +35,18 @@ export default function App() {
     // заставка «The Game In Development» — только при обычном запуске в главное меню (не при «Новой игре» с перезагрузкой и не после смены языка)
     return { view: v, splash: v === 'menu' && consumeSplashFlag() };
   });
-  const [view, setView] = useState<View>(boot.view);
+  const [view, setViewState] = useState<View>(boot.view);
   // show — чёрная заставка поверх; reveal — меню уже открыто, заставка гаснет; off — убрана
   const [splash, setSplash] = useState<'show' | 'reveal' | 'off'>(boot.splash ? 'show' : 'off');
+  /* Единственная точка смены экрана. Раньше заставка «The Game In Development» решалась один раз при запуске (useState-инициализатор),
+     а «Назад» с карты просто делал setView('menu') без перезагрузки страницы — и заставка больше не появлялась.
+     Теперь при каждом входе в главное меню из другого экрана заставка запускается заново (Splash при этом монтируется с нуля). */
+  const viewRef = useRef<View>(boot.view);
+  const setView = useCallback((v: View) => {
+    if (v === 'menu' && viewRef.current !== 'menu') setSplash('show');
+    viewRef.current = v;
+    setViewState(v);
+  }, []);
   /* Карта земель звучит главной темой, а не OST поселения. Эффект держим здесь, в App,
      а не в WorldMap: экран меняется снаружи компонента (возврат из поселения и с карты в меню),
      и после смены тему нужно поднять заново — иначе карта открывается в тишине. */
@@ -49,7 +58,7 @@ export default function App() {
   useEffect(() => {
     window.__velesGo = (v) => { setView(v); return true; };
     return () => { window.__velesGo = undefined; };
-  }, []);
+  }, [setView]);
   /* Первый нарисованный кадр — заставку из index.html (src/boot.ts) можно убирать.
      Но сначала ждём картинки интерфейса (фон меню, портреты, иконки зданий): их загрузка идёт
      с самого старта (main.tsx → imageWarmup.ts), и заставка прикрывает её, чтобы меню открылось

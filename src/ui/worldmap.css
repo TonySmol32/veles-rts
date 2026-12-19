@@ -181,8 +181,11 @@
 /* --- экранные слои: холст эффектов, параллакс-облака, свет --- */
 .wm-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 2s ease 1s; }
 .ready .wm-fx { opacity: 1; }
+/* Параллакс-облака: сам слой (.wm-par) едет и оборачивается на целую плитку, поэтому маску-виньетку держим на неподвижной обёртке (.wm-parbox) —
+   иначе маска ехала вместе со слоем и каждые 900/1500 px пути «перепрыгивала» (видимый скачок облаков у краёв при движении камеры). */
+.wm-parbox { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.wm-parbox.n1 { -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); }
 .wm-par { position: absolute; left: 0; top: 0; pointer-events: none; background-repeat: repeat; will-change: transform; }
-.wm-par.n1 { -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); }
 .wm-grade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(2, 6, 10, .55) 100%); }
 .wm-sun { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(ellipse 70% 60% at 92% -5%, rgba(255, 222, 150, .22), rgba(255, 200, 120, 0) 70%); animation: wm-sun 9s ease-in-out infinite alternate; }
 @keyframes wm-sun { from { opacity: .65; } to { opacity: 1; } }
@@ -395,7 +398,7 @@
 .wm-pt.locked .wm-dia::after { box-shadow: 0 0 22px 5px rgba(170, 150, 255, .7); animation-duration: 4s; }
 .wm-pt.known .wm-dia::after { box-shadow: 0 0 20px 5px rgba(130, 220, 240, .65); animation-duration: 4s; }
 @keyframes wm-glow { from { opacity: .2; } to { opacity: 1; } }
-.fx1 .wm-sun, .fx1 .wm-rays, .fx1 .wm-shadows, .fx1 .wm-par, .fx1 .wm-water.breath { display: none; }
+.fx1 .wm-sun, .fx1 .wm-rays, .fx1 .wm-shadows, .fx1 .wm-parbox, .fx1 .wm-water.breath { display: none; }
 .fx1 .wm-pool { animation: none; }
 .fx2 .wm-mist, .fx2 .wm-veil-haze, .fx2 .wm-water.ripA, .fx2 .wm-water.ripB { display: none; }
 .fx2 .wm-pool { mix-blend-mode: normal; opacity: .5; }
@@ -555,3 +558,21 @@
   .wm-dq { left: 12px; bottom: 186px; width: calc(100vw - 24px); }
   .wm-dq-body { max-height: max(140px, calc(100vh - 186px - 56px - 120px)); }
 }
+
+
+/* ===================================================================
+   ПОКА КАМЕРА ЕДЕТ (.cam на .wm-root ставит frame() в WorldMap.tsx)
+   ПРИЧИНА тряски и «глитчей» при движении камеры. Карта — один слой 1400×781, который масштабируется (до ×2.6 и больше на retina),
+   а внутри него — десятки слоёв, которые видеокарта обязана заново собирать КАЖДЫЙ кадр: дымка (3+2 слоя размером «мир + плитка»), рябь воды,
+   дымка тумана, тени облаков, бегущий огонёк на тропе. Каждый такой слой растеризуется в масштабе камеры, а значит весит десятки мегабайт;
+   пока камера стоит, это терпимо, но стоит её сдвинуть — открываются новые плитки, видеопамять и растеризатор не успевают, кадры рвутся,
+   слои мигают шахматкой, картинка дёргается.
+   Что сделано: пока камера движется, декоративные слои плавно гаснут и скрываются (visibility: hidden — браузер перестаёт их рисовать и собирать),
+   а когда камера встала — так же плавно возвращаются. Прозрачность у этих слоёв (.wm-mz, .wm-rip, .wm-hz, .wm-sh) ничем больше не анимируется,
+   поэтому её можно переключать; блендинг (screen / multiply) лежит на родителях и не ломается.
+   =================================================================== */
+.wm-mz, .wm-rip, .wm-hz, .wm-sh { transition: opacity .9s ease .12s, visibility 0s; }
+.wm-root.cam .wm-mz, .wm-root.cam .wm-rip, .wm-root.cam .wm-hz, .wm-root.cam .wm-sh {
+  opacity: 0 !important; visibility: hidden; transition: opacity .22s ease, visibility 0s linear .22s;
+}
+.wm-root.cam .wm-road-line, .wm-root.cam .wm-road-glow2 { animation-play-state: paused; }

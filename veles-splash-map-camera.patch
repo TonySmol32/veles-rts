@@ -1,0 +1,178 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 400870a..f607763 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,4 +1,4 @@
+-import { lazy, Suspense, useEffect, useState } from 'react';
++import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+ import { MainMenu } from './ui/MainMenu';
+ import { WorldMap } from './ui/WorldMap';
+ import { Loading } from './ui/Loading';
+@@ -35,9 +35,18 @@ export default function App() {
+     // заставка «The Game In Development» — только при обычном запуске в главное меню (не при «Новой игре» с перезагрузкой и не после смены языка)
+     return { view: v, splash: v === 'menu' && consumeSplashFlag() };
+   });
+-  const [view, setView] = useState<View>(boot.view);
++  const [view, setViewState] = useState<View>(boot.view);
+   // show — чёрная заставка поверх; reveal — меню уже открыто, заставка гаснет; off — убрана
+   const [splash, setSplash] = useState<'show' | 'reveal' | 'off'>(boot.splash ? 'show' : 'off');
++  /* Единственная точка смены экрана. Раньше заставка «The Game In Development» решалась один раз при запуске (useState-инициализатор),
++     а «Назад» с карты просто делал setView('menu') без перезагрузки страницы — и заставка больше не появлялась.
++     Теперь при каждом входе в главное меню из другого экрана заставка запускается заново (Splash при этом монтируется с нуля). */
++  const viewRef = useRef<View>(boot.view);
++  const setView = useCallback((v: View) => {
++    if (v === 'menu' && viewRef.current !== 'menu') setSplash('show');
++    viewRef.current = v;
++    setViewState(v);
++  }, []);
+   /* Карта земель звучит главной темой, а не OST поселения. Эффект держим здесь, в App,
+      а не в WorldMap: экран меняется снаружи компонента (возврат из поселения и с карты в меню),
+      и после смены тему нужно поднять заново — иначе карта открывается в тишине. */
+@@ -49,7 +58,7 @@ export default function App() {
+   useEffect(() => {
+     window.__velesGo = (v) => { setView(v); return true; };
+     return () => { window.__velesGo = undefined; };
+-  }, []);
++  }, [setView]);
+   /* Первый нарисованный кадр — заставку из index.html (src/boot.ts) можно убирать.
+      Но сначала ждём картинки интерфейса (фон меню, портреты, иконки зданий): их загрузка идёт
+      с самого старта (main.tsx → imageWarmup.ts), и заставка прикрывает её, чтобы меню открылось
+diff --git a/src/ui/WorldMap.tsx b/src/ui/WorldMap.tsx
+index a53ee5b..e12400b 100644
+--- a/src/ui/WorldMap.tsx
++++ b/src/ui/WorldMap.tsx
+@@ -327,6 +327,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
+     const ctx = canvas.getContext('2d');
+     const c: Cam = { tx: 0, ty: 0, k: 1, kt: 1, vx: 0, vy: 0, ax: 0, ay: 0, wx: 0, wy: 0, zoomActive: false, flight: null, cover: 1, kMin: 1, kMax: 3 };
+     let vw = 1, vh = 1, inited = false, raf = 0, last = performance.now(), lastK = -1;
++    /* Позиция камеры, с которой рисуется кадр: translate слоя карты притянут к физическому пикселю. Дробный сдвиг у масштабированного слоя
++       заставляет видеокарту каждый кадр пересэмплировать текстуру карты — мелкие детали и подписи «плывут» и мерцают, пока камера едет.
++       Холст эффектов считает от тех же rx/ry, поэтому частицы не «дрожат» относительно карты. */
++    let rx = 0, ry = 0;
++    /* Движение камеры: пока она едет, тяжёлые декоративные слои (дымка, рябь, тени облаков) гаснут (.cam в worldmap.css) и возвращаются,
++       когда камера встала. Движение определяем по самому смещению — так учтены и перетаскивание, и инерция, и зум, и «полёты» камеры. */
++    let camMoving = false, camUntil = 0, pTx = NaN, pTy = NaN, pK = NaN, miniKey = '';
++    const svgEl = world.querySelector('svg.wm-svg') as SVGSVGElement | null;
+     /* плотность частиц: на маленьких экранах нет смысла рисовать столько же искр, бликов и светляков —
+        их всё равно не видно по отдельности, а кадр они грузят заметно */
+     let q = 1;
+@@ -505,7 +513,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
+       if (!ctx) return;
+       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, vw, vh);
+       const zf = c.k / c.cover, pts = fxPts.current, st = statesRef.current;
+-      const X = (wx: number) => c.tx + wx * c.k, Y = (wy: number) => c.ty + wy * c.k;
++      const X = (wx: number) => rx + wx * c.k, Y = (wy: number) => ry + wy * c.k; // rx/ry — та же позиция, что у слоя карты (см. frame)
+       const nFlies = Math.round(flies.length * q), nGlints = Math.round(glints.length * q), nBokeh = Math.round(bokeh.length * q);
+ 
+       // клубы дыма и облаков: плывут над нарисованным дымом, обходят значки мест
+@@ -582,7 +590,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
+       // крупные «боке»-пылинки на переднем плане — глубина и эффект приближения
+       for (let bi = 0; bi < nBokeh; bi++) {
+         const b = bokeh[bi];
+-        const x = mod(b.u * (vw + 400) + c.tx * 1.6 + t * b.sp, vw + 400) - 200, y = mod(b.v * (vh + 400) + c.ty * 1.6 + Math.sin(t * 0.2 + b.ph) * 30, vh + 400) - 200;
++        const x = mod(b.u * (vw + 400) + rx * 1.6 + t * b.sp, vw + 400) - 200, y = mod(b.v * (vh + 400) + ry * 1.6 + Math.sin(t * 0.2 + b.ph) * 30, vh + 400) - 200;
+         const s = b.s * (0.85 + 0.15 * Math.sin(t * 0.7 + b.ph));
+         ctx.globalAlpha = b.a * (0.7 + 0.3 * Math.sin(t * 0.5 + b.ph * 2));
+         ctx.drawImage(sp.pale, x - s / 2, y - s / 2, s, s);
+@@ -642,11 +650,28 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
+       }
+       clampPos();
+ 
+-      world.style.transform = `translate3d(${c.tx.toFixed(2)}px,${c.ty.toFixed(2)}px,0) scale(${c.k.toFixed(4)})`;
++      const dprS = window.devicePixelRatio || 1;
++      rx = Math.round(c.tx * dprS) / dprS; ry = Math.round(c.ty * dprS) / dprS;
++      const shifted = Math.abs(c.tx - pTx) > 0.25 || Math.abs(c.ty - pTy) > 0.25 || Math.abs(c.k - pK) > 0.0004;
++      pTx = c.tx; pTy = c.ty; pK = c.k;
++      if (shifted) camUntil = now + 220;
++      const mv = now < camUntil;
++      if (mv !== camMoving) {
++        camMoving = mv; root.classList.toggle('cam', mv);
++        // бегущий огонёк на тропе (SMIL) каждый кадр перерисовывает слой троп — на время движения камеры ставим его на паузу
++        try { if (mv) svgEl?.pauseAnimations?.(); else svgEl?.unpauseAnimations?.(); } catch { /* ignore */ }
++      }
++
++      world.style.transform = `translate3d(${rx.toFixed(2)}px,${ry.toFixed(2)}px,0) scale(${c.k.toFixed(4)})`;
+       if (c.k !== lastK) { lastK = c.k; pts?.style.setProperty('--ms', (Math.pow(c.k / c.cover, 0.5) / c.k).toFixed(4)); }
+-      rect.style.left = `${(-c.tx / (W * c.k)) * 100}%`; rect.style.top = `${(-c.ty / (H * c.k)) * 100}%`;
+-      rect.style.width = `${(vw / (W * c.k)) * 100}%`; rect.style.height = `${(vh / (H * c.k)) * 100}%`;
+-      for (const L of PAR) L.el.style.transform = `translate3d(${mod(c.tx * L.par + t * L.sx, L.tile).toFixed(1)}px,${mod(c.ty * L.par + t * L.sy, L.tile).toFixed(1)}px,0)`;
++      // рамка на миникарте: пишем только когда она реально сдвинулась (раньше — четыре стиля каждый кадр, даже когда камера стоит)
++      const mk = `${rx.toFixed(1)}|${ry.toFixed(1)}|${c.k.toFixed(4)}|${vw}|${vh}`;
++      if (mk !== miniKey) {
++        miniKey = mk;
++        rect.style.left = `${(-rx / (W * c.k)) * 100}%`; rect.style.top = `${(-ry / (H * c.k)) * 100}%`;
++        rect.style.width = `${(vw / (W * c.k)) * 100}%`; rect.style.height = `${(vh / (H * c.k)) * 100}%`;
++      }
++      for (const L of PAR) L.el.style.transform = `translate3d(${mod(rx * L.par + t * L.sx, L.tile).toFixed(1)}px,${mod(ry * L.par + t * L.sy, L.tile).toFixed(1)}px,0)`;
+       if (!pausedRef.current) drawFx(t, dt); // пока поверх карты открыто окно, эффекты под ним не рисуем
+     };
+     raf = requestAnimationFrame(frame);
+@@ -659,7 +684,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
+     loadImg(URLS.fall).then(m => { if (!dead && fallRef.current) fall = createWaterfall(fallRef.current, m); }).catch(() => { /* без водопада карта тоже живёт */ });
+ 
+     return () => {
+-      dead = true; cancelAnimationFrame(raf); cancelWhenIdle(sampleHandle);
++      dead = true; cancelAnimationFrame(raf); cancelWhenIdle(sampleHandle); root.classList.remove('cam');
+       window.removeEventListener('resize', resize); window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp);
+       root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove);
+       root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp);
+@@ -868,8 +893,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
+ 
+       {/* экранные слои */}
+       <canvas ref={canvasRef} className="wm-fx" />
+-      <div ref={par1} className="wm-par n1" style={{ backgroundImage: tex?.top[1] ? `url(${tex.top[1]})` : undefined, backgroundSize: '900px 900px', opacity: 0.11 }} />
+-      <div ref={par2} className="wm-par n1" style={{ backgroundImage: tex?.bottom[2] ? `url(${tex.bottom[2]})` : undefined, backgroundSize: '1500px 1500px', opacity: 0.08 }} />
++      {/* маска-виньетка — на неподвижной обёртке: раньше она лежала на самом движущемся слое и на каждом обороте плитки (mod) «перепрыгивала» на 900–1500 px */}
++      <div className="wm-parbox n1"><div ref={par1} className="wm-par" style={{ backgroundImage: tex?.top[1] ? `url(${tex.top[1]})` : undefined, backgroundSize: '900px 900px', opacity: 0.11 }} /></div>
++      <div className="wm-parbox n1"><div ref={par2} className="wm-par" style={{ backgroundImage: tex?.bottom[2] ? `url(${tex.bottom[2]})` : undefined, backgroundSize: '1500px 1500px', opacity: 0.08 }} /></div>
+       <div className="wm-sun" />
+       <div className="wm-rays" />
+       <div className="wm-grade" />
+diff --git a/src/ui/worldmap.css b/src/ui/worldmap.css
+index 9a236ec..4cacbc6 100644
+--- a/src/ui/worldmap.css
++++ b/src/ui/worldmap.css
+@@ -181,8 +181,11 @@
+ /* --- экранные слои: холст эффектов, параллакс-облака, свет --- */
+ .wm-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 2s ease 1s; }
+ .ready .wm-fx { opacity: 1; }
++/* Параллакс-облака: сам слой (.wm-par) едет и оборачивается на целую плитку, поэтому маску-виньетку держим на неподвижной обёртке (.wm-parbox) —
++   иначе маска ехала вместе со слоем и каждые 900/1500 px пути «перепрыгивала» (видимый скачок облаков у краёв при движении камеры). */
++.wm-parbox { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
++.wm-parbox.n1 { -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); }
+ .wm-par { position: absolute; left: 0; top: 0; pointer-events: none; background-repeat: repeat; will-change: transform; }
+-.wm-par.n1 { -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 30%, #000 100%); }
+ .wm-grade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(2, 6, 10, .55) 100%); }
+ .wm-sun { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(ellipse 70% 60% at 92% -5%, rgba(255, 222, 150, .22), rgba(255, 200, 120, 0) 70%); animation: wm-sun 9s ease-in-out infinite alternate; }
+ @keyframes wm-sun { from { opacity: .65; } to { opacity: 1; } }
+@@ -395,7 +398,7 @@
+ .wm-pt.locked .wm-dia::after { box-shadow: 0 0 22px 5px rgba(170, 150, 255, .7); animation-duration: 4s; }
+ .wm-pt.known .wm-dia::after { box-shadow: 0 0 20px 5px rgba(130, 220, 240, .65); animation-duration: 4s; }
+ @keyframes wm-glow { from { opacity: .2; } to { opacity: 1; } }
+-.fx1 .wm-sun, .fx1 .wm-rays, .fx1 .wm-shadows, .fx1 .wm-par, .fx1 .wm-water.breath { display: none; }
++.fx1 .wm-sun, .fx1 .wm-rays, .fx1 .wm-shadows, .fx1 .wm-parbox, .fx1 .wm-water.breath { display: none; }
+ .fx1 .wm-pool { animation: none; }
+ .fx2 .wm-mist, .fx2 .wm-veil-haze, .fx2 .wm-water.ripA, .fx2 .wm-water.ripB { display: none; }
+ .fx2 .wm-pool { mix-blend-mode: normal; opacity: .5; }
+@@ -555,3 +558,21 @@
+   .wm-dq { left: 12px; bottom: 186px; width: calc(100vw - 24px); }
+   .wm-dq-body { max-height: max(140px, calc(100vh - 186px - 56px - 120px)); }
+ }
++
++
++/* ===================================================================
++   ПОКА КАМЕРА ЕДЕТ (.cam на .wm-root ставит frame() в WorldMap.tsx)
++   ПРИЧИНА тряски и «глитчей» при движении камеры. Карта — один слой 1400×781, который масштабируется (до ×2.6 и больше на retina),
++   а внутри него — десятки слоёв, которые видеокарта обязана заново собирать КАЖДЫЙ кадр: дымка (3+2 слоя размером «мир + плитка»), рябь воды,
++   дымка тумана, тени облаков, бегущий огонёк на тропе. Каждый такой слой растеризуется в масштабе камеры, а значит весит десятки мегабайт;
++   пока камера стоит, это терпимо, но стоит её сдвинуть — открываются новые плитки, видеопамять и растеризатор не успевают, кадры рвутся,
++   слои мигают шахматкой, картинка дёргается.
++   Что сделано: пока камера движется, декоративные слои плавно гаснут и скрываются (visibility: hidden — браузер перестаёт их рисовать и собирать),
++   а когда камера встала — так же плавно возвращаются. Прозрачность у этих слоёв (.wm-mz, .wm-rip, .wm-hz, .wm-sh) ничем больше не анимируется,
++   поэтому её можно переключать; блендинг (screen / multiply) лежит на родителях и не ломается.
++   =================================================================== */
++.wm-mz, .wm-rip, .wm-hz, .wm-sh { transition: opacity .9s ease .12s, visibility 0s; }
++.wm-root.cam .wm-mz, .wm-root.cam .wm-rip, .wm-root.cam .wm-hz, .wm-root.cam .wm-sh {
++  opacity: 0 !important; visibility: hidden; transition: opacity .22s ease, visibility 0s linear .22s;
++}
++.wm-root.cam .wm-road-line, .wm-root.cam .wm-road-glow2 { animation-play-state: paused; }
