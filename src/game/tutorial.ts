@@ -14,6 +14,7 @@ import { playStory, type StoryVoice } from './storySound';
 import { DragonShadow } from './dragon';
 import { LightBeam } from './lightBeam';
 import { Quake } from './sfx/quake';
+import { _t } from '../i18n';
 
 /* =====================================================================
    Обучающий уровень «Высадка»: сценарий, заставки, подсказки и «режиссёр» боя.
@@ -25,7 +26,7 @@ export const SKIP_TUT_KEY = 'veles-skip-tutorial';
 
 export type Who = 'peasant' | 'militia' | 'druzhinnik' | 'bandit' | 'lumberjack';
 export interface Line { who: Who; text: string }
-export const WHO_TITLE: Record<Who, string> = { peasant: 'Крестьянин', militia: 'Ополченец', druzhinnik: 'Дружинник', bandit: 'Разбойник', lumberjack: 'Лесоруб' };
+export const WHO_TITLE: Record<Who, string> = { peasant: _t('Крестьянин'), militia: _t('Ополченец'), druzhinnik: _t('Дружинник'), bandit: _t('Разбойник'), lumberjack: _t('Лесоруб') };
 export interface TaskItem { text: string; done: boolean }
 export interface TaskState { title: string; items: TaskItem[]; hint?: string }
 interface Spot { cx: number; cz: number; rot: number }
@@ -115,7 +116,7 @@ export class Tutorial {
     this.militia = [4, 5].map(i => { const u = put('militia', i); u.prof = 'warrior'; return u; });
     this.druz = put('druzhinnik', 6); this.druz.prof = 'warrior';
     // у каждого — своё, заранее заданное имя (в диалогах, карточке выбора и списке отряда)
-    const NAMES = { villagerM: ['Ждан', 'Первуша'], villagerF: ['Любава', 'Забава'], militia: ['Ратибор', 'Милован'], druz: 'Добрыня' };
+    const NAMES = { villagerM: [_t('Ждан'), _t('Первуша')], villagerF: [_t('Любава'), _t('Забава')], militia: [_t('Ратибор'), _t('Милован')], druz: _t('Добрыня') };
     let vm = 0, vf = 0;
     this.villagers.forEach(u => this.rename(u, u.female ? NAMES.villagerF[vf++ % 2] : NAMES.villagerM[vm++ % 2]));
     this.militia.forEach((u, i) => this.rename(u, NAMES.militia[i % 2]));
@@ -232,13 +233,13 @@ export class Tutorial {
   /** Проверка постановки здания для Input.check: в обучении — только на светящееся место */
   placementError(def: BDef, cx: number, cz: number): string | null {
     const s = this.spots[def.id];
-    if (!s) return 'Сейчас это здание строить не нужно';
-    if (cx !== s.cx || cz !== s.cz) return 'Ставьте здание на светящееся место';
+    if (!s) return _t('Сейчас это здание строить не нужно');
+    if (cx !== s.cx || cz !== s.cz) return _t('Ставьте здание на светящееся место');
     return null;
   }
   captureGate(zi: number): string | null {
-    if (zi !== 1) return 'Здесь пока нечего захватывать — идите на поляну';
-    if (!this.allowCapture) return 'Сначала осмотритесь';
+    if (zi !== 1) return _t('Здесь пока нечего захватывать — идите на поляну');
+    if (!this.allowCapture) return _t('Сначала осмотритесь');
     return null;
   }
 
@@ -304,7 +305,7 @@ export class Tutorial {
   }
   private nameOf(w: Who) {
     const u = this.unitOf(w);
-    if (w === 'bandit') return u?.name ?? 'Разбойник';
+    if (w === 'bandit') return u?.name ?? _t('Разбойник');
     if (w === 'lumberjack') return u?.name ?? this.names.peasant ?? '';
     return u && !u.dead ? u.name : (this.names[w] ?? '');
   }
@@ -322,7 +323,7 @@ export class Tutorial {
   advance() { const cb = this.advanceCb; if (cb) { this.advanceCb = null; cb(); } }
   private setTask(title: string, items: string[], hint?: string) {
     this.task = { title, items: items.map(text => ({ text, done: false })), hint };
-    this.g.notify(`Новое задание: ${title}`, 'info', true); this.g.emit();
+    this.g.notify(_t('Новое задание: {0}', title), 'info', true); this.g.emit();
   }
   private tick1(i: number, text?: string) { if (this.task?.items[i]) { this.task.items[i].done = true; if (text) this.task.items[i].text = text; } this.g.emit(); }
   private panTo(pts: [number, number][], dur: number) { this.pan = { pts, t: 0, dur }; return this.until(() => !this.pan); }
@@ -364,7 +365,7 @@ export class Tutorial {
     if (this.counters && this.task) {
       const c = this.counters, it = this.task.items;
       const set = (i: number, label: string, cur: number, goal: number) => { if (it[i]) { it[i].text = `${label}: ${Math.floor(cur)} / ${goal}`; it[i].done = cur >= goal; } };
-      set(1, 'Дерево', g.res.wood, c.wood); set(2, 'Камень', g.res.stone, c.stone); set(3, 'Еда', g.res.food, c.food);
+      set(1, _t('Дерево'), g.res.wood, c.wood); set(2, _t('Камень'), g.res.stone, c.stone); set(3, _t('Еда'), g.res.food, c.food);
     }
     this.fightTick(real); this.retreatTick();
     // ожидания сценария
@@ -425,10 +426,10 @@ export class Tutorial {
 
     /* ---------- 1. Высадка ---------- */
     await this.say([
-      { who: 'peasant', text: 'Вот и добрались... Долго же нас несло по этой воде. И куда теперь?' },
-      { who: 'militia', text: 'Куда князь велел, туда и пришли. Говорят, за этими водами земли богатые. Леса полны зверя, реки рыбой.' },
-      { who: 'peasant', text: 'Говорить-то можно что угодно. А кто знает, что нас здесь ждёт?' },
-      { who: 'druzhinnik', text: 'Сперва осмотрим окрестности. Найдём место для деревни, проверим, есть ли поблизости лес и камень. Без припасов долго не протянем.' },
+      { who: 'peasant', text: _t('Вот и добрались... Долго же нас несло по этой воде. И куда теперь?') },
+      { who: 'militia', text: _t('Куда князь велел, туда и пришли. Говорят, за этими водами земли богатые. Леса полны зверя, реки рыбой.') },
+      { who: 'peasant', text: _t('Говорить-то можно что угодно. А кто знает, что нас здесь ждёт?') },
+      { who: 'druzhinnik', text: _t('Сперва осмотрим окрестности. Найдём место для деревни, проверим, есть ли поблизости лес и камень. Без припасов долго не протянем.') },
     ]);
     this.cine = false;
     this.holdUnits(false); // камера остаётся на том же стандартном плане, что и в начале (без отдаления)
@@ -436,8 +437,8 @@ export class Tutorial {
     /* ---------- 2. Исследуйте новые земли ---------- */
     const bp = this.borderPoint();
     const mark = this.beam(bp.x, bp.z);
-    this.setTask('Исследуйте новые земли', ['Дойдите до границы побережья (светящийся столб)'],
-      'Выделите отряд (ЛКМ или рамкой) и правой кнопкой мыши отправьте к светящемуся столбу. Колесо — масштаб, WASD или края экрана — камера.');
+    this.setTask(_t('Исследуйте новые земли'), [_t('Дойдите до границы побережья (светящийся столб)')],
+      _t('Выделите отряд (ЛКМ или рамкой) и правой кнопкой мыши отправьте к светящемуся столбу. Колесо — масштаб, WASD или края экрана — камера.'));
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && dist(u.x, u.z, bp.x, bp.z) < 5.5));
     this.tick1(0); this.dropGlow(mark);
     // заставка: войска замерли на месте, камера медленно и прямо плывёт к месту будущей Градницы
@@ -449,7 +450,7 @@ export class Tutorial {
     await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 9); // быстрее прежних 14 с
     this.gatherAtBorder(bp); // пока камера далеко, отряд встаёт у самой границы — до поляны идти недалеко
     await this.wait(0.8);
-    await this.say([{ who: 'druzhinnik', text: 'Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!' }]);
+    await this.say([{ who: 'druzhinnik', text: _t('Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!') }]);
     // барьер у поляны снят
     for (let i = 0; i < GW * GH; i++) if (w.zoneGrid[i] === 1) w.block[i] &= ~4;
     g.cam.ty = 0.55; g.centerOn(bp.x + 2, bp.z, false);
@@ -459,8 +460,8 @@ export class Tutorial {
 
     /* ---------- 3. Захват участка ---------- */
     this.allowCapture = true;
-    this.setTask('Захватите новый участок', ['Выбрать поляну и начать захват'],
-      'Щёлкните ЛКМ по поляне за границей — откроется карточка района. Нажмите «Захватить»: поселенец пойдёт ставить идола Велеса.');
+    this.setTask(_t('Захватите новый участок'), [_t('Выбрать поляну и начать захват')],
+      _t('Щёлкните ЛКМ по поляне за границей — откроется карточка района. Нажмите «Захватить»: поселенец пойдёт ставить идола Велеса.'));
     await this.until(() => !!g.zones[1].capUnit);
     this.tick1(0);
     await this.captureScene();
@@ -478,43 +479,43 @@ export class Tutorial {
     if (this.druz && !this.druz.dead) this.druz.hp = Math.max(this.druz.hp, this.druz.maxHp * 0.65);
     this.cine = true; g.input.clearSel(); this.stopAll(); // камера остаётся на месте, к говорящему не прыгает
     g.cam.td = STD_TD; g.cam.tp = STD_TP; // после схватки — снова обычный план (без приближения)
-    await this.say([{ who: 'druzhinnik', text: 'Всё. Что вы встали? Принимайтесь за работу! Здесь и будем возводить Градницу!' }]);
+    await this.say([{ who: 'druzhinnik', text: _t('Всё. Что вы встали? Принимайтесь за работу! Здесь и будем возводить Градницу!') }]);
     this.cine = false;
     g.cam.td = STD_TD; g.cam.tp = STD_TP;
 
     /* ---------- 5. Лесопилка ---------- */
-    this.setTask('Построить лесопилку и назначить лесоруба', ['Построить лесопилку', 'Назначить лесоруба'],
-      'Откройте «Строительство» → «Лесопилка» и поставьте её на светящееся место. Затем выделите крестьянина и назначьте его лесорубом (кнопка профессии в карточке или ПКМ по лесопилке).');
+    this.setTask(_t('Построить лесопилку и назначить лесоруба'), [_t('Построить лесопилку'), _t('Назначить лесоруба')],
+      _t('Откройте «Строительство» → «Лесопилка» и поставьте её на светящееся место. Затем выделите крестьянина и назначьте его лесорубом (кнопка профессии в карточке или ПКМ по лесопилке).'));
     await this.buildOne('sawmill', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'lumberjack' && u.job?.type === 'sawmill'));
     this.tick1(1); await this.wait(1.2);
     this.cine = true; // на стройке камера принадлежит игроку: к говорящим не приближается
-    await this.say([{ who: 'lumberjack', text: 'Зима близко, а еда заканчивается. Что делать будем?' }]);
+    await this.say([{ who: 'lumberjack', text: _t('Зима близко, а еда заканчивается. Что делать будем?') }]);
     this.cine = false;
 
     /* ---------- 6. Ферма ---------- */
-    this.setTask('Построить ферму', ['Построить ферму', 'Назначить фермера'],
-      'В меню строительства появилась «Ферма» — поставьте её на светящееся место, потом назначьте земледельца (ПКМ по ферме или профессия в карточке жителя).');
+    this.setTask(_t('Построить ферму'), [_t('Построить ферму'), _t('Назначить фермера')],
+      _t('В меню строительства появилась «Ферма» — поставьте её на светящееся место, потом назначьте земледельца (ПКМ по ферме или профессия в карточке жителя).'));
     await this.buildOne('farm', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'farmer' && u.job?.type === 'farm'));
     this.tick1(1); await this.wait(1.2);
     this.cine = true; 
-    await this.say([{ who: 'druzhinnik', text: 'Ну вот и всё. Начало положено.' }]);
+    await this.say([{ who: 'druzhinnik', text: _t('Ну вот и всё. Начало положено.') }]);
     this.cine = false;
 
     /* ---------- 7. Градница ---------- */
     this.counters = { ...GOAL };
-    this.setTask('Построить Градницу', ['Построить каменоломню и назначить каменщика', '', '', ''],
-      'Для Градницы нужны запасы. Поставьте каменоломню на светящееся место, назначьте работников и дождитесь, пока счётчики наполнятся. Если долго — ускорьте время кнопками слева внизу.');
+    this.setTask(_t('Построить Градницу'), [_t('Построить каменоломню и назначить каменщика'), '', '', ''],
+      _t('Для Градницы нужны запасы. Поставьте каменоломню на светящееся место, назначьте работников и дождитесь, пока счётчики наполнятся. Если долго — ускорьте время кнопками слева внизу.'));
     this.cine = true; 
-    await this.say([{ who: 'peasant', text: 'Нам нужно больше камней, еды и дерева!' }]);
+    await this.say([{ who: 'peasant', text: _t('Нам нужно больше камней, еды и дерева!') }]);
     this.cine = false;
     await this.buildOne('quarry', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'mason' && u.job?.type === 'quarry'));
     this.tick1(0);
     await this.until(() => g.res.wood >= GOAL.wood && g.res.stone >= GOAL.stone && g.res.food >= GOAL.food);
     this.counters = null; this.highlight = null;
-    g.notify('Припасов достаточно — можно закладывать Градницу!', 'good');
+    g.notify(_t('Припасов достаточно — можно закладывать Градницу!'), 'good');
     await this.wait(2.5);
 
     /* ---------- 8. Финал: градница встаёт на место ---------- */
@@ -533,8 +534,8 @@ export class Tutorial {
     await this.fadeTo(0, 2000); await this.wait(1.2);
     
     await this.say([
-      { who: 'druzhinnik', text: 'Вот и началась наша история. И история нового Града.' },
-      { who: 'peasant', text: 'Да здравствует Велес!' },
+      { who: 'druzhinnik', text: _t('Вот и началась наша история. И история нового Града.') },
+      { who: 'peasant', text: _t('Да здравствует Велес!') },
     ]);
     // музыка затихает; тишина, потом дрожь земли и полёт змея
     hushMusic(3.2);
@@ -542,8 +543,8 @@ export class Tutorial {
     await this.dragonScene();
     await this.wait(0.8);
     await this.say([
-      { who: 'peasant', text: 'Ох, чую я, ждёт нас большая беда...' },
-      { who: 'druzhinnik', text: 'Ждёт нас большое приключение!' },
+      { who: 'peasant', text: _t('Ох, чую я, ждёт нас большая беда...') },
+      { who: 'druzhinnik', text: _t('Ждёт нас большое приключение!') },
     ]);
     // заставка с названием: без затемнения — надпись проявляется прямо поверх сцены, где остановилась камера
     this.title = playStory('veles-title.mp3', 'music', { fadeIn: 1.2 });
@@ -686,7 +687,7 @@ export class Tutorial {
       orderMove(g, u, spot.ex + spot.px * side, spot.ez + spot.pz * side, true);
       this.bandits.push(u);
     }
-    g.notify('На поляну выходят вооружённые люди!', 'bad', true);
+    g.notify(_t('На поляну выходят вооружённые люди!'), 'bad', true);
     this.follow = () => { const b = this.bandits[0]; return b ? { x: (b.x + p.x) / 2, z: (b.z + p.z) / 2 } : null; };
     await this.until(() => this.bandits.every(b => !b.path.length), 24);
     this.follow = null; this.stopBandits();
@@ -698,18 +699,18 @@ export class Tutorial {
     g.cam.td = STD_TD; g.cam.tp = STD_TP; g.cam.tx = mx + Math.sin(yaw) * 2.6; g.cam.tz = mz + Math.cos(yaw) * 2.6;
     
     await this.say([
-      { who: 'bandit', text: 'Эй! А ну стоять!' },
-      { who: 'militia', text: 'Вы кто такие? Назовитесь!' },
-      { who: 'bandit', text: 'Здесь мы вопросы задаём! Вам кто разрешал деревья из нашего леса рубить?' },
-      { who: 'peasant', text: 'Мы не знали, что здесь кто-то живёт!' },
-      { who: 'druzhinnik', text: 'Мы здесь по указу Князя! Нам велено отстроить здесь Град! Не мешайте нам!' },
-      { who: 'bandit', text: 'Князь? Ха! Далеко ваш князь отсюда. Здесь его власть ничего не значит.' },
-      { who: 'druzhinnik', text: 'Мы не ищем ссоры. Нам нужна земля для поселения. Не станем мешать вам, если вы не станете мешать нам.' },
-      { who: 'bandit', text: 'А мы, значит, должны просто смотреть, как вы тут обживаетесь? Оставьте все свои припасы здесь, а сами валите к своему Князю!' },
-      { who: 'druzhinnik', text: 'Негоже так с людьми общаться!' },
-      { who: 'bandit', text: 'Слышал, братцы? Похоже, гости не понимают по-хорошему.' },
-      { who: 'peasant', text: 'Что же теперь будет?!' },
-      { who: 'druzhinnik', text: 'Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!' },
+      { who: 'bandit', text: _t('Эй! А ну стоять!') },
+      { who: 'militia', text: _t('Вы кто такие? Назовитесь!') },
+      { who: 'bandit', text: _t('Здесь мы вопросы задаём! Вам кто разрешал деревья из нашего леса рубить?') },
+      { who: 'peasant', text: _t('Мы не знали, что здесь кто-то живёт!') },
+      { who: 'druzhinnik', text: _t('Мы здесь по указу Князя! Нам велено отстроить здесь Град! Не мешайте нам!') },
+      { who: 'bandit', text: _t('Князь? Ха! Далеко ваш князь отсюда. Здесь его власть ничего не значит.') },
+      { who: 'druzhinnik', text: _t('Мы не ищем ссоры. Нам нужна земля для поселения. Не станем мешать вам, если вы не станете мешать нам.') },
+      { who: 'bandit', text: _t('А мы, значит, должны просто смотреть, как вы тут обживаетесь? Оставьте все свои припасы здесь, а сами валите к своему Князю!') },
+      { who: 'druzhinnik', text: _t('Негоже так с людьми общаться!') },
+      { who: 'bandit', text: _t('Слышал, братцы? Похоже, гости не понимают по-хорошему.') },
+      { who: 'peasant', text: _t('Что же теперь будет?!') },
+      { who: 'druzhinnik', text: _t('Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!') },
     ]);
     // кино продолжается: сразу за разговором — схватка (камера приблизится в beginFight)
   }
@@ -727,7 +728,7 @@ export class Tutorial {
     await this.wait(0.6);
     await this.fadeTo(0, 1300);
     await this.wait(1.6); // леса поднимаются на глазах
-    await this.say([{ who: 'peasant', text: 'Наш Град будет прекрасен!' }]);
+    await this.say([{ who: 'peasant', text: _t('Наш Град будет прекрасен!') }]);
     await this.fadeTo(1, 900);
     g.centerOn(back.x, back.z, true);
     await this.wait(0.5);

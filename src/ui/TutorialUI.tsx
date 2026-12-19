@@ -8,6 +8,7 @@ import { confirmDialog } from './dialog';
 /* Портреты из src/assets (общий список — game/portraits.ts): Vite сам собирает их и ставит верные адреса,
    а imageWarmup.ts скачивает их заранее, поэтому в диалоге обучения портрет появляется сразу. */
 import { PORTRAITS } from '../game/portraits';
+import { _t } from '../i18n';
 const { woodcutter, woman, druzhinnik, bandit, militia } = PORTRAITS;
 
 const PORTRAIT: Record<Who, string> = { peasant: woodcutter, lumberjack: woodcutter, militia, druzhinnik, bandit };
@@ -22,7 +23,7 @@ export function TutorialTask({ g }: { g: Game }) {
   return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 340 }}>
       <button className="vm-obj-head" onClick={() => setOpen(!open)}>
-        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Обучение: «Высадка»</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Обучение: «Высадка»')}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
         <div className="vm-obj-body">
@@ -32,7 +33,7 @@ export function TutorialTask({ g }: { g: Game }) {
               {t.items.map((it, i) => <div key={i} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
               {t.hint && <div className="mt-2 text-[11.5px] leading-snug text-amber-100/75 italic border-t border-amber-200/15 pt-1.5">{t.hint}</div>}
             </div>
-          ) : <div className="text-[12px] text-amber-100/60">Осмотритесь…</div>}
+          ) : <div className="text-[12px] text-amber-100/60">{_t('Осмотритесь…')}</div>}
         </div>
       )}
     </div>
@@ -72,7 +73,7 @@ function Dialogue({ g }: { g: Game }) {
           </div>
           <div className="flex items-center justify-between text-[11.5px] text-slate-300/70 mt-1">
             <span>{d.n > 1 ? `${d.i + 1} / ${d.n}` : ''}</span>
-            <span className={done ? 'animate-pulse text-amber-200' : ''}>{done ? 'Нажмите или Пробел — далее ▸' : 'Нажмите, чтобы пропустить анимацию'}</span>
+            <span className={done ? 'animate-pulse text-amber-200' : ''}>{done ? _t('Нажмите или Пробел — далее ▸') : _t('Нажмите, чтобы пропустить анимацию')}</span>
           </div>
         </div>
       </div>
@@ -93,12 +94,11 @@ function Finale({ g }: { g: Game }) {
         <div className="vm-intro-in" style={{ width: '100%' }}>
           <OrnBand cls="top" />
           <div className="vm-title-glow" />
-          <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>ВЕЛЕС</span></div>
+          <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>{_t('ВЕЛЕС')}</span></div>
           <div className="flex justify-center" style={{ margin: 'calc(var(--col) * .004) 0 calc(var(--col) * .03)', position: 'relative', zIndex: 2 }}>
             <button onClick={() => leaveTutorial(g)} className="font-title tracking-widest rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95 whitespace-nowrap"
               style={{ fontSize: 'clamp(15px, calc(var(--col) * .03), 28px)', padding: '.5em 2em', opacity: btn ? 1 : 0, pointerEvents: btn ? 'auto' : 'none', transform: btn ? 'none' : 'translateY(12px)', transition: 'opacity 1.2s, transform 1.2s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
-              Начать приключение
-            </button>
+              {_t('Начать приключение')}</button>
           </div>
           <OrnBand cls="bot" mini />
         </div>
@@ -118,9 +118,8 @@ export function TutorialLayer({ g }: { g: Game }) {
       {!t.logo && (
         <button className="absolute left-2 top-[58px] pointer-events-auto flex items-center gap-1.5 text-[11.5px] text-slate-300/80 hover:text-amber-200 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 transition cursor-pointer"
           style={{ zIndex: 85, opacity: t.dlg || t.cine ? 0.85 : 0.6 }}
-          onClick={() => { void confirmDialog({ title: 'Пропустить обучение?', text: 'Вы перейдёте к карте земель Велеса. Лагерь сохранится как Первый Град, но рассказ о высадке останется непройденным.', yes: 'Пропустить', no: 'Остаться' }).then(ok => { if (ok) leaveTutorial(null); }); }}>
-          <FastForward size={12} /> Пропустить обучение
-        </button>
+          onClick={() => { void confirmDialog({ title: _t('Пропустить обучение?'), text: _t('Вы перейдёте к карте земель Велеса. Лагерь сохранится как Первый Град, но рассказ о высадке останется непройденным.'), yes: _t('Пропустить'), no: _t('Остаться') }).then(ok => { if (ok) leaveTutorial(null); }); }}>
+          <FastForward size={12} />  {_t('Пропустить обучение')}</button>
       )}
       <div className="absolute inset-0 bg-black pointer-events-none" style={{ opacity: t.fade, transition: `opacity ${t.fadeMs}ms ease`, zIndex: 75 }} />
       {t.logo && <Finale g={g} />}

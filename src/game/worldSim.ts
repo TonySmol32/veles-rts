@@ -19,6 +19,7 @@ import { RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './
 import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { key, readMeta, readSave, type SaveMeta } from './saveStore';
 import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
+import { _t } from '../i18n';
 
 export const zeroBag = (): ResBag => Object.fromEntries(RES_LIST.map(r => [r.id, 0])) as ResBag;
 const bagOf = (src: Record<string, number> | undefined | null, dflt = 0): ResBag => {
@@ -213,7 +214,7 @@ function killVillagers(d: Doc, n: number): void {
    ===================================================================== */
 export function villageName(sid: Sid): string {
   const m = readMap();
-  return (sid === 's1' ? m.s1Name ?? 'Первый Град' : m.s2Name ?? 'Град у рощи');
+  return (sid === 's1' ? m.s1Name ?? _t('Первый Град') : m.s2Name ?? _t('Град у рощи'));
 }
 export const neighbors = (sid: Sid): Sid[] => LINKS.flatMap(([a, b]) => (a === sid ? [b] : b === sid ? [a] : []));
 /** МНОГО-ДЕРЕВЕНЬ: кратчайший путь по тропам (поиск в ширину); null — дороги нет */
@@ -264,23 +265,23 @@ export function viewVillage(sid: Sid, map = readMap()): VillageView | null {
 export type PlanInput = { from: Sid; to: Sid; res: Partial<Record<Res, number>>; troops: Record<string, number> };
 export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok: false; error: string } {
   const map = readMap();
-  if (inp.from === inp.to) return { ok: false, error: 'Выберите другую деревню.' };
+  if (inp.from === inp.to) return { ok: false, error: _t('Выберите другую деревню.') };
   const res: Partial<Record<Res, number>> = {}, troops: Record<string, number> = {};
   for (const r of RES_LIST) { const n = Math.floor(inp.res[r.id] ?? 0); if (n > 0) res[r.id] = n; }
   for (const k in inp.troops) { const n = Math.floor(inp.troops[k] ?? 0); if (n > 0) troops[k] = n; }
   const nTroops = Object.values(troops).reduce((a, b) => a + b, 0);
-  if (!Object.keys(res).length && !nTroops) return { ok: false, error: 'Выберите, что отправить: ресурсы или воинов.' };
+  if (!Object.keys(res).length && !nTroops) return { ok: false, error: _t('Выберите, что отправить: ресурсы или воинов.') };
   const path = findPath(inp.from, inp.to);
-  if (!path) return { ok: false, error: 'Между этими деревнями нет тропы.' };
+  if (!path) return { ok: false, error: _t('Между этими деревнями нет тропы.') };
   const a = viewVillage(inp.from, map), b = viewVillage(inp.to, map);
-  if (!a || !b) return { ok: false, error: 'Деревня ещё не основана.' };
+  if (!a || !b) return { ok: false, error: _t('Деревня ещё не основана.') };
   for (const r of RES_LIST) {
     const n = res[r.id] ?? 0; if (!n) continue;
-    if (n > a.give[r.id]) return { ok: false, error: `В «${a.name}» не хватает ресурса «${r.name}»: свободно ${a.give[r.id]}.` };
-    if (n > b.room[r.id]) return { ok: false, error: `В «${b.name}» не хватит места на складе: «${r.name}» — можно принять не больше ${b.room[r.id]}.` };
+    if (n > a.give[r.id]) return { ok: false, error: _t('В «{0}» не хватает ресурса «{1}»: свободно {2}.', a.name, r.name, a.give[r.id]) };
+    if (n > b.room[r.id]) return { ok: false, error: _t('В «{0}» не хватит места на складе: «{1}» — можно принять не больше {2}.', b.name, r.name, b.room[r.id]) };
   }
-  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: `В «${a.name}» нет столько воинов: ${unitName(k)} — доступно ${a.giveTroops[k] ?? 0}.` };
-  if (nTroops > b.roomPeople) return { ok: false, error: `В «${b.name}» негде расселить людей (свободного жилья: ${b.roomPeople}) — отправка дружины невозможна.` };
+  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: _t('В «{0}» нет столько воинов: {1} — доступно {2}.', a.name, unitName(k), a.giveTroops[k] ?? 0) };
+  if (nTroops > b.roomPeople) return { ok: false, error: _t('В «{0}» негде расселить людей (свободного жилья: {1}) — отправка дружины невозможна.', b.name, b.roomPeople) };
   const convoy: Convoy = { id: map.nextId, from: inp.from, to: inp.to, path, leg: 0, loaded: false, res, troops, units: {}, year: yearOf(map.clock) };
   writeMap({ convoys: [...map.convoys, convoy], nextId: map.nextId + 1 });
   return { ok: true, convoy };
@@ -343,12 +344,12 @@ function advanceDocs(docs: Doc[], map: MapState, fromOf: (sid: Sid) => number, t
 
 const notesOf = (sim: SimOut, d: VState): string[] => {
   const n: string[] = [];
-  if (sim.starved) n.push(sim.deaths ? `Голод: умерло жителей — ${sim.deaths}.` : 'Еды в обрез: жители голодают.');
-  if (sim.cold) n.push('Зимой не хватило дров — люди мёрзли.');
+  if (sim.starved) n.push(sim.deaths ? _t('Голод: умерло жителей — {0}.', sim.deaths) : _t('Еды в обрез: жители голодают.'));
+  if (sim.cold) n.push(_t('Зимой не хватило дров — люди мёрзли.'));
   const lost = RES_LIST.filter(r => sim.wasted[r.id] > 1).map(r => `${r.name} ${Math.round(sim.wasted[r.id])}`);
-  if (lost.length) n.push(`Склады переполнены, пропало: ${lost.join(', ')}.`);
-  if (sim.births) n.push(`Родилось жителей: ${sim.births}.`);
-  for (const nr of NAT_RES) if (d.eco && d.eco.reserve[nr] <= 0.5 && sim.taken[nr] > 0) n.push(`${nr === 'wood' ? 'Лес' : nr === 'stone' ? 'Каменные жилы' : 'Рудные жилы'} на землях деревни истощены.`);
+  if (lost.length) n.push(_t('Склады переполнены, пропало: {0}.', lost.join(', ')));
+  if (sim.births) n.push(_t('Родилось жителей: {0}.', sim.births));
+  for (const nr of NAT_RES) if (d.eco && d.eco.reserve[nr] <= 0.5 && sim.taken[nr] > 0) n.push(_t('{0} на землях деревни истощены.', nr === 'wood' ? _t('Лес') : nr === 'stone' ? _t('Каменные жилы') : _t('Рудные жилы')));
   return n;
 };
 
@@ -368,24 +369,24 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
   for (const c of map.convoys) {
     const src = byId.get(c.from);
     if (!c.loaded) {
-      if (!src) { notes.push('Обоз не вышел: деревня-отправитель недоступна.'); continue; }
+      if (!src) { notes.push(_t('Обоз не вышел: деревня-отправитель недоступна.')); continue; }
       // погрузка: берём, сколько есть (игрок мог потратить запас, пока обоз ждал)
       const load: Partial<Record<Res, number>> = {};
-      for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) notes.push(`Обозу не хватило: «${resName(r.id)}» (${villageName(c.from)}) — взято ${got} из ${want}.`); }
+      for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) notes.push(_t('Обозу не хватило: «{0}» ({1}) — взято {2} из {3}.', resName(r.id), villageName(c.from), got, want)); }
       const troops: Record<string, number> = {}, units: Record<string, unknown[]> = {};
       for (const k in c.troops) {
         const got = takeSoldiers(src, k, Math.min(c.troops[k], src.v.army[k] ?? 0));
         if (got.length) { troops[k] = got.length; units[k] = got; src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
       }
       c.res = load; c.troops = troops; c.units = units; c.loaded = true; src.dirty = true;
-      if (!Object.keys(load).length && !Object.keys(troops).length) { notes.push('Обоз ушёл пустым и вернулся — отменён.'); continue; }
+      if (!Object.keys(load).length && !Object.keys(troops).length) { notes.push(_t('Обоз ушёл пустым и вернулся — отменён.')); continue; }
     }
     const hopFrom = c.path[c.leg], hopTo = c.path[c.leg + 1]; c.leg += 1;
     const arrived = c.leg >= c.path.length - 1;
     const mv: MoveRep = { id: c.id, from: c.from, to: c.to, path: c.path, hopFrom, hopTo, res: { ...c.res }, troops: { ...c.troops }, arrived };
     if (arrived) {
       const dst = byId.get(c.to), home = byId.get(c.from);
-      if (!dst) { mv.note = 'Деревня назначения недоступна — обоз вернулся.'; if (home) giveBack(home, c); }
+      if (!dst) { mv.note = _t('Деревня назначения недоступна — обоз вернулся.'); if (home) giveBack(home, c); }
       else {
         const left = deliver(dst, c);
         if (left.note) mv.note = left.note;
@@ -415,16 +416,16 @@ function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; unit
   for (const r of RES_LIST) {
     const n = c.res[r.id] ?? 0; if (!n) continue;
     const free = Math.max(0, Math.floor(dst.v.cap[r.id] - dst.v.res[r.id])), take = Math.min(n, free);
-    dst.v.res[r.id] += take; if (take < n) { left[r.id] = n - take; parts.push(`«${resName(r.id)}» не поместилось: ${n - take}`); }
+    dst.v.res[r.id] += take; if (take < n) { left[r.id] = n - take; parts.push(_t('«{0}» не поместилось: {1}', resName(r.id), n - take)); }
   }
   let room = Math.max(0, dst.v.housing - dst.v.pop); const accept: unknown[] = [];
   for (const k in c.units) {
     const arr = c.units[k]; const take = Math.min(arr.length, room); room -= take;
     if (take > 0) { accept.push(...arr.slice(0, take)); dst.v.army[k] = (dst.v.army[k] ?? 0) + take; dst.v.pop += take; }
-    if (take < arr.length) { leftUnits[k] = arr.slice(take); parts.push(`негде расселить: ${unitName(k)} ×${arr.length - take}`); }
+    if (take < arr.length) { leftUnits[k] = arr.slice(take); parts.push(_t('негде расселить: {0} ×{1}', unitName(k), arr.length - take)); }
   }
   if (accept.length) placeSoldiers(dst, accept);
-  return { res: left, units: leftUnits, note: parts.length ? `Не всё доехало: ${parts.join('; ')} — остаток вернулся.` : undefined };
+  return { res: left, units: leftUnits, note: parts.length ? _t('Не всё доехало: {0} — остаток вернулся.', parts.join('; ')) : undefined };
 }
 function giveBack(home: Doc, c: Pick<Convoy, 'res' | 'units'>): void {
   for (const r of RES_LIST) { const n = c.res[r.id] ?? 0; if (n) home.v.res[r.id] = Math.min(Math.max(home.v.cap[r.id], home.v.res[r.id]), home.v.res[r.id] + n); }

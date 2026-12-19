@@ -21,6 +21,7 @@ import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePo
 import { createWaterfall } from './worldmap/waterfall';
 import { bootDone } from '../boot';
 import './worldmap.css';
+import { _t } from '../i18n';
 
 /* =====================================================================
    Карта земель Велеса — большая, живая, перетаскиваемая. Лёгкий экран (без three.js).
@@ -111,7 +112,7 @@ function ModalShell({ title, children, onClose, width = 520 }: { title: string; 
   return (
     <div data-ui className="vm-modal-bg wm-modal-bg" onClick={onClose}>
       <div className="vm-modal" style={{ width: `min(${width}px, 100%)` }} onClick={e => e.stopPropagation()}>
-        <div className="vm-modal-head"><h2>{title}</h2>{onClose && <button className="vm-x" onClick={onClose} aria-label="Закрыть">✕</button>}</div>
+        <div className="vm-modal-head"><h2>{title}</h2>{onClose && <button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button>}</div>
         <div className="vm-modal-body">{children}</div>
       </div>
     </div>
@@ -131,12 +132,12 @@ function NameDialog({ title, lead, onDone }: { title: string; lead: string; onDo
       <p className="wm-lead">{lead}</p>
       <form onSubmit={e => { e.preventDefault(); submit(); }}>
         <div className="wm-input-row">
-          <input ref={ref} className="wm-input" value={v} maxLength={24} placeholder="Как назовём град?" onChange={e => setV(e.target.value)} spellCheck={false} />
-          <button type="button" className="vm-cbtn dark wm-dice" title="Подсказать имя" onClick={idea}>🎲</button>
+          <input ref={ref} className="wm-input" value={v} maxLength={24} placeholder={_t('Как назовём град?')} onChange={e => setV(e.target.value)} spellCheck={false} />
+          <button type="button" className="vm-cbtn dark wm-dice" title={_t('Подсказать имя')} onClick={idea}>🎲</button>
         </div>
-        <div className="wm-namehint">Имя будет вписано на карту, а затем звучать в летописи вашего поселения.</div>
+        <div className="wm-namehint">{_t('Имя будет вписано на карту, а затем звучать в летописи вашего поселения.')}</div>
         <div style={{ textAlign: 'right', marginTop: 14 }}>
-          <button type="submit" className="vm-cbtn wm-ok" disabled={!ok}>Наречь этим именем</button>
+          <button type="submit" className="vm-cbtn wm-ok" disabled={!ok}>{_t('Наречь этим именем')}</button>
         </div>
       </form>
     </ModalShell>
@@ -268,14 +269,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const places = useMemo<Record<PlaceId, Place>>(() => {
     const has2 = hasSettlementSave('s2');
     return {
-      p1: { id: 'p1', kind: 'city', state: 'settled', name: map.s1Name ?? 'Первый Град', sub: 'Первый град', labeled: settled1, kicker: 'Первый град на землях Велеса', text: TEXT.p1, sid: 's1', action: 'Продолжить развитие града', hint: metaLine('s1') },
+      p1: { id: 'p1', kind: 'city', state: 'settled', name: map.s1Name ?? _t('Первый Град'), sub: _t('Первый град'), labeled: settled1, kicker: _t('Первый град на землях Велеса'), text: TEXT.p1, sid: 's1', action: _t('Продолжить развитие града'), hint: metaLine('s1') },
       p2: settled2
-        ? { id: 'p2', kind: 'city', state: 'settled', name: map.s2Name!, sub: 'Град у рощи', labeled: true, kicker: 'Град у рощи', text: TEXT.p2Done, sid: 's2', action: 'Вернуться в град', hint: metaLine('s2') }
-        : { id: 'p2', kind: 'city', state: 'open', name: 'Участок с рощей', sub: 'Земли для освоения', labeled: true, kicker: 'Земли для освоения', text: TEXT.p2Open, sid: 's2', action: has2 ? 'Вернуться в град' : 'Основать град', hint: has2 ? metaLine('s2') : 'Побывайте здесь — когда вы выйдете на карту, месту можно будет дать имя и сделать его градом. Дальше: договориться с Хозяином Рощи, разбить разбойников, посетить древнее капище.' },
-      p3: { id: 'p3', kind: 'city', state: 'locked', name: 'Тёмные скалы', sub: 'Путь к скалам', labeled: true, kicker: 'Тропа к скалам', text: TEXT.p3, hint: 'Заглушка: земли ещё не готовы к заселению — продолжение следует.' },
-      p4: { id: 'p4', kind: 'city', state: 'locked', name: 'Широкие поля', sub: 'Путь к полям', labeled: true, kicker: 'Тропа к полям', text: TEXT.p4, hint: 'Заглушка: земли ещё не готовы к заселению — продолжение следует.' },
-      mt: { id: 'mt', kind: 'landmark', state: 'known', name: 'Белый Хребет', sub: 'Весть от богов', labeled: true, kicker: 'Открыто на древнем капище', text: TEXT.mt, hint: 'Путь в горы закрыт — продолжение следует.' },
-      wf: { id: 'wf', kind: 'landmark', state: 'known', name: 'Гремучий Порог', sub: 'Водопад', labeled: true, kicker: 'Достопримечательность', text: TEXT.wf, hint: 'За водопадом лежат земли, куда ещё не ступала нога поселенца.', leftSide: true },
+        ? { id: 'p2', kind: 'city', state: 'settled', name: map.s2Name!, sub: _t('Град у рощи'), labeled: true, kicker: _t('Град у рощи'), text: TEXT.p2Done, sid: 's2', action: _t('Вернуться в град'), hint: metaLine('s2') }
+        : { id: 'p2', kind: 'city', state: 'open', name: _t('Участок с рощей'), sub: _t('Земли для освоения'), labeled: true, kicker: _t('Земли для освоения'), text: TEXT.p2Open, sid: 's2', action: has2 ? _t('Вернуться в град') : _t('Основать град'), hint: has2 ? metaLine('s2') : _t('Побывайте здесь — когда вы выйдете на карту, месту можно будет дать имя и сделать его градом. Дальше: договориться с Хозяином Рощи, разбить разбойников, посетить древнее капище.') },
+      p3: { id: 'p3', kind: 'city', state: 'locked', name: _t('Тёмные скалы'), sub: _t('Путь к скалам'), labeled: true, kicker: _t('Тропа к скалам'), text: TEXT.p3, hint: _t('Заглушка: земли ещё не готовы к заселению — продолжение следует.') },
+      p4: { id: 'p4', kind: 'city', state: 'locked', name: _t('Широкие поля'), sub: _t('Путь к полям'), labeled: true, kicker: _t('Тропа к полям'), text: TEXT.p4, hint: _t('Заглушка: земли ещё не готовы к заселению — продолжение следует.') },
+      mt: { id: 'mt', kind: 'landmark', state: 'known', name: _t('Белый Хребет'), sub: _t('Весть от богов'), labeled: true, kicker: _t('Открыто на древнем капище'), text: TEXT.mt, hint: _t('Путь в горы закрыт — продолжение следует.') },
+      wf: { id: 'wf', kind: 'landmark', state: 'known', name: _t('Гремучий Порог'), sub: _t('Водопад'), labeled: true, kicker: _t('Достопримечательность'), text: TEXT.wf, hint: _t('За водопадом лежат земли, куда ещё не ступала нога поселенца.'), leftSide: true },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map]);
@@ -708,14 +709,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   /** режим передачи: клик по точке — выбор града «откуда», затем «куда» */
   const pickTransfer = (id: PlaceId) => {
     const sid = places[id].state === 'settled' ? POINT_VILLAGE[id] : undefined;
-    if (!xfer || !sid || !liveV.includes(sid)) { note('Здесь нет града, с которым можно обмениваться.'); return; }
+    if (!xfer || !sid || !liveV.includes(sid)) { note(_t('Здесь нет града, с которым можно обмениваться.')); return; }
     if (xfer.step === 'from') {
-      if (!neighbors(sid).some(n => liveV.includes(n))) { note(`От «${villageName(sid)}» пока нет тропы к другому граду.`); return; }
+      if (!neighbors(sid).some(n => liveV.includes(n))) { note(_t('От «{0}» пока нет тропы к другому граду.', villageName(sid))); return; }
       setXfer({ step: 'to', from: sid }); markTouched();
       return;
     }
     if (sid === xfer.from) { setXfer({ step: 'from' }); return; }
-    if (!neighbors(xfer.from!).includes(sid)) { note('Между этими градами нет прямой тропы — выберите соседний.'); return; }
+    if (!neighbors(xfer.from!).includes(sid)) { note(_t('Между этими градами нет прямой тропы — выберите соседний.')); return; }
     const from = xfer.from!; setXfer(null); setSel(null);
     setDlg({ k: 'send', sid: from, to: sid, tab: 'cart', back: false });
   };
@@ -782,7 +783,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   };
   const nameDone = (name: string) => {
     if (needName1) setMap(writeMap({ s1Name: name }));
-    else if (needName2) { closeJournal('nameTalk:s2', `Назван: «${name}»`); setMap(writeMap({ s2Name: name })); }
+    else if (needName2) { closeJournal('nameTalk:s2', _t('Назван: «{0}»', name)); setMap(writeMap({ s2Name: name })); }
   };
   const marketTold = () => {
     const n = JOURNAL_NOTES.marketIntro;
@@ -814,7 +815,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       <SvgDefs />
       <div ref={worldRef} className="wm-world" style={{ backgroundImage: `url(${URLS.mini})` }}>
         {/* три ступени: HD → средняя → мини; если HD не декодировалась (слабый телефон/старый браузер), карта всё равно будет */}
-        <img ref={imgRef} className={`wm-img ${imgReady ? 'on' : ''}`} src={imgSrc} alt="Карта земель Велеса" draggable={false} decoding="async"
+        <img ref={imgRef} className={`wm-img ${imgReady ? 'on' : ''}`} src={imgSrc} alt={_t('Карта земель Велеса')} draggable={false} decoding="async"
           onLoad={e => {
             /* показываем только после декодирования: иначе браузер декодирует 6 Мп прямо во время проявления
                и карта дёргается на первые полсекунды */
@@ -874,23 +875,23 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       <div className="wm-grade" />
 
       {/* интерфейс */}
-      <button data-ui className="wm-ui wm-btn wm-back" onClick={onBack}><kbd>Esc</kbd> Назад</button>
+      <button data-ui className="wm-ui wm-btn wm-back" onClick={onBack}><kbd>Esc</kbd>  {_t('Назад')}</button>
 
-      <Journal entries={map.journal ?? []} names={{ s1: map.s1Name ?? 'Первый Град', s2: map.s2Name ?? 'Град у рощи' }} hide={!!card} />
+      <Journal entries={map.journal ?? []} names={{ s1: map.s1Name ?? _t('Первый Град'), s2: map.s2Name ?? _t('Град у рощи') }} hide={!!card} />
 
       <Treasury stats={stats} names={{ s1: map.s1Name, s2: map.s2Name }} hide={!!card && window.innerWidth <= 760} />
 
       <div data-ui className={`wm-ui wm-zoom ${card ? 'hide' : ''}`}>
-        <button className="wm-btn" title="Приблизить (+)" onClick={() => api.current?.zoomBy(1.4)}>+</button>
-        <button className="wm-btn" title="Отдалить (−)" onClick={() => api.current?.zoomBy(1 / 1.4)}>−</button>
-        <button className="wm-btn" title="К землям" onClick={() => { setSel(null); const f = introFocus(map); api.current?.flyTo(f.x, f.y, f.k); }}>⌂</button>
+        <button className="wm-btn" title={_t('Приблизить (+)')} onClick={() => api.current?.zoomBy(1.4)}>+</button>
+        <button className="wm-btn" title={_t('Отдалить (−)')} onClick={() => api.current?.zoomBy(1 / 1.4)}>−</button>
+        <button className="wm-btn" title={_t('К землям')} onClick={() => { setSel(null); const f = introFocus(map); api.current?.flyTo(f.x, f.y, f.k); }}>⌂</button>
       </div>
 
       <div data-ui className="wm-ui wm-nav">
         {visible.map(p => <button key={p.id} className={`wm-btn ${p.state}`} onClick={() => select(p.id)}><i />{p.name}</button>)}
       </div>
 
-      <div className={`wm-ui wm-hint ${touched || card || !idle ? 'off' : ''}`}>Зажмите кнопку мыши и тяните карту · Колесо — масштаб · WASD — движение</div>
+      <div className={`wm-ui wm-hint ${touched || card || !idle ? 'off' : ''}`}>{_t('Зажмите кнопку мыши и тяните карту · Колесо — масштаб · WASD — движение')}</div>
 
       <div data-ui className={`wm-ui wm-mini ${card ? 'hide' : ''}`} style={{ backgroundImage: `url(${URLS.mini})` }}
         onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); miniGo(e); }}
@@ -901,42 +902,42 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
       {card && !naming && (
         <div data-ui key={card.id} className={`wm-ui wm-card ${card.state} ${card.leftSide ? 'left' : ''}`}>
-          <button className="wm-btn wm-x" onClick={() => setSel(null)} aria-label="Закрыть">✕</button>
+          <button className="wm-btn wm-x" onClick={() => setSel(null)} aria-label={_t('Закрыть')}>✕</button>
           <div className="wm-kicker">{card.kicker}</div>
           <h2>{card.name}</h2>
           <p>{card.text}</p>
           {card.hint && <div className="wm-hintline">{card.hint}</div>}
-          {card.sid && needsYear(card.sid) && <div className="wm-hintline">⏳ Дорога займёт год: перед входом пройдёт «Конец года», и вы увидите, как изменились грады.</div>}
+          {card.sid && needsYear(card.sid) && <div className="wm-hintline">{_t('⏳ Дорога займёт год: перед входом пройдёт «Конец года», и вы увидите, как изменились грады.')}</div>}
           <div className="wm-card-actions">
-            {card.sid ? <button className="wm-btn primary" onClick={() => go(card.sid!)}>{card.action}</button> : <button className="wm-btn" disabled={card.state === 'locked'} onClick={() => setSel(null)}>{card.state === 'locked' ? 'Путь закрыт' : 'Закрыть'}</button>}
+            {card.sid ? <button className="wm-btn primary" onClick={() => go(card.sid!)}>{card.action}</button> : <button className="wm-btn" disabled={card.state === 'locked'} onClick={() => setSel(null)}>{card.state === 'locked' ? _t('Путь закрыт') : _t('Закрыть')}</button>}
           </div>
         </div>
       )}
 
-      {tipMarket && <DialogueBox who="peasant" kicker="Первый град" z={95} bottom={28}
+      {tipMarket && <DialogueBox who="peasant" kicker={_t('Первый град')} z={95} bottom={28}
         text={MARKET_TALK.map}
-        options={[{ label: 'Построим рынок на берегу', onPick: marketTold }]} />}
-      {needName1 && <NameDialog title="Имя первого града" lead="Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса." onDone={nameDone} />}
-      {needName2 && <NameDialog title="Имя нового града" lead={map.s2Won ? "Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя." : "Мы побывали на землях у рощи — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. Новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть."} onDone={nameDone} />}
+        options={[{ label: _t('Построим рынок на берегу'), onPick: marketTold }]} />}
+      {needName1 && <NameDialog title={_t('Имя первого града')} lead={_t('Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса.')} onDone={nameDone} />}
+      {needName2 && <NameDialog title={_t('Имя нового града')} lead={map.s2Won ? _t('Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя.') : _t('Мы побывали на землях у рощи — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. Новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть.')} onDone={nameDone} />}
 
       {loaded && map.tutorialDone && !naming && (
         <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} onTransfer={startTransfer} transferOn={!!xfer} />
       )}
       {xfer && !anim && <TransferBanner step={xfer.step} from={xfer.from} note={xfer.note} onCancel={() => setXfer(null)} />}
-      {anim && <div className="wm-yearbanner" key={anim.toClock}><span>Конец года</span><b>Год {yearOf(anim.fromClock)} → {yearOf(anim.toClock)}</b></div>}
+      {anim && <div className="wm-yearbanner" key={anim.toClock}><span>{_t('Конец года')}</span><b>{_t('Год')} {yearOf(anim.fromClock)} → {yearOf(anim.toClock)}</b></div>}
       {dlg?.k === 'village' && !anim && <VillageWindow sid={dlg.sid} place={places[VILLAGE_POINT[dlg.sid]]} map={map} onClose={closeVillage} onTransfer={tab => setDlg({ k: 'send', sid: dlg.sid, tab, back: true })} onEnter={() => { setDlg(null); setSel(null); go(dlg.sid); }} refresh={refreshWorld} travel={needsYear(dlg.sid)} />}
       {dlg?.k === 'send' && <TransferDialog from={dlg.sid} to={dlg.to} tab={dlg.tab} onClose={() => setDlg(dlg.back ? { k: 'village', sid: dlg.sid } : null)}
         onDone={() => {
           refreshWorld();
           if (dlg.back) { setDlg({ k: 'village', sid: dlg.sid }); return; }
           /* пришли из режима «Передача» — остаёмся в нём: можно сразу отправить ещё одну поставку из другого града */
-          setDlg(null); setXfer({ step: 'from' }); note('Поставка добавлена в очередь. Выберите следующий град «откуда» или нажмите «Отмена».');
+          setDlg(null); setXfer({ step: 'from' }); note(_t('Поставка добавлена в очередь. Выберите следующий град «откуда» или нажмите «Отмена».'));
         }} />}
       <DeliveryQueue map={map} hide={!!card || !!naming || !!dlg || !!report || !!anim} onCancel={id => { cancelConvoy(id); refreshWorld(); }} />
       {dlg?.k === 'help' && <HelpModal sid={dlg.sid} onClose={() => setDlg(null)} onEnter={() => { setDlg(null); go(dlg.sid); }} />}
-      {report && <ReportModal report={report} onClose={closeReport} nextLabel={afterReport.current ? `Войти в «${villageName(afterReport.current)}»` : undefined} />}
+      {report && <ReportModal report={report} onClose={closeReport} nextLabel={afterReport.current ? _t('Войти в «{0}»', villageName(afterReport.current)) : undefined} />}
 
-      <div className="wm-loader"><span>Земли Велеса…</span></div>
+      <div className="wm-loader"><span>{_t('Земли Велеса…')}</span></div>
       <div className="wm-fade" />
     </div>
   );

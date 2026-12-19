@@ -4,6 +4,7 @@ import {
   BEAST_SWING, DEATH_FEMALE, DEATH_MALE, FLY_FEMALE, FLY_MALE, HEAVY_SWINGS, NORMAL_SWINGS, SHOT_FEMALE, SHOT_MALE, TUNING,
   type SwingClip,
 } from './clips';
+import { _t } from '../i18n';
 
 /* =====================================================================
    БОЕВАЯ СИСТЕМА (переносимый модуль).
@@ -145,7 +146,7 @@ function startSwing(h: CombatHost, u: Unit, t: Unit, partner: Unit | null) {
   c.plan = { target: t, clip, name, L, hits, launch, finisher, ranged: false, rest, D };
   c.phase = 'swing'; c.t = 0; c.hitIdx = 0; c.lastClip = clip?.id ?? ''; c.stats.swings++; c.n++;
   if (rig && clip) rig.playClip(clip.clip, { from: clip.from, to: clip.to, ts: clip.ts, fade: 0.18, rootK: clip.rootK });
-  h.log(`${u.def.name} → ${t.def.name}: ${name}${finisher ? ' (тяжёлый)' : ''}${launch ? ' ⇢ отлёт' : ''}, ≈${D.toFixed(0)} урона`, u.team);
+  h.log(_t('{0} → {1}: {2}{3}{4}, ≈{5} урона', u.def.name, t.def.name, name, finisher ? _t(' (тяжёлый)') : '', launch ? _t(' ⇢ отлёт') : '', D.toFixed(0)), u.team);
 }
 
 function startShot(h: CombatHost, u: Unit, t: Unit) {
@@ -157,7 +158,7 @@ function startShot(h: CombatHost, u: Unit, t: Unit) {
   c.plan = { target: t, clip: rig ? clip : null, name: clip.id, L, hits: [{ at, dmg: perHit }], launch: false, finisher: false, ranged: true, rest: Math.max(0.15, u.def.cd - L), D: perHit };
   c.phase = 'swing'; c.t = 0; c.hitIdx = 0; c.stats.swings++;
   if (rig) rig.playClip(clip.clip, { from: clip.from, to: clip.to, ts: clip.ts, fade: 0.15 });
-  h.log(`${u.def.name} стреляет в ${t.def.name} (${clip.id})`, u.team);
+  h.log(_t('{0} стреляет в {1} ({2})', u.def.name, t.def.name, clip.id), u.team);
 }
 
 /* ---------------- попадание, смерть, отлёт ---------------- */
@@ -195,7 +196,7 @@ export function die(h: CombatHost, u: Unit, killer: Unit | null, launch: boolean
     u.parts.rig!.playClip(name, { ts: 1.35, fade: 0.08, hold: true });
   } else { c.fall = 0.001; c.fallDir = h.rand() < 0.5 ? 1 : -1; }
   if (launch) h.dust(u.x, u.y + 0.1, u.z, 8);
-  h.log(`✖ ${u.def.name} ${u.team === 'player' ? '(наш)' : ''} погиб${killer ? ` от ${killer.def.name}` : ''} — ${name}${launch ? ', отлёт' : ''}`, 'sys');
+  h.log(_t('✖ {0} {1} погиб{2} — {3}{4}', u.def.name, u.team === 'player' ? _t('(наш)') : '', killer ? _t(' от {0}', killer.def.name) : '', name, launch ? _t(', отлёт') : ''), 'sys');
   h.onKill?.(u, killer);
 }
 
@@ -211,7 +212,7 @@ export function knockDown(h: CombatHost, u: Unit, att: Unit | null) {
   } else { c.flyT = 0.4; c.fall = 0.001; c.fallDir = h.rand() < 0.5 ? 1 : -1; }
   c.downT = rr(h, TUNING.downTime);
   h.dust(u.x, u.y + 0.1, u.z, 6);
-  h.log(`↯ ${u.def.name} сбит с ног`, 'sys');
+  h.log(_t('↯ {0} сбит с ног', u.def.name), 'sys');
 }
 
 /* ---------------- покадровое обновление ---------------- */

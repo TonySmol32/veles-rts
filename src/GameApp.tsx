@@ -31,6 +31,7 @@ import { SB_KEY, isSbMap, type SbMap } from './game/sandboxInfo';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
 import { isDialogOpen } from './ui/dialog';
 import { showMarketIntro, syncGlobalUnlocks } from './game/story';
+import { _t } from './i18n';
 
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
@@ -47,7 +48,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   useEffect(() => {
     try {
       sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT_KEY); sessionStorage.removeItem(SID_KEY); sessionStorage.removeItem(SB_KEY);
-      if (sessionStorage.getItem(FAIL_KEY)) { sessionStorage.removeItem(FAIL_KEY); g.notify('Не удалось загрузить сохранение — начата новая игра', 'warn', true); }
+      if (sessionStorage.getItem(FAIL_KEY)) { sessionStorage.removeItem(FAIL_KEY); g.notify(_t('Не удалось загрузить сохранение — начата новая игра'), 'warn', true); }
     } catch { /* ignore */ }
   }, [g]);
   useEffect(() => { g.tut?.start(); }, [g]);
@@ -75,7 +76,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
     if (!loadId && !sb) resetWorldProgress(); // новая игра начинается с обучения, карта мира и оба града — с нуля
     try { if (loadId) { sessionStorage.setItem(LOAD_KEY, loadId); sessionStorage.removeItem(NEW_KEY); } else { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.removeItem(LOAD_KEY); if (sb) { sessionStorage.setItem(SB_KEY, sb); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } } } catch { /* ignore */ }
     // страница сейчас перезагрузится — показываем ту же заставку, что и на входе, чтобы не было пустого экрана
-    bootHold(loadId ? 'Загружаем поселение…' : 'Начинаем новую партию…');
+    bootHold(loadId ? _t('Загружаем поселение…') : _t('Начинаем новую партию…'));
     location.reload();
   };
   const onNew = () => {
@@ -108,7 +109,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
   return (
     <div className={`hud-root absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
       {g.tut?.cinematic ? null : g.uiHidden ? (
-        <button className="ui-restore pointer-events-auto" title="Показать интерфейс (U)" onClick={() => g.toggleUi()}><Eye size={17} /></button>
+        <button className="ui-restore pointer-events-auto" title={_t('Показать интерфейс (U)')} onClick={() => g.toggleUi()}><Eye size={17} /></button>
       ) : mobile ? (
         <MobileHud g={g} parties={parties} onMenu={openMenu}
           onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} />
@@ -122,10 +123,10 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
             <AttackAlert g={g} />
             {cardEv && g.started && !talkEv && <EventCard g={g} ev={cardEv} />}
-            {g.paused && g.started && !g.over && !ev && <div className="panel panel-slim px-6 py-1.5 font-title text-xl text-amber-200 tracking-[.3em]">ПАУЗА</div>}
+            {g.paused && g.started && !g.over && !ev && <div className="panel panel-slim px-6 py-1.5 font-title text-xl text-amber-200 tracking-[.3em]">{_t('ПАУЗА')}</div>}
           </div>
           {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><PlacementBanner g={g} /></div>}
-          {g.input.attackMode && <div className="absolute left-1/2 -translate-x-1/2 panel panel-slim px-4 py-2 text-sm text-red-300 font-semibold" style={{ bottom: DOCK_H + 18 }}>⚔ Атака-марш: кликните ЛКМ по цели на карте (ПКМ — отмена)</div>}
+          {g.input.attackMode && <div className="absolute left-1/2 -translate-x-1/2 panel panel-slim px-4 py-2 text-sm text-red-300 font-semibold" style={{ bottom: DOCK_H + 18 }}>{_t('⚔ Атака-марш: кликните ЛКМ по цели на карте (ПКМ — отмена)')}</div>}
           <div className="absolute bottom-0 inset-x-0 p-2 flex items-end justify-between gap-2">
             <div className="flex flex-col gap-1.5 w-[238px] shrink-0">
               <SpeedStrip g={g} />
@@ -145,7 +146,7 @@ function Hud({ g, resume }: { g: Game; resume: boolean }) {
       {g.over && <EndScreen g={g} />}
       {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
         onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}
-        onHome={MAPCFG.sandbox && g.started ? () => { autosave(g); autosaveGuard.off = true; bootHold('Возвращаемся в меню…'); location.reload(); } : undefined}
+        onHome={MAPCFG.sandbox && g.started ? () => { autosave(g); autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); } : undefined}
         onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
       {g.mapPrompt && g.sid && <ReturnToMapDialog g={g} />}
     </div>
@@ -196,7 +197,7 @@ export default function GameApp() {
       if (!loadId) initCalendar(g); // новая партия: год в поселении берётся из календаря мира
       if (loadId) { // продолжаем сохранённую партию: мир уже построен — накладываем сохранение поверх
         const data = boot.data;
-        try { if (!data) throw new Error('сохранение не найдено или повреждено'); applySave(g, data); setResumed(true); }
+        try { if (!data) throw new Error(_t('сохранение не найдено или повреждено')); applySave(g, data); setResumed(true); }
         catch (e) { console.error('Не удалось применить сохранение', e); failed = true; }
       }
       if (!failed && !loadId && boot.sandbox) { g.started = true; g.paused = false; setResumed(true); } // песочница: сразу в игру, без брифинга
@@ -228,7 +229,7 @@ export default function GameApp() {
       <div ref={ref} className="absolute inset-0" />
       {game && <Hud g={game} resume={resumed} />}
       <FpsCounter g={game} />
-      {(!ready || !game || !shown) && !err && <Loading prog={prog} text={ready ? 'Создаём мир…' : 'Начинаем приключение…'} />}
+      {(!ready || !game || !shown) && !err && <Loading prog={prog} text={ready ? _t('Создаём мир…') : _t('Начинаем приключение…')} />}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}
     </div>
   );

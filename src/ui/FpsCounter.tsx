@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { settings, onSettings } from '../game/settings';
 import type { Game } from '../game/game';
+import { _t } from '../i18n';
 
 /* ВРЕМЕННО: счётчик FPS для проверки производительности.
    Как убрать: удалить этот файл и строку <FpsCounter g={game} /> в GameApp.tsx — больше ничего трогать не нужно.
@@ -25,8 +26,8 @@ function FpsView({ g }: { g: Game | null }) {
         const inf = g?.renderer.info.render;
         const paused = !g || g.hideScene;
         el.innerHTML = `<b style="color:${col};font-size:13px">${fps.toFixed(0)} FPS</b>`
-          + `<span> · ${(acc / frames).toFixed(1)} мс</span><span style="opacity:.7"> · макс ${worst.toFixed(0)}</span>`
-          + (paused || !inf ? '<span style="opacity:.6"> · меню</span>' : `<span style="opacity:.7"> · ${inf.calls} dc · ${(inf.triangles / 1000).toFixed(0)}k △ · ×${g!.renderer.getPixelRatio().toFixed(2)}</span>`);
+          + _t('<span> · {0} мс</span><span style="opacity:.7"> · макс {1}</span>', (acc / frames).toFixed(1), worst.toFixed(0))
+          + (paused || !inf ? _t('<span style="opacity:.6"> · меню</span>') : `<span style="opacity:.7"> · ${inf.calls} dc · ${(inf.triangles / 1000).toFixed(0)}k △ · ×${g!.renderer.getPixelRatio().toFixed(2)}</span>`);
       }
       frames = 0; acc = 0; worst = 0; t0 = now;
     };

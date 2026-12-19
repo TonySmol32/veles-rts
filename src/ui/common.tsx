@@ -8,6 +8,7 @@ import { RES_LIST, type Cost, type Res } from '../game/defs';
    и сам подставляет адрес с учётом base ('./' — работает и на GitHub Pages).
    Тот же список читает imageWarmup.ts и скачивает портреты заранее, ещё до первого показа. */
 import { PORTRAITS } from '../game/portraits';
+import { _t } from '../i18n';
 const { woman, woodcutter, hunter, druzhinnik, volkhv, bogatyr, leshy, wolf, bear, bandit } = PORTRAITS;
 
 /** Полная подписка: перерисовка при каждом «пульсе» интерфейса (4 раза в секунду) и при явном g.emit(). Для окон, которые открыты редко и целиком живые. */
@@ -81,7 +82,7 @@ export function ResIcon({ r, size = 18 }: { r: Res; size?: number }) {
 
 export function CostRow({ cost, g, size = 14 }: { cost: Cost; g: Game; size?: number }) {
   const ks = Object.keys(cost) as Res[];
-  if (!ks.length) return <span className="text-xs text-emerald-300">Бесплатно</span>;
+  if (!ks.length) return <span className="text-xs text-emerald-300">{_t('Бесплатно')}</span>;
   return (
     <span className="inline-flex flex-wrap gap-x-2 gap-y-0.5">
       {ks.map(k => {
@@ -135,7 +136,7 @@ export function ModalShell({ title, icon, onClose, children, width = 760, footer
         <div className="flex items-center gap-2 px-5 py-2.5 border-b border-[#e8c26a]/15">
           {icon}
           <div className="font-title text-xl text-amber-200 flex-1 leading-none">{title}</div>
-          <button className="btn !p-1 !min-w-[32px]" onClick={onClose} title="Закрыть (Esc)">✕</button>
+          <button className="btn !p-1 !min-w-[32px]" onClick={onClose} title={_t('Закрыть (Esc)')}>✕</button>
         </div>
         <div className="overflow-y-auto px-5 py-4 flex-1">{children}</div>
         {footer && <div className="px-5 py-2.5 border-t border-[#e8c26a]/15">{footer}</div>}

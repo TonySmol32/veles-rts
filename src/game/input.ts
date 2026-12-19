@@ -12,6 +12,7 @@ import { sfx } from './sfx';
 import { settings } from './settings';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
 import { SelShapes, SHAPE_OF } from './selshapes';
+import { _t, plural } from '../i18n';
 
 const ghostOk = new THREE.MeshStandardMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.55, emissive: 0x2a8a3a, emissiveIntensity: 0.6, depthWrite: false });
 const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff6a5a, transparent: true, opacity: 0.55, emissive: 0x8a2a1a, emissiveIntensity: 0.6, depthWrite: false });
@@ -150,7 +151,7 @@ export class Input {
   /** Табличка «Идол Велеса» над идолом: появляется по клику, следует за идолом при движении камеры, гаснет через ~5 с или при снятии выделения. */
   showIdolLabel(zi: number) {
     if (!this.idolEl) {
-      const el = document.createElement('div'); el.className = 'idol-label'; el.innerHTML = '<div class="idol-plate"><i></i><span>Идол Велеса</span><i></i></div>';
+      const el = document.createElement('div'); el.className = 'idol-label'; el.innerHTML = _t('<div class="idol-plate"><i></i><span>Идол Велеса</span><i></i></div>');
       this.g.floatLayer.appendChild(el); this.idolEl = el;
     }
     const plate = this.idolEl.firstElementChild as HTMLElement;
@@ -191,7 +192,7 @@ export class Input {
   /** Кнопка «Все войска»: выделить всех боевых юнитов; повторное нажатие — камера к войску. */
   selectArmy() {
     const g = this.g, army = g.units.filter(u => !u.dead && u.isSoldier);
-    if (!army.length) { g.notify('У вас пока нет воинов', 'warn'); return; }
+    if (!army.length) { g.notify(_t('У вас пока нет воинов'), 'warn'); return; }
     if (this.selUnits.length === army.length && army.every(u => u.selected)) {
       let x = 0, z = 0; for (const u of army) { x += u.x; z += u.z; }
       g.centerOn(x / army.length, z / army.length); return;
@@ -226,7 +227,7 @@ export class Input {
   startPlacing(id: string) {
     this.cancelPlacing();
     const def = BDEFS[id]; if (!def) return;
-    if (!this.g.tut && !this.g.isUnlocked(id)) { this.g.notify('Эта постройка пока недоступна', 'warn'); return; }
+    if (!this.g.tut && !this.g.isUnlocked(id)) { this.g.notify(_t('Эта постройка пока недоступна'), 'warn'); return; }
     const lim = this.g.uniqueMsg(id); if (lim) { this.g.notify(lim, 'warn'); return; } // рынок: второй строить нельзя
     if (this.g.tut) this.placeRot = 0;
     this.placing = def; this.attackMode = false; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
@@ -303,23 +304,23 @@ export class Input {
   check(def: BDef, cx: number, cz: number): string | null {
     const g = this.g, [w, h] = this.footprint(def);
     if (g.tut) { const te = g.tut.placementError(def, cx, cz); if (te) return te; }
-    if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return 'За пределами карты';
+    if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return _t('За пределами карты');
     const once = g.uniqueMsg(def.id); if (once) return once;
     let zone = -1, hmin = 99, hmax = -99;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const idx = (cz + j) * GW + cx + i;
-      if (!g.world.landGrid[idx]) return 'Здесь вода';
-      if (g.world.block[idx]) return 'Здесь нельзя строить (скалы, преграда)';
-      if (g.occ[idx]) return 'Место занято';
+      if (!g.world.landGrid[idx]) return _t('Здесь вода');
+      if (g.world.block[idx]) return _t('Здесь нельзя строить (скалы, преграда)');
+      if (g.occ[idx]) return _t('Место занято');
       const zi = g.world.zoneGrid[idx];
-      if (zone < 0) zone = zi; else if (zone !== zi) return 'Нельзя строить через границу района';
+      if (zone < 0) zone = zi; else if (zone !== zi) return _t('Нельзя строить через границу района');
       const hh = g.world.heightAt((cx + i + 0.5) * CS, (cz + j + 0.5) * CS); hmin = Math.min(hmin, hh); hmax = Math.max(hmax, hh);
     }
-    if (hmax - hmin > 2.4) return 'Слишком крутой склон';
-    if (g.zones[zone].owner !== 1) return 'Район не ваш — сначала захватите его';
+    if (hmax - hmin > 2.4) return _t('Слишком крутой склон');
+    if (g.zones[zone].owner !== 1) return _t('Район не ваш — сначала захватите его');
     if (!def.wall && !def.gate) {
       const n = g.buildings.filter(b => b.zone === zone && !b.def.wall && !b.def.gate && !b.dead && b.type !== 'townhall').length + (zone === 0 ? 0 : 0);
-      if (n >= ZONES[zone].slots) return `В районе нет свободных мест (${ZONES[zone].slots})`;
+      if (n >= ZONES[zone].slots) return _t('В районе нет свободных мест ({0})', ZONES[zone].slots);
     }
     const x = (cx + w / 2) * CS, z = (cz + h / 2) * CS;
     if (def.needs) {
@@ -336,9 +337,9 @@ export class Input {
         case 'flowers': ok = ZONES[zone].flowers; break;
         default: ok = true;
       }
-      if (!ok) return def.shoreZone ? 'Рынок строится только в районе побережья' : `${NEED_TEXT[def.needs]} (район «${ZONES[zone].name}»)`;
+      if (!ok) return def.shoreZone ? _t('Рынок строится только в районе побережья') : _t('{0} (район «{1}»)', NEED_TEXT[def.needs], ZONES[zone].name);
     }
-    if (!g.canAfford(def.cost)) return 'Не хватает ресурсов';
+    if (!g.canAfford(def.cost)) return _t('Не хватает ресурсов');
     return null;
   }
   updateGhost() {
@@ -372,12 +373,12 @@ export class Input {
     if (!p) return;
     const hit = grid.nearest(p.x, p.z, ownedChain, SNAP_R);
     this.wallPick = null;
-    if (!hit) { fail(`${def.gate ? 'Ворота ставятся' : 'Частокол строится'} только на границе вашего района — наведите курсор на золотую линию`, false); return; }
+    if (!hit) { fail(_t('{0} только на границе вашего района — наведите курсор на золотую линию', def.gate ? _t('Ворота ставятся') : _t('Частокол строится')), false); return; }
     const c = hit.c;
     // какие звенья затрагивает этот клик
     let slots: number[];
     if (def.gate) {
-      if (c.n < 2) { fail('Этот участок границы слишком короткий для ворот'); return; }
+      if (c.n < 2) { fail(_t('Этот участок границы слишком короткий для ворот')); return; }
       const j = c.closed ? grid.wrap(c, Math.round(hit.s / c.segL)) : Math.min(c.n - 1, Math.max(1, Math.round(hit.s / c.segL)));
       slots = [grid.wrap(c, j - 1), grid.wrap(c, j)];
     } else {
@@ -394,24 +395,24 @@ export class Input {
       const ob = g.wallSlots.get(slotKey(c.idx, k));
       if (!ob) { fresh.push(k); continue; }
       if (!def.gate) continue; // частокол: звено уже построено — просто часть сплошной линии
-      if (ob.def.gate) err = 'Здесь уже стоят ворота'; else { if (!replace.includes(ob)) replace.push(ob); fresh.push(k); }
+      if (ob.def.gate) err = _t('Здесь уже стоят ворота'); else { if (!replace.includes(ob)) replace.push(ob); fresh.push(k); }
     }
     if (!def.gate && !fresh.length) {
       // кликнув по уже построенному звену, можно продолжить стену от него
       this.wallPick = { chain: c.idx, k: slots[slots.length - 1] };
-      err = 'Здесь уже стоит ограда — кликните, чтобы продолжить стену от этого звена';
+      err = _t('Здесь уже стоит ограда — кликните, чтобы продолжить стену от этого звена');
     }
     // геометрия, свободно ли место, хватает ли ресурсов
     const geos = def.gate ? [grid.geo(c, slots[0], 2, owned)] : fresh.map(k => grid.geo(c, k, 1, owned));
     if (!err) for (const geo of geos) {
-      if (!g.world.landGrid[Math.floor(geo.z / CS) * GW + Math.floor(geo.x / CS)]) { err = 'Здесь вода'; break; }
-      for (const idx of geo.cells) { const o = g.occ[idx]; if (!o) continue; const ob = g.buildingById(o); if (ob && !ob.def.wall && !ob.def.gate) { err = 'Рядом стоит здание — место занято'; break; } }
+      if (!g.world.landGrid[Math.floor(geo.z / CS) * GW + Math.floor(geo.x / CS)]) { err = _t('Здесь вода'); break; }
+      for (const idx of geo.cells) { const o = g.occ[idx]; if (!o) continue; const ob = g.buildingById(o); if (ob && !ob.def.wall && !ob.def.gate) { err = _t('Рядом стоит здание — место занято'); break; } }
       if (err) break;
     }
     const cost: Cost = {}; const mul = def.gate ? 1 : fresh.length;
     for (const r in def.cost) cost[r as Res] = (def.cost[r as Res] ?? 0) * mul;
     const costText = Object.entries(cost).map(([r, v]) => `${v} ${RES_NAME[r as Res].toLowerCase()}`).join(', ');
-    if (!err && !g.canAfford(cost)) err = def.gate ? `Не хватает ресурсов (нужно: ${costText})` : `Не хватает ресурсов на ${fresh.length} ${fresh.length === 1 ? 'звено' : fresh.length < 5 ? 'звена' : 'звеньев'} (нужно: ${costText})`;
+    if (!err && !g.canAfford(cost)) err = def.gate ? _t('Не хватает ресурсов (нужно: {0})', costText) : _t('Не хватает ресурсов на {0} {1} (нужно: {2})', fresh.length, plural(fresh.length, [_t('звено'), _t('звена'), _t('звеньев')], ['segment', 'segments']), costText);
     // призраки: по одному на каждое новое звено, вдоль границы
     for (let i = 0; i < this.wallGhosts.length; i++) {
       const m = this.wallGhosts[i], geo = geos[i];
@@ -423,7 +424,7 @@ export class Input {
       m.scale.set(Math.min(1.4, Math.max(0.7, geo.len / (def.gate ? 4 : 2))), 1, 1);
     }
     this.wallPlan = err ? null : { chain: c.idx, fresh, replace, cost, first: slots[0], lastK: slots[slots.length - 1] };
-    this.wallInfo = !def.gate && !fresh.length ? '' : def.gate ? `Ворота · ${costText}${replace.length ? ' · заменят частокол' : ''}` : `Звеньев: ${fresh.length} · ${costText}`;
+    this.wallInfo = !def.gate && !fresh.length ? '' : def.gate ? _t('Ворота · {0}{1}', costText, replace.length ? _t(' · заменят частокол') : '') : _t('Звеньев: {0} · {1}', fresh.length, costText);
     this.placeOk = !err; this.placeMsg = err ?? '';
     this.setGhostMat(err ? ghostBad : ghostOk);
   }
@@ -466,7 +467,7 @@ export class Input {
     const target = this.pickUnit(sx, sy, u => u.team !== 'player');
     if (target && sold.length) {
       if (target.kind === 'leshy' && g.flags.leshy !== 'hostile' && g.flags.leshy !== 'dead') {
-        g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; target.flags.hostile = true; g.notify('Вы напали на Хозяина Рощи! Лес гневается!', 'bad');
+        g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; target.flags.hostile = true; g.notify(_t('Вы напали на Хозяина Рощи! Лес гневается!'), 'bad');
       }
       sold.forEach(u => orderAttack(g, u, target));
       vill.forEach(u => { u.ws = 'seek'; });
@@ -490,7 +491,7 @@ export class Input {
       }
       if (b.type === 'townhall' && vill.some(u => u.job)) {
         vill.forEach(u => { g.unassign(u); orderMove(g, u, b.door.x + (Math.random() - 0.5) * 4, b.door.z + 1 + Math.random() * 2); });
-        g.notify('Жители вернулись в Градницу и снова свободны', 'info'); return;
+        g.notify(_t('Жители вернулись в Градницу и снова свободны'), 'info'); return;
       }
       if (b.done && b.def.prof && vill.length) {
         let ok = 0, full = 0;
@@ -498,8 +499,8 @@ export class Input {
           if (u.job === b) continue;
           if (g.assign(u, b)) ok++; else full++;
         }
-        if (ok) { g.notify(`${ok} жител${ok === 1 ? 'ь' : 'ей'} теперь работает: ${b.def.name}`, 'good'); this.pulse(b.x, b.z, 0x7dff9a); sfx.onCommand(vill, 'work'); }
-        else if (full) g.notify(`${b.def.name}: нет свободных мест (${b.workers.length}/${b.slots})`, 'warn');
+        if (ok) { g.notify(ok === 1 ? _t('1 житель теперь работает: {0}', b.def.name) : _t('{0} жителей теперь работают: {1}', ok, b.def.name), 'good'); this.pulse(b.x, b.z, 0x7dff9a); sfx.onCommand(vill, 'work'); }
+        else if (full) g.notify(_t('{0}: нет свободных мест ({1}/{2})', b.def.name, b.workers.length, b.slots), 'warn');
         sold.forEach(u => orderMove(g, u, b.door.x + Math.random() * 3, b.door.z + 1));
         return;
       }
@@ -528,7 +529,7 @@ export class Input {
     this.g.waves.push({ m, t: 1.9, max: 1.2, z: -1 });
   }
   stop() { for (const u of this.selUnits) if (u.team === 'player') { u.path = []; u.order = { type: 'none' }; u.target = null; u.home = { x: u.x, z: u.z }; u.stance = 'aggr'; if (u.kind === 'villager') u.ws = 'seek'; } }
-  hold() { for (const u of this.selUnits) if (u.team === 'player' && u.kind !== 'villager') { u.path = []; u.order = { type: 'none' }; u.target = null; u.home = { x: u.x, z: u.z }; u.stance = 'hold'; } this.g.notify('Воины держат позицию', 'info'); this.g.emit(); }
+  hold() { for (const u of this.selUnits) if (u.team === 'player' && u.kind !== 'villager') { u.path = []; u.order = { type: 'none' }; u.target = null; u.home = { x: u.x, z: u.z }; u.stance = 'hold'; } this.g.notify(_t('Воины держат позицию'), 'info'); this.g.emit(); }
   toggleAttackMove() { if (this.selUnits.some(u => u.isSoldier)) { this.attackMode = !this.attackMode; this.g.emit(); } }
 
   /* ---------- события мыши ---------- */

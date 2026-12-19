@@ -12,6 +12,7 @@ import { canTorch, TORCH_RANGE } from './burn';
 import { towerArcherAI } from './camp';
 import { opt } from './perf';
 import type { Unit as UnitT } from './entities';
+import { _t } from '../i18n';
 
 const rnd = Math.random;
 /** Кандидаты в соседи: из пространственной сетки (окно x ± r) либо — в «прежнем» режиме — весь список юнитов. Точную проверку расстояния делает вызывающий код. */
@@ -464,7 +465,7 @@ function workerAI(g: Game, u: Unit, dt: number) {
         const s = u.site;
         if (s && dist(u.x, u.z, s.x, s.z) > 3.5) { u.repath -= dt; if (u.repath <= 0) { moveTo(g, u, s.x, s.z); u.repath = 1.5; if (!u.path.length) { u.ws = 'wait'; u.wt = 2; } } return; }
         u.ws = 'gather'; u.wt = u.site?.time ?? 6;
-        if (b.type === 'craft') { if (g.res.wood < 2 || g.res.iron < 1) { u.ws = 'wait'; u.wt = 3; b.stallMsg = 'Не хватает дерева или железа'; return; } b.stallMsg = ''; g.addRes('wood', -2, undefined, undefined, 'craft'); g.addRes('iron', -1, undefined, undefined, 'craft'); }
+        if (b.type === 'craft') { if (g.res.wood < 2 || g.res.iron < 1) { u.ws = 'wait'; u.wt = 3; b.stallMsg = _t('Не хватает дерева или железа'); return; } b.stallMsg = ''; g.addRes('wood', -2, undefined, undefined, 'craft'); g.addRes('iron', -1, undefined, undefined, 'craft'); }
       }
       return;
     }
@@ -494,7 +495,7 @@ function sentryAI(g: Game, u: Unit, b: Building, dt: number) {
   if (d <= 2.2 || (!u.path.length && d < 4.5 && u.flags.sentryTry)) {
     u.flags.inTower = b; u.flags.sentryTry = 0; u.path = []; u.state = 'idle'; u.selected = false;
     u.group.visible = false; g.input?.removeSel(u);
-    g.notify(`${u.name} заступил${u.female ? 'а' : ''} на пост в дозорной башне`, 'good', true);
+    g.notify(u.female ? _t('{0} заступила на пост в дозорной башне', u.name) : _t('{0} заступил на пост в дозорной башне', u.name), 'good', true);
     g.emit();
     return;
   }
@@ -519,7 +520,7 @@ function seek(g: Game, u: Unit, b: Building) {
     case 'apiary': startGo(g, u, b.x + (rnd() - 0.5) * 2.2, b.z + (rnd() - 0.5) * 2.2, 9); return;
     case 'sawmill': {
       const t = g.world.nearestTree(b.x, b.z, 28, tr => g.zones[tr.zone].owner === 1);
-      if (!t) { u.ws = 'wait'; u.wt = 4; b.stallMsg = 'Вокруг не осталось деревьев'; return; }
+      if (!t) { u.ws = 'wait'; u.wt = 4; b.stallMsg = _t('Вокруг не осталось деревьев'); return; }
       b.stallMsg = '';
       const a = Math.atan2(b.x - t.x, b.z - t.z);
       startGo(g, u, t.x + Math.sin(a) * 0.9, t.z + Math.cos(a) * 0.9, 5, { tree: t, fx: t.x, fz: t.z }); return;
@@ -528,7 +529,7 @@ function seek(g: Game, u: Unit, b: Building) {
       const kind = b.type === 'mine' ? 'iron' : 'stone';
       let best: any = null, bd = 28 * 28;
       for (const n of g.world.nodes) { if (n.kind !== kind || n.amt <= 0 || g.zones[n.zone].owner !== 1) continue; const d = (n.x - b.x) ** 2 + (n.z - b.z) ** 2; if (d < bd) { bd = d; best = n; } }
-      if (!best) { u.ws = 'wait'; u.wt = 5; b.stallMsg = 'Месторождение истощено'; return; }
+      if (!best) { u.ws = 'wait'; u.wt = 5; b.stallMsg = _t('Месторождение истощено'); return; }
       b.stallMsg = '';
       const a = Math.atan2(b.x - best.x, b.z - best.z);
       startGo(g, u, best.x + Math.sin(a) * 2.6, best.z + Math.cos(a) * 2.6, 6, { node: best, fx: best.x, fz: best.z }); return;
@@ -560,7 +561,7 @@ function finishGather(g: Game, u: Unit, b: Building) {
       const n = s.node; if (!n || n.amt <= 0) { u.ws = 'seek'; return; }
       n.amt = Math.max(0, n.amt - 5);
       const k = Math.max(0.25, n.amt / n.max); n.group.scale.setScalar(1.2 * (0.45 + 0.55 * k));
-      if (n.amt <= 0) { n.group.visible = false; g.notify(`${b.type === 'mine' ? 'Рудная жила' : 'Каменная россыпь'} истощена`, 'warn'); }
+      if (n.amt <= 0) { n.group.visible = false; g.notify(_t('{0} истощена', b.type === 'mine' ? _t('Рудная жила') : _t('Каменная россыпь')), 'warn'); }
       sendBack(b.type === 'mine' ? 'iron' : 'stone', Math.max(1, Math.round(5 * prodMul(g, b, 'other')))); return;
     }
     case 'pier': sendBack('food', Math.max(1, Math.round(5 * prodMul(g, b, 'fish')))); return;
@@ -584,7 +585,7 @@ function hunterSeek(g: Game, u: Unit, b: Building) {
     const d = dist(a.x, a.z, b.x, b.z) + (a.kind === 'boar' ? 14 : 0);
     if (d < bd && d < 70) { bd = d; best = a; }
   }
-  if (!best) { u.ws = 'wait'; u.wt = 4; b.stallMsg = 'Нет дичи в ваших землях'; return; }
+  if (!best) { u.ws = 'wait'; u.wt = 4; b.stallMsg = _t('Нет дичи в ваших землях'); return; }
   b.stallMsg = '';
   u.target = best; u.ws = 'hunt'; u.repath = 0;
 }
@@ -592,7 +593,7 @@ export function hunterUpdate(g: Game, u: Unit, dt: number): boolean {
   if (u.ws !== 'hunt' && u.ws !== 'butcher') return false;
   const b = u.job!;
   const t = u.target as Unit | null;
-  if (u.hp < u.maxHp * 0.4 && t && !t.dead && t.def.dmg > 0) { u.target = null; u.ws = 'return'; const d = g.depotFor(b, u); u.flags.depot = d.b; u.flags.depotFull = d.full; moveTo(g, u, d.b.door.x, d.b.door.z); g.notify(`${u.name} ранен${u.female ? 'а' : ''} и отступает`, 'warn'); return true; }
+  if (u.hp < u.maxHp * 0.4 && t && !t.dead && t.def.dmg > 0) { u.target = null; u.ws = 'return'; const d = g.depotFor(b, u); u.flags.depot = d.b; u.flags.depotFull = d.full; moveTo(g, u, d.b.door.x, d.b.door.z); g.notify(u.female ? _t('{0} ранена и отступает', u.name) : _t('{0} ранен и отступает', u.name), 'warn'); return true; }
   if (u.ws === 'hunt') {
     if (!t) { u.ws = 'seek'; return true; }
     if (t.dead) { if (t.carcass) { u.ws = 'butcher'; u.wt = 2.6; moveTo(g, u, t.x, t.z); } else u.ws = 'seek'; return true; }
@@ -758,7 +759,7 @@ function wildAI(g: Game, u: Unit, dt: number) {
       const peace = g.techs.has('peace') ? 0.6 : 1;
       const warded = g.wardUntil > g.time;
       if (u.kind === 'bear' && !u.flags.hostile && !warded) {
-        for (const o of near(g, u.x, u.z, 7.5 * peace, _nbB)) if (!o.dead && o.team === 'player' && dist(o.x, o.z, u.x, u.z) < 7.5 * peace) { u.flags.hostile = true; u.provoked = o; g.notify('Медведь заметил ваших людей!', 'warn'); break; }
+        for (const o of near(g, u.x, u.z, 7.5 * peace, _nbB)) if (!o.dead && o.team === 'player' && dist(o.x, o.z, u.x, u.z) < 7.5 * peace) { u.flags.hostile = true; u.provoked = o; g.notify(_t('Медведь заметил ваших людей!'), 'warn'); break; }
       }
       if (u.flags.hostile) {
         const t = (u.provoked && !u.provoked.dead) ? u.provoked : acquireNearPlayer(g, u, 12);

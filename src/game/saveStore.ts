@@ -2,6 +2,7 @@
 import { SEASONS } from './defs';
 import { MAP_KEY, type Sid } from './mapState';
 import type { Eco } from './worldTypes';
+import { _t, locale } from '../i18n';
 
 export const SAVE_VERSION = 1;
 export const SLOT_COUNT = 5;
@@ -67,8 +68,8 @@ export function clearAllSaves(): void {
 /** Подписи для списка */
 export function describeMeta(m: SaveMeta) {
   return {
-    title: `${m.label ? `Град ${m.label} · ` : ''}День ${m.day} · ${SEASONS[m.season]}, год ${m.year}`,
-    stats: `Жителей: ${m.pop} · Построек: ${m.buildings} · Земель: ${m.zones}`,
-    date: new Date(m.ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    title: _t('{0}День {1} · {2}, год {3}', m.label ? _t('Град {0} · ', m.label) : '', m.day, SEASONS[m.season], m.year),
+    stats: _t('Жителей: {0} · Построек: {1} · Земель: {2}', m.pop, m.buildings, m.zones),
+    date: new Date(m.ts).toLocaleString(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
   };
 }

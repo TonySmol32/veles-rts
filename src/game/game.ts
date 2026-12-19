@@ -39,6 +39,7 @@ import { makeBeacon, updateBeacon } from './beacon';
 import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
 import { perf, S, opt } from './perf';
 import { SpatialHash } from './spatial';
+import { _t } from '../i18n';
 
 /** Фиксированный шаг симуляции: 30 Гц (в игровых секундах). Отрисовка идёт с частотой монитора, положения юнитов интерполируются между шагами. */
 const SIM_DT = 1 / 30, MAX_TICKS = 8;
@@ -823,7 +824,7 @@ export class Game {
     u.bar.visible = false;
     if (u.team === 'player') {
       this.stats.lost++;
-      this.notify(`${u.name} (${u.title}) ${u.verbDied}`, 'bad');
+      this.notify(u.female ? _t('{0} ({1}) погибла', u.name, u.title) : _t('{0} ({1}) погиб', u.name, u.title), 'bad');
       return;
     }
     this.stats.kills[u.kind] = (this.stats.kills[u.kind] ?? 0) + 1;
@@ -831,7 +832,7 @@ export class Game {
       this.flags.banditTotemDown = true;
       this.puff(u.x, u.y + 2.2, u.z, 'dust', 26); this.puff(u.x, u.y + 3.5, u.z, 'spark', 12);
       this.shock.add(u.x, u.y, u.z, 20, 3.2);
-      this.notify('Тотем разбойников разрушён! Путь к лагерю открыт.', 'good', false, { x: u.x, z: u.z });
+      this.notify(_t('Тотем разбойников разрушён! Путь к лагерю открыт.'), 'good', false, { x: u.x, z: u.z });
       if (by && by.team === 'player') this.addRes('silver', 15, u.x, u.z, 'kill');
       return;
     }
@@ -846,7 +847,7 @@ export class Game {
       if (k === 'bear') { this.addRes('fur', 3, u.x, u.z, 'kill'); this.addRes('food', 8, undefined, undefined, 'kill'); }
       if (k === 'bandit' || k === 'banditarcher') this.addRes('silver', 4, u.x, u.z, 'kill');
       if (k === 'ataman') this.addRes('silver', 25, u.x, u.z, 'kill');
-      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z, 'kill'); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify('Хозяин Рощи повержен. Лес помнит это...', 'warn'); }
+      if (k === 'leshy') { this.addRes('spirit', 20, u.x, u.z, 'kill'); this.flags.leshy = 'dead'; this.curseWood = 0.85; this.notify(_t('Хозяин Рощи повержен. Лес помнит это...'), 'warn'); }
     }
   }
   destroyBuilding(b: Building, voluntary = false) {
@@ -863,7 +864,7 @@ export class Game {
       this.scene.remove(b.group);
       this.enemyBuildings = this.enemyBuildings.filter(x => x !== b); this.campDead.push(b.piece);
       onCampBuildingDestroyed(this, b);
-      this.notify(`${b.def.name} сгорела дотла`, 'good', false, { x: b.x, z: b.z });
+      this.notify(_t('{0} сгорела дотла', b.def.name), 'good', false, { x: b.x, z: b.z });
       this.emit();
       return;
     }
@@ -882,7 +883,7 @@ export class Game {
     this.scene.remove(b.group);
     this.buildings = this.buildings.filter(x => x !== b);
     if (this.input.selBuilding === b) this.input.clearSel();
-    if (!voluntary) this.notify(`${b.def.name} разрушено`, 'bad');
+    if (!voluntary) this.notify(_t('{0} разрушено', b.def.name), 'bad');
     this.recalcCaps();
     if (b.type === 'townhall') this.finish('lose');
   }
@@ -979,7 +980,7 @@ export class Game {
     if (b.zone !== 0 && b.def.cat === 'economy') this.stats.builtRemote++;
     if (b.type === 'pier') b.spot = this.findFishSpot(b); // место лова нужно только пристани: рынок работает где угодно
     this.recalcCaps();
-    if (!silent) { this.notify(`${b.def.name} построено`, 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); sfx.onBuilt(b); }
+    if (!silent) { this.notify(_t('{0} построено', b.def.name), 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); sfx.onBuilt(b); }
   }
   findFishSpot(b: Building) {
     let best: { x: number; z: number } | null = null, bd = 1e9;
@@ -1019,7 +1020,7 @@ export class Game {
         b.hp = b.maxHp; b.repairReq = false;
         for (const u of b.repairers) { u.order = { type: 'none' }; u.flags.repairing = false; }
         b.repairers = [];
-        this.puff(b.x, 2, b.z, 'gold', 8); this.notify(`${b.def.name} отремонтировано`, 'good'); this.emit();
+        this.puff(b.x, 2, b.z, 'gold', 8); this.notify(_t('{0} отремонтировано', b.def.name), 'good'); this.emit();
       }
     }
     if (b.queue.length) {
@@ -1031,16 +1032,16 @@ export class Game {
           v.setKind(q.kind); v.prof = 'warrior'; v.carry = null; this.applyTechsTo(v); v.hp = v.maxHp;
           v.order = { type: 'none' }; v.ws = 'seek';
           orderMove(this, v, b.door.x + (Math.random() - 0.5) * 3, b.door.z + 1 + Math.random() * 2);
-          this.stats.trained++; this.notify(`${v.name} — ${v.title.toLowerCase()} — ${v.female ? 'готова' : 'готов'} к бою`, 'good');
+          this.stats.trained++; this.notify(v.female ? _t('{0} — {1} — готова к бою', v.name, v.title.toLowerCase()) : _t('{0} — {1} — готов к бою', v.name, v.title.toLowerCase()), 'good');
           b.queue.shift(); this.puff(v.x, 1.5, v.z, 'gold', 6); sfx.onTrained(v);
-        } else { b.stallMsg = 'Нет свободных жителей'; }
+        } else { b.stallMsg = _t('Нет свободных жителей'); }
       } else b.stallMsg = '';
     }
     if (b.research) {
       b.research.t += dt;
       if (b.research.t >= b.research.total) {
         const t = TECHS.find(x => x.id === b.research!.id)!;
-        this.techs.add(t.id); this.notify(`Изучено: ${t.name}`, 'good'); b.research = null; this.applyTechsAll();
+        this.techs.add(t.id); this.notify(_t('Изучено: {0}', t.name), 'good'); b.research = null; this.applyTechsAll();
         this.puff(b.x, 3, b.z, 'gold', 14); sfx.onTech();
       }
     }
@@ -1072,7 +1073,7 @@ export class Game {
   /** Постройки «только одна на град» (рынок): если уже есть (или строится) — текст отказа, иначе null */
   uniqueMsg(id: string): string | null {
     const d = BDEFS[id];
-    return d?.unique && this.buildings.some(b => b.type === id && !b.dead) ? `«${d.name}» уже есть — второй строить нельзя` : null;
+    return d?.unique && this.buildings.some(b => b.type === id && !b.dead) ? _t('«{0}» уже есть — второй строить нельзя', d.name) : null;
   }
   /** постройка только что открыта сюжетом и ещё не «замечена» игроком: в меню строительства она подсвечена (flags.hl) */
   isHighlighted(id: string): boolean { return !!this.flags.hl?.[id] && this.isUnlocked(id); }
@@ -1089,25 +1090,25 @@ export class Game {
   }
   /** Заказать ремонт. Возвращает текст ошибки или null. Ресурсы списываются сразу, здание чинится, пока рядом работает крестьянин. */
   requestRepair(b: Building): string | null {
-    if (!b.done || b.dead) return 'Здание ещё не достроено';
-    if (b.burning) return 'Сначала потушите пожар';
-    if (b.repairReq) return 'Ремонт уже идёт';
-    if (b.hp >= b.maxHp * 0.99) return 'Здание целое';
+    if (!b.done || b.dead) return _t('Здание ещё не достроено');
+    if (b.burning) return _t('Сначала потушите пожар');
+    if (b.repairReq) return _t('Ремонт уже идёт');
+    if (b.hp >= b.maxHp * 0.99) return _t('Здание целое');
     const cost = this.repairCost(b);
-    if (!this.canAfford(cost)) return 'Не хватает ресурсов для ремонта';
+    if (!this.canAfford(cost)) return _t('Не хватает ресурсов для ремонта');
     const v = this.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u)).sort((a, c) => dist(a.x, a.z, b.x, b.z) - dist(c.x, c.z, b.x, b.z))[0];
-    if (!v) return 'Нет свободных крестьян: освободите работника — он придёт чинить';
+    if (!v) return _t('Нет свободных крестьян: освободите работника — он придёт чинить');
     this.pay(cost, 'repair'); b.repairReq = true;
     v.order = { type: 'repair', target: b }; v.path = []; v.flags.building = false; v.flags.fleeing = false; v.ws = 'seek';
-    this.notify(`${v.name} идёт чинить «${b.def.name}»`, 'info');
+    this.notify(_t('{0} идёт чинить «{1}»', v.name, b.def.name), 'info');
     return null;
   }
 
   /* ---------- работники ---------- */
   assign(u: Unit, b: Building) {
     if (!b.done || b.dead || !b.def.prof || b.workers.length >= b.slots || u.kind !== 'villager' || u.dead) return false;
-    if (b.type === 'pier' && !b.spot) { this.notify('У этой пристани нет доступа к воде', 'warn'); return false; }
-    if (this.isCapturer(u)) { this.notify('Поселенец занят захватом земли — сначала отмените захват', 'warn'); return false; }
+    if (b.type === 'pier' && !b.spot) { this.notify(_t('У этой пристани нет доступа к воде'), 'warn'); return false; }
+    if (this.isCapturer(u)) { this.notify(_t('Поселенец занят захватом земли — сначала отмените захват'), 'warn'); return false; }
     this.unassign(u);
     u.job = b; b.workers.push(u); u.setProf(b.def.prof);
     u.ws = 'seek'; u.wt = 0; u.carry = null; u.order = { type: 'none' }; u.target = null; u.path = [];
@@ -1126,14 +1127,14 @@ export class Game {
   }
   profBuilding(prof: ProfId): string[] { return Object.values(BDEFS).filter(b => b.prof === prof).map(b => b.id); }
   setProfession(u: Unit, prof: ProfId) {
-    if (u.kind !== 'villager') return 'Это воин';
+    if (u.kind !== 'villager') return _t('Это воин');
     if (prof === 'free') { this.unassign(u); orderMove(this, u, this.townhall.door.x + Math.random() * 4 - 2, this.townhall.door.z + 2); return null; }
     const cands = this.buildings.filter(b => b.done && b.def.prof === prof && b.workers.length < b.slots).sort((a, c) => dist(a.x, a.z, u.x, u.z) - dist(c.x, c.z, u.x, u.z));
     if (!cands.length) {
       const any = this.buildings.some(b => b.done && b.def.prof === prof);
-      return any ? 'Во всех зданиях нет свободных мест' : `Нужно построить: ${this.profBuilding(prof).map(id => BDEFS[id].name).join(' / ')}`;
+      return any ? _t('Во всех зданиях нет свободных мест') : _t('Нужно построить: {0}', this.profBuilding(prof).map(id => BDEFS[id].name).join(' / '));
     }
-    return this.assign(u, cands[0]) ? null : 'Не удалось назначить';
+    return this.assign(u, cands[0]) ? null : _t('Не удалось назначить');
   }
   depotFor(b: Building, u: Unit): { b: Building; full: boolean } {
     let best: Building | null = null, bd = 1e9;
@@ -1153,20 +1154,20 @@ export class Game {
   expansionLimit() { return 1 + Math.floor(this.pop / 3); }
   captureCheck(zi: number): string | null {
     const z = this.zones[zi];
-    if (z.owner === 1) return 'Уже ваша земля';
+    if (z.owner === 1) return _t('Уже ваша земля');
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
-    if (z.capUnit) return 'Захват уже идёт';
-    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return 'Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.';
-    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return 'Капище запечатано завесой';
+    if (z.capUnit) return _t('Захват уже идёт');
+    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
+    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return _t('Капище запечатано завесой');
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
-    if (!adj) return 'Нет границы с вашими землями';
-    if (z.explored < 0.12) return 'Район не разведан — отправьте юнитов';
-    if (zi === banditZoneId() && this.banditTotemAlive()) return 'Сначала сожгите вышки и палатки разбойников';
-    if (this.zonesOwned() >= this.expansionLimit()) return `Лимит владений (${this.expansionLimit()}) — нужно больше жителей`;
-    if (z.hostile > 0 && z.def.needsClear) return 'Сначала уничтожьте врагов в районе';
-    if (zi === leshyZoneId() && !['friendly', 'dead'].includes(this.flags.leshy)) return 'Хозяин Рощи не позволит: заключите договор или победите его';
-    if (this.res.silver < z.def.cost) return `Нужно серебра: ${z.def.cost}`;
-    if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return 'Нужен свободный крестьянин (поселенец)';
+    if (!adj) return _t('Нет границы с вашими землями');
+    if (z.explored < 0.12) return _t('Район не разведан — отправьте юнитов');
+    if (zi === banditZoneId() && this.banditTotemAlive()) return _t('Сначала сожгите вышки и палатки разбойников');
+    if (this.zonesOwned() >= this.expansionLimit()) return _t('Лимит владений ({0}) — нужно больше жителей', this.expansionLimit());
+    if (z.hostile > 0 && z.def.needsClear) return _t('Сначала уничтожьте врагов в районе');
+    if (zi === leshyZoneId() && !['friendly', 'dead'].includes(this.flags.leshy)) return _t('Хозяин Рощи не позволит: заключите договор или победите его');
+    if (this.res.silver < z.def.cost) return _t('Нужно серебра: {0}', z.def.cost);
+    if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return _t('Нужен свободный крестьянин (поселенец)');
     return null;
   }
   /** тотем разбойников ещё стоит */
@@ -1199,7 +1200,7 @@ export class Game {
     const st = this.captureStand(zi);
     u.order = { type: 'capture', zone: zi, x: st.x, z: st.z, fx: st.fx, fz: st.fz }; u.ws = 'go';
     orderMove(this, u, st.x, st.z, true);
-    this.notify(`Поселенец отправлен занять «${z.def.name}»`, 'info');
+    this.notify(_t('Поселенец отправлен занять «{0}»', z.def.name), 'info');
     return true;
   }
   /** поселенец уже занят захватом какой-либо земли */
@@ -1211,7 +1212,7 @@ export class Game {
     z.capUnit = null; z.capT = 0;
     if (!u.dead) { u.flags.capturing = false; u.order = { type: 'none' }; u.path = []; u.state = 'idle'; u.ws = 'seek'; }
     this.refund({ silver: z.def.cost }, fresh ? 1 : 0.5);
-    this.notify(`Захват «${z.def.name}» отменён${fresh ? '' : ' (возвращена половина серебра)'}`, 'info');
+    this.notify(_t('Захват «{0}» отменён{1}', z.def.name, fresh ? '' : _t(' (возвращена половина серебра)')), 'info');
     this.emit();
   }
   /** Отмена стройки: здание убирается, ресурсы возвращаются (полностью, если стройка не начиналась; иначе 75% от неизрасходованной доли). */
@@ -1222,7 +1223,7 @@ export class Game {
     this.refund(b.def.cost, frac);
     const nm = b.def.name;
     this.destroyBuilding(b, true);
-    this.notify(`Строительство «${nm}» отменено`, 'info');
+    this.notify(_t('Строительство «{0}» отменено', nm), 'info');
     this.emit();
   }
   /** Метка захваченной земли: идол Велеса (idol-veles.glb). Пока файл не загружен — прежний флаг (userData.fallback), он сам заменится идолом. */
@@ -1242,7 +1243,7 @@ export class Game {
     this.shock.add(p.x, this.world.heightAt(p.x, p.z), p.z, 26, 3.6); // тонкая волна-искажение вместо прежнего толстого кольца
     if (!z.banner) z.banner = this.makeBanner(p.x, p.z, true);
     this.puff(p.x, 2, p.z, 'gold', 20);
-    this.notify(`Территория «${z.def.name}» теперь под вашей властью!`, 'good', true);
+    this.notify(_t('Территория «{0}» теперь под вашей властью!', z.def.name), 'good', true);
     sfx.onCapture();
   }
 
@@ -1362,11 +1363,11 @@ export class Game {
     this.addRes('food', -useS, undefined, undefined, 'eat_s');
     if (this.res.food <= 0.01 && !this.tut) {
       this.starveT += 1;
-      if (this.starveT === 1) this.notify('Нет еды! Жители голодают!', 'bad');
+      if (this.starveT === 1) this.notify(_t('Нет еды! Жители голодают!'), 'bad');
       if (this.starveT >= 14) {
         this.starveT = 0;
         const vs = units.filter(u => u.kind === 'villager'); const v = vs[Math.floor(Math.random() * vs.length)];
-        if (v && this.pop > 1) { this.stats.starved++; this.killUnit(v, null); this.notify(`${v.name} ${v.female ? 'умерла' : 'умер'} от голода`, 'bad'); }
+        if (v && this.pop > 1) { this.stats.starved++; this.killUnit(v, null); this.notify(v.female ? _t('{0} умерла от голода', v.name) : _t('{0} умер от голода', v.name), 'bad'); }
       }
     } else this.starveT = 0;
     // серебро: содержание дружины
@@ -1376,7 +1377,7 @@ export class Game {
     if (this.season === 3) {
       this.addRes('wood', -0.012 * this.pop, undefined, undefined, 'fire');
       this.coldT = this.res.wood <= 0.01 ? this.coldT + 1 : 0;
-      if (this.coldT === 1) this.notify('Нет дров! Люди мёрзнут, добыча падает', 'bad');
+      if (this.coldT === 1) this.notify(_t('Нет дров! Люди мёрзнут, добыча падает'), 'bad');
     } else this.coldT = 0;
     // рост населения
     const canGrow = !this.tut && this.pop < this.housing && this.res.food >= 15;
@@ -1387,7 +1388,7 @@ export class Game {
         const t = this.townhall;
         const u = this.spawnUnit('villager', 'player', t.x + (Math.random() - 0.5) * 4, t.z + 6);
         this.puff(u.x, 1.5, u.z, 'heal', 8);
-        this.notify(`${u.name} - новый житель готов к работе`, 'good', true);
+        this.notify(_t('{0} - новый житель готов к работе', u.name), 'good', true);
         sfx.onBirth(u);
       }
     }
@@ -1453,7 +1454,7 @@ export class Game {
     // захват зон
     for (const z of this.zones) {
       if (z.capUnit) {
-        if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify('Поселенец погиб — захват сорван', 'bad'); }
+        if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify(_t('Поселенец погиб — захват сорван'), 'bad'); }
         else if (z.capUnit.flags.capturing) {
           z.capT += dt / (this.tut ? 3 : 8); // в обучении захват втрое быстрее
           if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
@@ -1502,12 +1503,12 @@ export class Game {
   /** подпись для группы врагов: «Разбойники ×5 · Волки ×3» */
   groupText(list: Unit[]) {
     const GROUP: Record<string, [string, string, string]> = {
-      bandit: ['b', 'Разбойник', 'Разбойники'], banditarcher: ['b', 'Разбойник', 'Разбойники'], ataman: ['b', 'Разбойник', 'Разбойники'],
-      wolf: ['w', 'Волк', 'Волки'], bear: ['r', 'Медведь', 'Медведи'], boar: ['p', 'Кабан', 'Кабаны'], leshy: ['l', 'Хозяин Рощи', 'Хозяева Рощи'],
+      bandit: ['b', _t('Разбойник'), _t('Разбойники')], banditarcher: ['b', _t('Разбойник'), _t('Разбойники')], ataman: ['b', _t('Разбойник'), _t('Разбойники')],
+      wolf: ['w', _t('Волк'), _t('Волки')], bear: ['r', _t('Медведь'), _t('Медведи')], boar: ['p', _t('Кабан'), _t('Кабаны')], leshy: ['l', _t('Хозяин Рощи'), _t('Хозяева Рощи')],
     };
     const cnt = new Map<string, { n: number; one: string; many: string }>();
     for (const u of list) {
-      const gr = GROUP[u.kind] ?? ['x', 'Враг', 'Враги'];
+      const gr = GROUP[u.kind] ?? ['x', _t('Враг'), _t('Враги')];
       const c = cnt.get(gr[0]) ?? { n: 0, one: gr[1], many: gr[2] }; c.n++; cnt.set(gr[0], c);
     }
     return [...cnt.values()].map(c => (c.n === 1 ? c.one : `${c.many} ×${c.n}`)).join(' · ');
@@ -1527,7 +1528,7 @@ export class Game {
           b.alarmOn = true; b.alarmAt = this.time; this.towerAlertAt = this.time;
           let cx = 0, cz = 0; for (const u of near) { cx += u.x; cz += u.z; }
           const manned = b.workers.some(w => onPost(w, b));
-          this.notify(`Дозорная башня: ${this.groupText(near)} рядом!${manned ? '' : ' В башне нет часового — она не стреляет.'}`, 'bad', false, { x: cx / near.length, z: cz / near.length });
+          this.notify(_t('Дозорная башня: {0} рядом!{1}', this.groupText(near), manned ? '' : _t(' В башне нет часового — она не стреляет.')), 'bad', false, { x: cx / near.length, z: cz / near.length });
         } else b.alarmOn = true;
       } else if (b.alarmOn && (b.calmFor += 0.7) > 10) b.alarmOn = false;
     }
@@ -1595,7 +1596,7 @@ export class Game {
     if (this.started && fresh && this.beaconReady) {
       const rally = this.units.filter(u => !u.dead && u.team === 'player' && u.isSoldier && u.stance !== 'hold' && u.order.type === 'none' && this.zones[u.zone]?.owner === 1).length;
       let cx = 0, cz = 0; for (const u of list) { cx += u.x; cz += u.z; }
-      this.notify(rally ? `Сигнальный огонь! Воины (${rally}) спешат на защиту` : 'Сигнальный огонь зажжён!', 'warn', false, { x: cx / list.length, z: cz / list.length });
+      this.notify(rally ? _t('Сигнальный огонь! Воины ({0}) спешат на защиту', rally) : _t('Сигнальный огонь зажжён!'), 'warn', false, { x: cx / list.length, z: cz / list.length });
     }
     this.invaders = list; this.invaderText = text;
     if (!list.length) this.invFocus = 0;

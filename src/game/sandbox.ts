@@ -7,6 +7,7 @@ import { spawnCamp, spawnCampGuards } from './camp';
 import { MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, type Res } from './defs';
 import { rng } from './util';
 import { sfx } from './sfx';
+import { _t } from '../i18n';
 
 /** стартовые запасы песочницы — щедрее сюжетных */
 const SB_RES: Partial<Record<Res, number>> = { food: 220, wood: 320, stone: 120, iron: 40, silver: 160, honey: 10, fur: 6, tools: 8 };
@@ -20,41 +21,41 @@ const noWolves = (g: Game) => !g.units.some(u => !u.dead && u.kind === 'wolf' &&
 const totemDown = (g: Game) => !!g.flags.banditTotemDown || (g.units.length > 0 && !g.banditTotemAlive());
 
 const GRAD: Stage[] = [
-  { title: 'I. Развитие града', items: [
-    { id: 'pop', text: 'Население достигло 12 человек', check: g => g.stats.peakPop >= 12 },
-    { id: 'market', text: 'Постройте рынок', check: g => built(g, 'market') },
-    { id: 'forests', text: 'Займите Северную и Южную чащи', check: g => owned(g, 2) && owned(g, 3) },
+  { title: _t('I. Развитие града'), items: [
+    { id: 'pop', text: _t('Население достигло 12 человек'), check: g => g.stats.peakPop >= 12 },
+    { id: 'market', text: _t('Постройте рынок'), check: g => built(g, 'market') },
+    { id: 'forests', text: _t('Займите Северную и Южную чащи'), check: g => owned(g, 2) && owned(g, 3) },
   ] },
-  { title: 'II. Волчья пещера', items: [
-    { id: 'wolves', text: 'Перебейте волчью стаю', check: noWolves },
-    { id: 'den', text: 'Займите район «Волчья пещера»', check: g => owned(g, 6) },
+  { title: _t('II. Волчья пещера'), items: [
+    { id: 'wolves', text: _t('Перебейте волчью стаю'), check: noWolves },
+    { id: 'den', text: _t('Займите район «Волчья пещера»'), check: g => owned(g, 6) },
   ] },
-  { title: 'III. Лагерь разбойников', items: [
-    { id: 'army', text: 'Соберите дружину (6 воинов)', check: g => g.military >= 6 },
-    { id: 'totem', text: 'Разрушьте тотем разбойников', check: totemDown },
-    { id: 'camp', text: 'Займите лагерь разбойников', check: g => owned(g, 5) },
+  { title: _t('III. Лагерь разбойников'), items: [
+    { id: 'army', text: _t('Соберите дружину (6 воинов)'), check: g => g.military >= 6 },
+    { id: 'totem', text: _t('Разрушьте тотем разбойников'), check: totemDown },
+    { id: 'camp', text: _t('Займите лагерь разбойников'), check: g => owned(g, 5) },
   ] },
 ];
 
 const GROVE: Stage[] = [
-  { title: 'I. Развитие поселения', items: [
-    { id: 'berry', text: 'Займите Ягодную поляну', check: g => owned(g, 1) },
-    { id: 'shore', text: 'Займите Каменистый берег', check: g => owned(g, 4) },
-    { id: 'pop', text: 'Население достигло 12 человек', check: g => g.stats.peakPop >= 12 },
-    { id: 'market', text: 'Постройте рынок', check: g => built(g, 'market') },
+  { title: _t('I. Развитие поселения'), items: [
+    { id: 'berry', text: _t('Займите Ягодную поляну'), check: g => owned(g, 1) },
+    { id: 'shore', text: _t('Займите Каменистый берег'), check: g => owned(g, 4) },
+    { id: 'pop', text: _t('Население достигло 12 человек'), check: g => g.stats.peakPop >= 12 },
+    { id: 'market', text: _t('Постройте рынок'), check: g => built(g, 'market') },
   ] },
-  { title: 'II. Лагерь разбойников', items: [
-    { id: 'army', text: 'Соберите дружину (6 воинов)', check: g => g.military >= 6 },
-    { id: 'totem', text: 'Разрушьте тотем разбойников', check: totemDown },
-    { id: 'camp', text: 'Займите лагерь разбойников', check: g => owned(g, 7) },
+  { title: _t('II. Лагерь разбойников'), items: [
+    { id: 'army', text: _t('Соберите дружину (6 воинов)'), check: g => g.military >= 6 },
+    { id: 'totem', text: _t('Разрушьте тотем разбойников'), check: totemDown },
+    { id: 'camp', text: _t('Займите лагерь разбойников'), check: g => owned(g, 7) },
   ] },
-  { title: 'III. Хозяин Рощи', items: [
-    { id: 'exploreL', text: 'Разведайте Древнюю чащу', check: g => g.zones[6].explored > 0.2 },
-    { id: 'leshy', text: 'Решите судьбу Хозяина Рощи: договор или победа', check: g => ['friendly', 'dead'].includes(g.flags.leshy) },
-    { id: 'grove', text: 'Займите Древнюю чащу', check: g => owned(g, 6) },
+  { title: _t('III. Хозяин Рощи'), items: [
+    { id: 'exploreL', text: _t('Разведайте Древнюю чащу'), check: g => g.zones[6].explored > 0.2 },
+    { id: 'leshy', text: _t('Решите судьбу Хозяина Рощи: договор или победа'), check: g => ['friendly', 'dead'].includes(g.flags.leshy) },
+    { id: 'grove', text: _t('Займите Древнюю чащу'), check: g => owned(g, 6) },
   ] },
-  { title: 'IV. Древнее капище', items: [
-    { id: 'shrine', text: 'Займите заброшенное капище', check: g => owned(g, 8) },
+  { title: _t('IV. Древнее капище'), items: [
+    { id: 'shrine', text: _t('Займите заброшенное капище'), check: g => owned(g, 8) },
   ] },
 ];
 

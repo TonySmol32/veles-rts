@@ -7,6 +7,7 @@ import { makeBuildingModel, makeScaffold, emptyScaffold } from './buildings';
 import { CS, GW } from './world';
 import { unitScale, unitHeight, MOVE_K } from './scale';
 import { newCombatState, type CombatState } from '../combat/combat';
+import { _t } from '../i18n';
 
 /** радиус «кольца сопротивления» бойца (боевая система): на каком расстоянии друг от друга встают противники */
 const BODY_R: Record<string, number> = { wolf: 0.3, boar: 0.32, bear: 0.55, leshy: 0.8, deer: 0.3 };
@@ -82,8 +83,8 @@ export class Unit {
     if (team === 'player' || ['bandit', 'banditarcher', 'ataman'].includes(kind)) {
       this.female = team === 'player' ? (female ?? randomFemale()) : false;
       this.name = team === 'player' ? makeName(this.female) : makeBanditName();
-    } else if (kind === 'leshy') this.name = 'Боровик';
-    if (kind === 'ataman') this.name = 'Кудеяр';
+    } else if (kind === 'leshy') this.name = _t('Боровик');
+    if (kind === 'ataman') this.name = _t('Кудеяр');
     this.x = x; this.z = z;
     this.hp = this.maxHp = this.def.hp;
     this.home = { x, z };
@@ -122,7 +123,7 @@ export class Unit {
   get title() { return unitTitle(this.kind, this.prof, this.female); }
   /** «Любава (Лесорубка)» */
   get label() { return this.name ? `${this.name}` : this.def.name; }
-  get verbDied() { return this.female ? 'погибла' : 'погиб'; }
+  get verbDied() { return this.female ? _t('погибла') : _t('погиб'); }
   get isSoldier() { return this.team === 'player' && this.kind !== 'villager'; }
   animate(dt: number, mode: string) {
     if (this.kind === 'totem') return; // неподвижный столб

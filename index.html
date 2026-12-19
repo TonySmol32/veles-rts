@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#05080c" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <title>Велес — построй новый мир</title>
+    <title>Veles — Build a New World</title>
     <!-- Шрифты (Inter, Philosopher, Podkova) лежат в самой сборке — см. src/fonts.ts. Внешних запросов к Google Fonts нет,
          поэтому нет и «перескока» запасного шрифта на настоящий: заставка ниже ждёт их и показывает текст уже готовым. -->
     <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
@@ -56,9 +56,9 @@
   </head>
   <body>
     <div id="veles-boot">
-      <div class="vb-title">ВЕЛЕС</div>
+      <div class="vb-title">VELES</div>
       <div class="vb-bar"><i></i></div>
-      <div class="vb-cap">Загрузка…</div>
+      <div class="vb-cap">Loading…</div>
     </div>
     <div id="root"></div>
     <script>
@@ -67,6 +67,19 @@
       (function () {
         var el = document.getElementById('veles-boot');
         if (!el) return;
+        /* язык интерфейса: из настроек игры (veles-settings-v1.lang), а если их ещё нет — по языку браузера (то же правило, что в src/i18n.ts) */
+        var LANG = 'ru';
+        try {
+          var st = JSON.parse(localStorage.getItem('veles-settings-v1') || 'null');
+          if (st && (st.lang === 'ru' || st.lang === 'en')) LANG = st.lang;
+          else LANG = /^(ru|uk|be|kk)/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'ru') ? 'ru' : 'en';
+        } catch (e) {}
+        var EN = LANG === 'en';
+        document.documentElement.lang = LANG;
+        document.title = EN ? 'Veles — Build a New World' : 'Велес — построй новый мир';
+        var T_TITLE = EN ? 'VELES' : 'ВЕЛЕС', T_LOAD = EN ? 'Loading…' : 'Загрузка…', T_SLOW = EN ? 'Taking long? Check your connection…' : 'Долго? Проверьте соединение…';
+        el.querySelector('.vb-title').textContent = T_TITLE;
+        el.querySelector('.vb-cap').textContent = T_LOAD;
         var bar = el.querySelector('.vb-bar i'), cap = el.querySelector('.vb-cap');
         var closed = false, tSlow, tGiveUp;
         function show(text) {
@@ -77,7 +90,7 @@
           bar.style.width = '30%';
           if (text) cap.textContent = text;
           clearTimeout(tSlow);
-          tSlow = setTimeout(function () { if (!closed) cap.textContent = 'Долго? Проверьте соединение…'; }, 12000);
+          tSlow = setTimeout(function () { if (!closed) cap.textContent = T_SLOW; }, 12000);
           tGiveUp = setTimeout(hide, 25000); // страховка: не держим заставку вечно
         }
         function hide() {
@@ -108,7 +121,7 @@
           if (shown) return;
           var f = document.fonts;
           if (!f || !f.load) { reveal(); return; }
-          Promise.all([f.load("800 36px Podkova", "ВЕЛЕС"), f.load("400 12px Philosopher", "Загрузка")]).then(function (r) {
+          Promise.all([f.load("800 36px Podkova", T_TITLE), f.load("400 12px Philosopher", T_LOAD)]).then(function (r) {
             if (r[0].length && r[1].length) reveal(); else if (n < 40) setTimeout(function () { ask(n + 1); }, 50); else reveal();
           }, reveal);
         })(0);

@@ -1,4 +1,5 @@
 import { SB_MAPS, type SbMap } from '../game/sandboxInfo';
+import { _t } from '../i18n';
 
 /* Окно «Песочница»: выбор одной из двух карт. Игра без сюжета — все постройки открыты, все районы можно захватывать, на карте есть задачи. */
 const imgUrl = (p: string) => { try { return new URL(p, document.baseURI).href; } catch { return p; } };
@@ -7,9 +8,9 @@ export function SandboxPicker({ onClose, onPick }: { onClose: () => void; onPick
   return (
     <div className="vm-modal-bg" onClick={onClose}>
       <div className="vm-modal" style={{ width: 'min(860px, 100%)' }} onClick={e => e.stopPropagation()}>
-        <div className="vm-modal-head"><h2>Песочница</h2><button className="vm-x" onClick={onClose} aria-label="Закрыть">✕</button></div>
+        <div className="vm-modal-head"><h2>{_t('Песочница')}</h2><button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button></div>
         <div className="vm-modal-body">
-          <p className="sb-lead">Игра без сюжета: все постройки открыты, любой район можно захватить, а рынок ставится где угодно. Выберите карту и выполняйте задачи — выполнены все, и уровень пройден.</p>
+          <p className="sb-lead">{_t('Игра без сюжета: все постройки открыты, любой район можно захватить, а рынок ставится где угодно. Выберите карту и выполняйте задачи — выполнены все, и уровень пройден.')}</p>
           <div className="sb-grid">
             {SB_MAPS.map(m => (
               <button key={m.id} className="sb-card" onClick={() => onPick(m.id)}>
@@ -19,7 +20,7 @@ export function SandboxPicker({ onClose, onPick }: { onClose: () => void; onPick
                   <span className="sb-sub">{m.sub}</span>
                   <span className="sb-desc">{m.desc}</span>
                   <span className="sb-tasks">{m.tasks.map(t => <span key={t} className="sb-task"><i />{t}</span>)}</span>
-                  <span className="sb-go">Начать на этой карте ›</span>
+                  <span className="sb-go">{_t('Начать на этой карте ›')}</span>
                 </span>
               </button>
             ))}

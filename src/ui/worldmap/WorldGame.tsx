@@ -8,6 +8,7 @@ import { readMeta } from '../../game/saveStore';
 import type { Convoy, MoveRep, WorldReport } from '../../game/worldTypes';
 import { ForecastTable, fmtSpan, signed } from '../ForecastTable';
 import { ROADS, roadBetween, smooth, type Place } from './data';
+import { _t, plural } from '../../i18n';
 
 /* =====================================================================
    Интерфейс глобальной стратегии на карте земель: год и «Конец года», окно деревни, отправка обоза и дружины,
@@ -21,7 +22,7 @@ function Shell({ title, children, onClose, width = 640, foot }: { title: string;
   return (
     <div data-ui className="vm-modal-bg wm-modal-bg" onClick={onClose}>
       <div className="vm-modal" style={{ width: `min(${width}px, 100%)` }} onClick={e => e.stopPropagation()}>
-        <div className="vm-modal-head"><h2>{title}</h2>{onClose && <button className="vm-x" onClick={onClose} aria-label="Закрыть">✕</button>}</div>
+        <div className="vm-modal-head"><h2>{title}</h2>{onClose && <button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button>}</div>
         <div className="vm-modal-body">{children}</div>
         {foot && <div className="wm-foot">{foot}</div>}
       </div>
@@ -35,16 +36,16 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, trans
   const blocked = map.idle >= IDLE_LIMIT;
   return (
     <div data-ui className="wm-ui wm-year">
-      <div className="wm-year-cal"><span className="wm-year-ico">{SEASON_ICON[s]}</span><b>Год {y}</b><span>· {SEASONS[s]}</span></div>
-      <div className="wm-year-sub" title="Сколько лет подряд вы пролистали на карте, не заходя ни в одну деревню">
-        Без вас: {map.idle} из {IDLE_LIMIT} лет{planned > 0 ? ` · поставок в очереди: ${planned}` : ''}
+      <div className="wm-year-cal"><span className="wm-year-ico">{SEASON_ICON[s]}</span><b>{_t('Год')} {y}</b><span>· {SEASONS[s]}</span></div>
+      <div className="wm-year-sub" title={_t('Сколько лет подряд вы пролистали на карте, не заходя ни в одну деревню')}>
+        {_t('Без вас:')} {map.idle}  {_t('из')} {IDLE_LIMIT}  {_t('лет')}{planned > 0 ? _t(' · поставок в очереди: {0}', planned) : ''}
       </div>
       <button className={`wm-btn wm-end ${blocked ? 'warn' : ''}`} disabled={busy} onClick={blocked ? onHelp : onEnd}>
-        {blocked ? 'Деревня просит помощи' : `Конец года ${y}`}
+        {blocked ? _t('Деревня просит помощи') : _t('Конец года {0}', y)}
       </button>
       <button className={`wm-btn wm-xfer ${transferOn ? 'on' : ''}`} disabled={busy || !canTransfer()} onClick={onTransfer}
-        title={canTransfer() ? 'Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов' : 'Появится, когда на карте будет два соединённых града'}>
-        <CartIcon size={20} /><SquadIcon size={20} /> {transferOn ? 'Передача включена' : 'Передача'}
+        title={canTransfer() ? _t('Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов') : _t('Появится, когда на карте будет два соединённых града')}>
+        <CartIcon size={20} /><SquadIcon size={20} /> {transferOn ? _t('Передача включена') : _t('Передача')}
       </button>
     </div>
   );
@@ -53,10 +54,10 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, trans
 /* ---------- окно «Вашей деревне требуется помощь» ---------- */
 export function HelpModal({ sid, onEnter, onClose }: { sid: Sid; onEnter: () => void; onClose: () => void }) {
   return (
-    <Shell title="Вашей деревне требуется помощь" onClose={onClose} width={520}>
-      <p className="wm-lead">Вы уже {IDLE_LIMIT} лет подряд листаете годы на карте. Дальше без хозяина не обойтись: в граде «{villageName(sid)}» нужен ваш совет и ваша рука.</p>
-      <p className="wm-namehint">Зайдите в игру — после этого годы снова можно будет листать.</p>
-      <div style={{ textAlign: 'right', marginTop: 14 }}><button className="vm-cbtn wm-ok" onClick={onEnter}>Войти в «{villageName(sid)}»</button></div>
+    <Shell title={_t('Вашей деревне требуется помощь')} onClose={onClose} width={520}>
+      <p className="wm-lead">{_t('Вы уже')} {IDLE_LIMIT}  {_t('лет подряд листаете годы на карте. Дальше без хозяина не обойтись: в граде «')}{villageName(sid)}{_t('» нужен ваш совет и ваша рука.')}</p>
+      <p className="wm-namehint">{_t('Зайдите в игру — после этого годы снова можно будет листать.')}</p>
+      <div style={{ textAlign: 'right', marginTop: 14 }}><button className="vm-cbtn wm-ok" onClick={onEnter}>{_t('Войти в «')}{villageName(sid)}»</button></div>
     </Shell>
   );
 }
@@ -72,22 +73,22 @@ function ConvoyRow({ c, onCancel }: { c: Convoy; onCancel: () => void }) {
       <div>
         <b>{villageName(c.from)} → {villageName(c.to)}</b>
         <div className="wm-conv-sub">{[resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—'}</div>
-        <div className="wm-conv-sub">{c.loaded ? `В пути. Прибудет через ${years} ${years === 1 ? 'год' : 'года'}` : `Отправится в конце года · дорога ${c.path.length - 1} ${c.path.length - 1 === 1 ? 'год' : 'года'}`}</div>
+        <div className="wm-conv-sub">{c.loaded ? _t('В пути. Прибудет через {0}', yearsWord(years)) : _t('Отправится в конце года · дорога {0}', yearsWord(c.path.length - 1))}</div>
       </div>
-      {!c.loaded && <button className="vm-cbtn dark sm" onClick={onCancel}>Отменить</button>}
+      {!c.loaded && <button className="vm-cbtn dark sm" onClick={onCancel}>{_t('Отменить')}</button>}
     </div>
   );
 }
 
 /** «1 год», «2 года», «5 лет» */
-export const yearsWord = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'года' : 'лет'}`;
+export const yearsWord = (n: number) => `${n} ${plural(n, [_t('год'), _t('года'), _t('лет')], ['year', 'years'])}`;
 
 /* ---------- очередь поставок: что, откуда и куда приедет ---------- */
 const loadText = (c: Pick<Convoy, 'res' | 'troops'>) => [resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—';
 const statusOf = (i: QueueItem, year: number) => {
   const { c, yearsLeft } = i;
-  if (c.loaded) return yearsLeft <= 1 ? `В пути · прибудет в конце года ${year}` : `В пути · прибудет через ${yearsWord(yearsLeft)}`;
-  return yearsLeft <= 1 ? `Выедет и прибудет в конце года ${year}` : `Выедет в конце года ${year} · дорога ${yearsWord(yearsLeft)}`;
+  if (c.loaded) return yearsLeft <= 1 ? _t('В пути · прибудет в конце года {0}', year) : _t('В пути · прибудет через {0}', yearsWord(yearsLeft));
+  return yearsLeft <= 1 ? _t('Выедет и прибудет в конце года {0}', year) : _t('Выедет в конце года {0} · дорога {1}', year, yearsWord(yearsLeft));
 };
 function QueueRow({ i, year, onCancel, showTo }: { i: QueueItem; year: number; onCancel?: (id: number) => void; showTo?: boolean }) {
   const { c } = i;
@@ -95,11 +96,11 @@ function QueueRow({ i, year, onCancel, showTo }: { i: QueueItem; year: number; o
     <div className={`wm-dq-row ${c.loaded ? 'going' : ''}`}>
       <span className="wm-dq-ico">{Object.keys(c.res).length > 0 && <CartIcon size={20} />}{Object.keys(c.troops).length > 0 && <SquadIcon size={20} />}</span>
       <div className="wm-dq-txt">
-        <b>{showTo ? <>«{villageName(c.from)}» → «{villageName(c.to)}»</> : <>из «{villageName(c.from)}»</>}</b>
+        <b>{showTo ? <>«{villageName(c.from)}» → «{villageName(c.to)}»</> : <>{_t('из «')}{villageName(c.from)}»</>}</b>
         <div className="wm-conv-sub">{loadText(c)}</div>
         <div className="wm-conv-sub">{statusOf(i, year)}</div>
       </div>
-      {!c.loaded && onCancel && <button className="vm-cbtn dark sm" onClick={() => onCancel(c.id)} title="Убрать поставку из очереди">Отменить</button>}
+      {!c.loaded && onCancel && <button className="vm-cbtn dark sm" onClick={() => onCancel(c.id)} title={_t('Убрать поставку из очереди')}>{_t('Отменить')}</button>}
     </div>
   );
 }
@@ -124,21 +125,21 @@ export function DeliveryQueue({ map, hide, onCancel }: { map: MapState; hide?: b
     <div data-ui className={`wm-ui wm-dq ${open ? 'open' : ''} ${hide ? 'hide' : ''}`}>
       <button className={`wm-dq-head ${q.length ? 'has' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <span className="wm-dq-hico"><CartIcon size={22} /></span>
-        <span className="wm-dq-title"><b>Поставки</b><i>{q.length ? `в очереди: ${q.length} · приедет в этом году: ${now.length}` : 'очередь пуста'}</i></span>
+        <span className="wm-dq-title"><b>{_t('Поставки')}</b><i>{q.length ? _t('в очереди: {0} · приедет в этом году: {1}', q.length, now.length) : _t('очередь пуста')}</i></span>
         {q.length > 0 && <span className="wm-dq-count">{q.length}</span>}
         <ChevronDown size={18} className="wm-dq-chev" />
       </button>
       {open && (
         <div className="wm-dq-body" onWheel={e => e.stopPropagation()}>
-          {q.length === 0 && <p className="wm-dq-empty">Здесь будет очередь поставок: что, откуда и куда приедет за год. Нажмите «Передача» и отправляйте обозы и дружины — хоть из нескольких градов сразу: все они уйдут в конце года.</p>}
+          {q.length === 0 && <p className="wm-dq-empty">{_t('Здесь будет очередь поставок: что, откуда и куда приедет за год. Нажмите «Передача» и отправляйте обозы и дружины — хоть из нескольких градов сразу: все они уйдут в конце года.')}</p>}
           {now.length > 0 && (
             <>
-              <h4>Приедет в конце года {year}</h4>
+              <h4>{_t('Приедет в конце года')} {year}</h4>
               {dsts.map(d => {
                 const list = now.filter(i => i.c.to === d);
                 return (
                   <section key={d} className="wm-dq-dst">
-                    <header><span>В град «{villageName(d)}»</span><em>{total(list)}</em></header>
+                    <header><span>{_t('В град «')}{villageName(d)}»</span><em>{total(list)}</em></header>
                     {list.map(i => <QueueRow key={i.c.id} i={i} year={year} onCancel={onCancel} />)}
                   </section>
                 );
@@ -147,7 +148,7 @@ export function DeliveryQueue({ map, hide, onCancel }: { map: MapState; hide?: b
           )}
           {later.length > 0 && (
             <>
-              <h4>Ещё в дороге</h4>
+              <h4>{_t('Ещё в дороге')}</h4>
               <section className="wm-dq-dst">{later.map(i => <QueueRow key={i.c.id} i={i} year={year} onCancel={onCancel} showTo />)}</section>
             </>
           )}
@@ -179,8 +180,8 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
             <span className="wv-kicker">{place.kicker}</span>
             <h2>{place.name}</h2>
           </div>
-          <span className="wv-cal" title="Календарь мира: меняется по кнопке «Конец года»">{SEASON_ICON[s]} Год {yearOf(map.clock)} · {SEASONS[s]}</span>
-          <button className="vm-x" onClick={onClose} aria-label="Закрыть">✕</button>
+          <span className="wv-cal" title={_t('Календарь мира: меняется по кнопке «Конец года»')}>{SEASON_ICON[s]}  {_t('Год')} {yearOf(map.clock)} · {SEASONS[s]}</span>
+          <button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button>
         </div>
 
         <div className="wv-body">
@@ -188,32 +189,32 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
             <p className="wv-lore">{place.text}</p>
             {view ? (
               <div className="wv-tiles">
-                <div><span>Жителей</span><b>{view.v.pop}</b><i>жилья на {view.v.housing}</i></div>
-                <div><span>Дружина</span><b>{armyN}</b><i>{army.length ? army.map(([k, n]) => `${unitName(k)} ×${n}`).join(', ') : 'воинов нет'}</i></div>
-                <div><span>Построек</span><b>{meta?.buildings ?? '—'}</b><i>{meta ? `земель: ${meta.zones}` : ''}</i></div>
+                <div><span>{_t('Жителей')}</span><b>{view.v.pop}</b><i>{_t('жилья на')} {view.v.housing}</i></div>
+                <div><span>{_t('Дружина')}</span><b>{armyN}</b><i>{army.length ? army.map(([k, n]) => `${unitName(k)} ×${n}`).join(', ') : _t('воинов нет')}</i></div>
+                <div><span>{_t('Построек')}</span><b>{meta?.buildings ?? '—'}</b><i>{meta ? _t('земель: {0}', meta.zones) : ''}</i></div>
               </div>
-            ) : <p className="wm-lead">Град ещё не основан.</p>}
+            ) : <p className="wm-lead">{_t('Град ещё не основан.')}</p>}
             {place.hint && <div className="wv-hint">{place.hint}</div>}
             {mine.length > 0 && <>
-              <h3 className="wm-h3">Обозы и дружины в пути</h3>
+              <h3 className="wm-h3">{_t('Обозы и дружины в пути')}</h3>
               {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
             </>}
-            {!canSend && <p className="wm-namehint">Обоз и дружину отправлять пока некуда: соседний град ещё не основан.</p>}
+            {!canSend && <p className="wm-namehint">{_t('Обоз и дружину отправлять пока некуда: соседний град ещё не основан.')}</p>}
           </div>
 
           <div className="wv-right">
-            <h3 className="wm-h3" style={{ marginTop: 0 }}>Что будет за год</h3>
-            <p className="wm-namehint" style={{ marginTop: 0 }}>Так вы оставили град. Запасы и люди меняются раз в год — когда на карте нажата «Конец года».</p>
+            <h3 className="wm-h3" style={{ marginTop: 0 }}>{_t('Что будет за год')}</h3>
+            <p className="wm-namehint" style={{ marginTop: 0 }}>{_t('Так вы оставили град. Запасы и люди меняются раз в год — когда на карте нажата «Конец года».')}</p>
             {view && <ForecastTable f={view.forecast} stock={view.v.res} compact />}
           </div>
         </div>
 
         <div className="wv-foot">
-          <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title="Отправить припасы в другой град — выедут в конце года"><CartIcon size={24} /> Отправить обоз</button>
-          <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title="Отправить воинов в другой град — выступят в конце года"><SquadIcon size={24} /> Отправить дружину</button>
+          <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title={_t('Отправить припасы в другой град — выедут в конце года')}><CartIcon size={24} />  {_t('Отправить обоз')}</button>
+          <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title={_t('Отправить воинов в другой град — выступят в конце года')}><SquadIcon size={24} />  {_t('Отправить дружину')}</button>
           <span className="wv-grow" />
-          {travel && <span className="wv-travel" title="Вы пришли из другого града: пока вы добираетесь, проходит год — все грады живут, обозы идут, потом вы входите">⏳ В дороге пройдёт год</span>}
-          <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? 'Войти в град'}</button>
+          {travel && <span className="wv-travel" title={_t('Вы пришли из другого града: пока вы добираетесь, проходит год — все грады живут, обозы идут, потом вы входите')}>{_t('⏳ В дороге пройдёт год')}</span>}
+          <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? _t('Войти в град')}</button>
         </div>
       </div>
     </div>
@@ -260,21 +261,21 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
   const queue = deliveryQueue(map);
   const year = yearOf(map.clock);
   return (
-    <Shell title="Передача между градами" onClose={onClose} width={680}
-      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>Отмена</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />} Отправить{nRes ? ` · ресурсов ${nRes}` : ''}{nTroops ? ` · воинов ${nTroops}` : ''}</button></div>}>
+    <Shell title={_t('Передача между градами')} onClose={onClose} width={680}
+      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>{_t('Отмена')}</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />}  {_t('Отправить')}{nRes ? _t(' · ресурсов {0}', nRes) : ''}{nTroops ? _t(' · воинов {0}', nTroops) : ''}</button></div>}>
       <div className="wm-send-route">
-        <div className="wm-xroute-end"><span>Откуда</span><b>«{a.name}»</b></div>
-        <button className="wm-swap" onClick={swap} disabled={!canSwap} title="Поменять направление" aria-label="Поменять направление"><ArrowLeftRight size={20} /></button>
+        <div className="wm-xroute-end"><span>{_t('Откуда')}</span><b>«{a.name}»</b></div>
+        <button className="wm-swap" onClick={swap} disabled={!canSwap} title={_t('Поменять направление')} aria-label={_t('Поменять направление')}><ArrowLeftRight size={20} /></button>
         <div className="wm-xroute-end">
-          <span>Куда</span>
+          <span>{_t('Куда')}</span>
           {targets.length > 1 ? <select className="wm-input" value={to} onChange={e => { setTo(e.target.value as Sid); setErr(''); }}>{targets.map(t => <option key={t} value={t}>{villageName(t)}</option>)}</select> : <b>«{b.name}»</b>}
         </div>
       </div>
-      <p className="wm-namehint" style={{ marginTop: 8 }}>Ничего не уходит сразу: обоз и дружина выступят, когда пройдёт год («Конец года»). Дорога — {yearsWord(years)}. Поставок можно отправить сколько угодно, из разных градов — они встанут в очередь.</p>
+      <p className="wm-namehint" style={{ marginTop: 8 }}>{_t('Ничего не уходит сразу: обоз и дружина выступят, когда пройдёт год («Конец года»). Дорога —')} {yearsWord(years)}{_t('. Поставок можно отправить сколько угодно, из разных градов — они встанут в очередь.')}</p>
 
       <div className="wm-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'cart'} className={`wm-tab ${tab === 'cart' ? 'on' : ''}`} onClick={() => setTab('cart')}><CartIcon size={22} /> Обоз{nRes > 0 && <em>{nRes}</em>}</button>
-        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} /> Дружина{nTroops > 0 && <em>{nTroops}</em>}</button>
+        <button role="tab" aria-selected={tab === 'cart'} className={`wm-tab ${tab === 'cart' ? 'on' : ''}`} onClick={() => setTab('cart')}><CartIcon size={22} />  {_t('Обоз')}{nRes > 0 && <em>{nRes}</em>}</button>
+        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} />  {_t('Дружина')}{nTroops > 0 && <em>{nTroops}</em>}</button>
       </div>
 
       {tab === 'cart' ? (
@@ -288,12 +289,12 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
                 <input type="range" min={0} max={max} step={max > 300 ? 10 : max > 60 ? 5 : 1} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
                 <input className="wm-num" type="number" min={0} max={max} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
                 <span className={`wm-sr-av ${noRoom ? 'lim' : ''}`}>
-                  в наличии {a.give[r.id]}{a.give[r.id] !== a.v.res[r.id] ? ` (ещё ${Math.floor(a.v.res[r.id]) - a.give[r.id]} уже в очереди)` : ''} · «{b.name}» примет не больше {b.room[r.id]}{noRoom ? ' — места не хватает' : ''}
+                  {_t('в наличии')} {a.give[r.id]}{a.give[r.id] !== a.v.res[r.id] ? _t(' (ещё {0} уже в очереди)', Math.floor(a.v.res[r.id]) - a.give[r.id]) : ''} · «{b.name}{_t('» примет не больше')} {b.room[r.id]}{noRoom ? _t(' — места не хватает') : ''}
                 </span>
               </div>
             );
           })}
-          {RES_LIST.every(r => a.give[r.id] <= 0) && <p className="wm-namehint">В «{a.name}» нечего отправлять: всё на складе уже занято другими поставками или склад пуст.</p>}
+          {RES_LIST.every(r => a.give[r.id] <= 0) && <p className="wm-namehint">{_t('В «')}{a.name}{_t('» нечего отправлять: всё на складе уже занято другими поставками или склад пуст.')}</p>}
         </div>
       ) : (
         <div className="wm-sendgrid">
@@ -305,19 +306,19 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
                 <span className="wm-sr-name"><i style={{ background: '#b8372d' }} />{UDEFS[k]?.name ?? k}</span>
                 <input type="range" min={0} max={max} step={1} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
                 <input className="wm-num" type="number" min={0} max={max} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
-                <span className="wm-sr-av">в наличии {n}</span>
+                <span className="wm-sr-av">{_t('в наличии')} {n}</span>
               </div>
             );
           })}
-          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">В «{a.name}» нет воинов, которых можно отправить.</p>}
-          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>Свободного жилья в «{b.name}»: {lim.people}{lim.people <= 0 ? ' — расселить дружину негде' : ''}.</p>
+          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">{_t('В «')}{a.name}{_t('» нет воинов, которых можно отправить.')}</p>}
+          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>{_t('Свободного жилья в «')}{b.name}»: {lim.people}{lim.people <= 0 ? _t(' — расселить дружину негде') : ''}.</p>
         </div>
       )}
       {err && <div className="wm-warn strong">⛔ {err}</div>}
 
       {queue.length > 0 && (
         <div className="wm-dq-inline">
-          <h3 className="wm-h3">Уже в очереди поставок ({queue.length})</h3>
+          <h3 className="wm-h3">{_t('Уже в очереди поставок (')}{queue.length})</h3>
           {queue.map(i => <QueueRow key={i.c.id} i={i} year={year} showTo />)}
         </div>
       )}
@@ -331,11 +332,11 @@ export function TransferBanner({ step, from, note, onCancel }: { step: 'from' | 
     <div data-ui className="wm-ui wm-xbanner" role="status">
       <span className="wm-xb-ico"><CartIcon size={26} /><SquadIcon size={26} /></span>
       <div className="wm-xb-txt">
-        <b>Передача между градами · шаг {step === 'from' ? 1 : 2} из 2</b>
-        <span>{step === 'from' ? 'Нажмите на град на карте, ОТКУДА отправить припасы и воинов.' : `Теперь выберите град назначения — отсюда: «${villageName(from!)}». Доступные подсвечены.`}</span>
+        <b>{_t('Передача между градами · шаг')} {step === 'from' ? 1 : 2}  {_t('из 2')}</b>
+        <span>{step === 'from' ? _t('Нажмите на град на карте, ОТКУДА отправить припасы и воинов.') : _t('Теперь выберите град назначения — отсюда: «{0}». Доступные подсвечены.', villageName(from!))}</span>
         {note && <em>{note}</em>}
       </div>
-      <button className="vm-cbtn dark sm" onClick={onCancel}>Отмена <kbd>Esc</kbd></button>
+      <button className="vm-cbtn dark sm" onClick={onCancel}>{_t('Отмена')} <kbd>Esc</kbd></button>
     </div>
   );
 }
@@ -361,17 +362,17 @@ function Num({ vals, plain }: { vals: number[]; plain?: boolean }) { const v = u
 export function ReportModal({ report, onClose, nextLabel }: { report: WorldReport; onClose: () => void; nextLabel?: string }) {
   const away = report.kind === 'away';
   const y0 = yearOf(report.fromClock), y1 = yearOf(report.toClock - 1);
-  const title = away ? `Пока вас не было: ${fmtSpan(report.years).replace('≈ ', '')}` : `Год ${y0} завершён — наступает год ${yearOf(report.toClock)}`;
+  const title = away ? _t('Пока вас не было: {0}', fmtSpan(report.years).replace('≈ ', '')) : _t('Год {0} завершён — наступает год {1}', y0, yearOf(report.toClock));
   return (
-    <Shell title={title} onClose={onClose} width={820} foot={<div className="wm-foot-row"><button className="vm-cbtn wm-ok" onClick={onClose}>{nextLabel ?? 'Дальше'}</button></div>}>
-      {away && <p className="wm-namehint" style={{ marginTop: 0 }}>Прошли годы {y0 === y1 ? y0 : `${y0}–${y1}`}. Другие грады жили сами по себе — вот что в них изменилось.</p>}
+    <Shell title={title} onClose={onClose} width={820} foot={<div className="wm-foot-row"><button className="vm-cbtn wm-ok" onClick={onClose}>{nextLabel ?? _t('Дальше')}</button></div>}>
+      {away && <p className="wm-namehint" style={{ marginTop: 0 }}>{_t('Прошли годы')} {y0 === y1 ? y0 : `${y0}–${y1}`}{_t('. Другие грады жили сами по себе — вот что в них изменилось.')}</p>}
       {report.moves.length > 0 && (
         <div className="wm-moves">
           {report.moves.map(m => (
             <div key={m.id} className="wm-move">
               <span className="wm-move-ico">{Object.keys(m.res).length > 0 && <CartIcon size={22} />}{Object.keys(m.troops).length > 0 && <SquadIcon size={22} />}</span>
-              <div><b>{villageName(m.hopFrom)} → {villageName(m.hopTo)}</b>{!m.arrived && <i> (в пути до «{villageName(m.to)}»)</i>}
-                <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? ' — доставлено' : ''}</div>
+              <div><b>{villageName(m.hopFrom)} → {villageName(m.hopTo)}</b>{!m.arrived && <i>  {_t('(в пути до «')}{villageName(m.to)}»)</i>}
+                <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? _t(' — доставлено') : ''}</div>
                 {m.note && <div className="wm-warn">{m.note}</div>}</div>
             </div>
           ))}
@@ -381,13 +382,13 @@ export function ReportModal({ report, onClose, nextLabel }: { report: WorldRepor
         const rows = RES_LIST.filter(r => Math.round(v.before.res[r.id]) !== Math.round(v.after.res[r.id]) || v.gain[r.id] > 0.5 || v.spend[r.id] > 0.5);
         return (
           <div key={v.sid} className="wm-rep-vil">
-            <h3 className="wm-h3">Град «{villageName(v.sid)}»</h3>
+            <h3 className="wm-h3">{_t('Град «')}{villageName(v.sid)}»</h3>
             <div className="wm-vgrid">
-              <div><span>Жителей</span><Num vals={[v.before.pop, v.mid.pop, v.after.pop]} /> <i className={v.after.pop - v.before.pop >= 0 ? 'up' : 'down'}>{signed(v.after.pop - v.before.pop)}</i></div>
-              <div><span>Воинов</span><Num vals={[v.before.army, v.mid.army, v.after.army]} /> <i className={v.after.army - v.before.army >= 0 ? 'up' : 'down'}>{signed(v.after.army - v.before.army)}</i></div>
+              <div><span>{_t('Жителей')}</span><Num vals={[v.before.pop, v.mid.pop, v.after.pop]} /> <i className={v.after.pop - v.before.pop >= 0 ? 'up' : 'down'}>{signed(v.after.pop - v.before.pop)}</i></div>
+              <div><span>{_t('Воинов')}</span><Num vals={[v.before.army, v.mid.army, v.after.army]} /> <i className={v.after.army - v.before.army >= 0 ? 'up' : 'down'}>{signed(v.after.army - v.before.army)}</i></div>
             </div>
             <div className="wm-reptable">
-              <div className="hd">Ресурс</div><div className="hd r">Было</div><div className="hd r">Привезли / увезли</div><div className="hd r">Приход</div><div className="hd r">Расход</div><div className="hd r">Стало</div>
+              <div className="hd">{_t('Ресурс')}</div><div className="hd r">{_t('Было')}</div><div className="hd r">{_t('Привезли / увезли')}</div><div className="hd r">{_t('Приход')}</div><div className="hd r">{_t('Расход')}</div><div className="hd r">{_t('Стало')}</div>
               {rows.map(r => {
                 const dm = v.mid.res[r.id] - v.before.res[r.id];
                 return (
@@ -406,7 +407,7 @@ export function ReportModal({ report, onClose, nextLabel }: { report: WorldRepor
           </div>
         );
       })}
-      {!report.villages.length && <p className="wm-lead">Пока в землях Велеса нет градов, которые можно считать.</p>}
+      {!report.villages.length && <p className="wm-lead">{_t('Пока в землях Велеса нет градов, которые можно считать.')}</p>}
     </Shell>
   );
 }

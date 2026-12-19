@@ -14,6 +14,7 @@
    2. Запись «из кода» (не диалог) — addJournal({...}) из любого места; закрыть — closeJournal(id).
    ===================================================================== */
 import { GLOBAL_UNLOCKS, readMap, writeMap, yearOf, type Sid } from './mapState';
+import { _t } from '../i18n';
 
 export type JournalKind = 'build' | 'threat' | 'info';
 export type JournalWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv' | 'chronicle';
@@ -39,55 +40,55 @@ export interface JournalEntry {
   doneNote?: string;
 }
 
-export const WHO_LABEL: Record<JournalWho, string> = { peasant: 'Крестьянин', bandit: 'Посланец разбойников', leshy: 'Хозяин Рощи', volkhv: 'Волхв', chronicle: 'Летопись' };
-export const KIND_LABEL: Record<JournalKind, string> = { build: 'Постройка', threat: 'Угроза', info: 'Весть' };
+export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), chronicle: _t('Летопись') };
+export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть') };
 
 /** Таблица записей для диалогов сюжета (ключ — GameEvent.id) */
 export interface JournalNote { kind: JournalKind; title: string; meaning: string; build?: string; closeOnPick?: boolean; doneNote?: string }
 export const JOURNAL_NOTES: Record<string, JournalNote> = {
   marketIntro: {
-    kind: 'build', title: 'Можно построить Рынок', build: 'market',
-    meaning: 'В граде «{city}» можно построить Рынок на берегу. Через него идёт торговля с большой землёй и проплывающими кораблями; серебро нужно, чтобы снаряжать людей на захват новых земель.',
+    kind: 'build', title: _t('Можно построить Рынок'), build: 'market',
+    meaning: _t('В граде «{city}» можно построить Рынок на берегу. Через него идёт торговля с большой землёй и проплывающими кораблями; серебро нужно, чтобы снаряжать людей на захват новых земель.'),
   },
   shoreTalk: {
-    kind: 'build', title: 'Можно построить Рыбацкую пристань', build: 'pier',
-    meaning: 'В граде «{city}» захвачено побережье: можно построить Рыбацкую пристань и нанять рыбака — это еда на столе и запас на зиму.',
+    kind: 'build', title: _t('Можно построить Рыбацкую пристань'), build: 'pier',
+    meaning: _t('В граде «{city}» захвачено побережье: можно построить Рыбацкую пристань и нанять рыбака — это еда на столе и запас на зиму.'),
   },
   berryTalk: {
-    kind: 'build', title: 'Можно построить Пасеку', build: 'apiary',
-    meaning: 'В граде «{city}» захвачена Ягодная поляна: можно построить Пасеку. Мёд — дорогой товар: его продают торговцам и им задабривают духов.',
+    kind: 'build', title: _t('Можно построить Пасеку'), build: 'apiary',
+    meaning: _t('В граде «{city}» захвачена Ягодная поляна: можно построить Пасеку. Мёд — дорогой товар: его продают торговцам и им задабривают духов.'),
   },
   warehouseTalk: {
-    kind: 'build', title: 'Можно построить Склад', build: 'warehouse',
-    meaning: 'В граде «{city}» открыт Склад: товаров становится много, а склады полны. Построив его, град сможет хранить больше припасов.',
+    kind: 'build', title: _t('Можно построить Склад'), build: 'warehouse',
+    meaning: _t('В граде «{city}» открыт Склад: товаров становится много, а склады полны. Построив его, град сможет хранить больше припасов.'),
   },
   wolfpack: {
-    kind: 'threat', title: 'Волки у околицы', closeOnPick: true, doneNote: 'Решение принято',
-    meaning: 'У града «{city}» замечена голодная стая. Можно дать отпор (нужны воины) или откупиться едой.',
+    kind: 'threat', title: _t('Волки у околицы'), closeOnPick: true, doneNote: _t('Решение принято'),
+    meaning: _t('У града «{city}» замечена голодная стая. Можно дать отпор (нужны воины) или откупиться едой.'),
   },
   badharvest: {
-    kind: 'threat', title: 'Плохой урожай', closeOnPick: true, doneNote: 'Решение принято',
-    meaning: 'В граде «{city}» побило посевы. Можно выделить семена и спасти урожай, а можно потерпеть — тогда фермы дадут меньше еды.',
+    kind: 'threat', title: _t('Плохой урожай'), closeOnPick: true, doneNote: _t('Решение принято'),
+    meaning: _t('В граде «{city}» побило посевы. Можно выделить семена и спасти урожай, а можно потерпеть — тогда фермы дадут меньше еды.'),
   },
   tribute: {
-    kind: 'threat', title: 'Разбойники требуют дань', closeOnPick: true, doneNote: 'Ответ дан',
-    meaning: 'Шайка атамана Кудеяра требует дань с града «{city}». Откуп даёт покой на время; отказ — жди налёта.',
+    kind: 'threat', title: _t('Разбойники требуют дань'), closeOnPick: true, doneNote: _t('Ответ дан'),
+    meaning: _t('Шайка атамана Кудеяра требует дань с града «{city}». Откуп даёт покой на время; отказ — жди налёта.'),
   },
   smallraid: {
-    kind: 'threat', title: 'Дань за покой', closeOnPick: true, doneNote: 'Ответ дан',
-    meaning: 'Разбойники снова пришли за данью к граду «{city}». Можно встретить шайку воинами или откупиться серебром.',
+    kind: 'threat', title: _t('Дань за покой'), closeOnPick: true, doneNote: _t('Ответ дан'),
+    meaning: _t('Разбойники снова пришли за данью к граду «{city}». Можно встретить шайку воинами или откупиться серебром.'),
   },
   raid: {
-    kind: 'threat', title: 'Набег разбойников', closeOnPick: true, doneNote: 'Ответ дан',
-    meaning: 'Кудеяр собрал всю шайку и идёт на град «{city}». Нужна дружина — или откуп, тогда придёт меньше разбойников.',
+    kind: 'threat', title: _t('Набег разбойников'), closeOnPick: true, doneNote: _t('Ответ дан'),
+    meaning: _t('Кудеяр собрал всю шайку и идёт на град «{city}». Нужна дружина — или откуп, тогда придёт меньше разбойников.'),
   },
   council: {
-    kind: 'info', title: 'Совет градов',
-    meaning: 'Граду «{city}» одному не потянуть. Нужно выйти на карту земель и созвать совет градов.',
+    kind: 'info', title: _t('Совет градов'),
+    meaning: _t('Граду «{city}» одному не потянуть. Нужно выйти на карту земель и созвать совет градов.'),
   },
   leshy: {
-    kind: 'info', title: 'Хозяин Рощи', closeOnPick: true, doneNote: 'Судьба решена',
-    meaning: 'Хозяин Рощи встретил нас у града «{city}». Он предлагает договор: роща остаётся нетронутой — лес будет добр к лесорубам.',
+    kind: 'info', title: _t('Хозяин Рощи'), closeOnPick: true, doneNote: _t('Судьба решена'),
+    meaning: _t('Хозяин Рощи встретил нас у града «{city}». Он предлагает договор: роща остаётся нетронутой — лес будет добр к лесорубам.'),
   },
 };
 
@@ -112,5 +113,5 @@ export function syncJournalBuilds(sid: Sid, built: Record<string, number>, year?
   const hit = j.filter(x => !x.done && x.build && (x.sid === sid || (GLOBAL_UNLOCKS as readonly string[]).includes(x.build)) && (built[x.build] ?? 0) >= 1); // пристань и склад общие: построили в любом граде — запись закрыта
   if (!hit.length) return;
   const m = readMap();
-  save(j.map(x => (hit.includes(x) ? { ...x, done: true, doneYear: year ?? yearOf(m.clock), doneNote: 'Построено' } : x)));
+  save(j.map(x => (hit.includes(x) ? { ...x, done: true, doneYear: year ?? yearOf(m.clock), doneNote: _t('Построено') } : x)));
 }

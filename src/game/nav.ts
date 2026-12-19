@@ -23,6 +23,7 @@ import { closeJournal, syncJournalBuilds } from './journal';
 import { syncGlobalUnlocks } from './story';
 import { deleteSave } from './saveStore';
 import { bootHold } from '../boot';
+import { _t } from '../i18n';
 
 /** защита от двойного клика: переход уже начался */
 let leavingAt = 0;
@@ -33,7 +34,7 @@ function goMap(): void {
   if (now - leavingAt < 800) return; // второй клик по кнопке, пока идёт переход
   leavingAt = now;
 
-  bootHold('Открываем карту земель…');
+  bootHold(_t('Открываем карту земель…'));
   // два кадра: сначала браузер успевает нарисовать заставку, потом уже разбираем поселение
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (window.__velesGo?.('map')) return;
@@ -52,7 +53,7 @@ export function returnToMap(g: Game): void {
   if (g.sid && g.started) {
     syncGlobalUnlocks(g); // пристань и склад, открытые здесь, станут доступны и в других градах
     syncJournalBuilds(g.sid, g.stats.built, g.year); // что построили — уходит из «Актуального» дневника в архив
-    if (g.sid === 's2' && g.flags.councilDone) closeJournal('council:s2', 'Совет созван', g.year);
+    if (g.sid === 's2' && g.flags.councilDone) closeJournal('council:s2', _t('Совет созван'), g.year);
     autosave(g); writeMap({ current: g.sid });
     // календарь мира догоняет время, проведённое в поселении; остальные деревни проживают эти годы без игрока (worldSim.ts)
     leaveSettlement(g.sid, g.time + g.calOff);

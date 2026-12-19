@@ -1,7 +1,10 @@
 /* Пользовательские настройки (хранятся в localStorage) */
+import { lang as currentLang, type Lang } from '../i18n';
 export type Quality = 'low' | 'medium' | 'high';
 
 export interface Settings {
+  /** язык интерфейса: применяется при загрузке страницы (см. i18n.ts) */
+  lang: Lang;
   quality: Quality;
   shadows: boolean;
   edgeScroll: boolean;
@@ -44,6 +47,7 @@ export const isTouchDevice = () =>
 const ALWAYS_ON = { sfxVoices: true, sfxSpatial: true, sfxHrtf: true } as const;
 const KEY = 'veles-settings-v1';
 const defaults = (): Settings => ({
+  lang: currentLang,
   quality: isTouchDevice() ? 'medium' : 'high',
   shadows: true,
   edgeScroll: !isTouchDevice(),
@@ -82,7 +86,7 @@ export function updateSettings(patch: Partial<Settings>) {
   listeners.forEach(f => f());
 }
 export function onSettings(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }
-export function resetSettings() { updateSettings(defaults()); }
+export function resetSettings() { updateSettings({ ...defaults(), lang: settings.lang }); } // язык не сбрасываем: он меняется только отдельным переключателем
 
 /** Потолок плотности пикселей. Раньше на High было до 2 (на Retina/4K нагрузка росла в 2–4 раза ради почти незаметной разницы
  *  под «замыленной» рисованной картинкой). Дополнительно Game снижает множитель на лету, если кадр не укладывается в бюджет. */

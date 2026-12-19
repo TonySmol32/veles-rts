@@ -8,6 +8,7 @@ import { releaseName, reserveName } from './names';
 import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
 import { calendarOffset } from './worldSim';
 import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, type SaveMeta } from './saveStore';
+import { _t } from '../i18n';
 export * from './saveStore';
 
 /* =====================================================================
@@ -94,7 +95,7 @@ function dec(v: any, m: Maps): any {
 const bag = (src: Record<string, number>, digits: number) => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(digits) : 0]));
 function metaOf(g: Game, id: string): SaveMeta {
   return {
-    id, sid: g.sid, label: MAPCFG.sandbox ? `Песочница: ${MAPCFG.sandbox === 'grad' ? 'Первый Град' : 'Участок с рощей'}` : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: MAPCFG.sandbox ?? undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
+    id, sid: g.sid, label: MAPCFG.sandbox ? _t('Песочница: {0}', MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')) : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: MAPCFG.sandbox ?? undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
     pop: g.units.filter(u => !u.dead && u.team === 'player').length,
     buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
     zones: g.zonesOwned(),
@@ -151,7 +152,7 @@ export function snapshot(g: Game): SaveData {
 /* ---------- восстановление ---------- */
 /** Применяет сохранение к только что созданной игре: стартовые юниты и здания убираются, на их месте — сохранённые. */
 export function applySave(g: Game, d: SaveData): void {
-  if (!d || d.v !== SAVE_VERSION) throw new Error('Неизвестная версия сохранения');
+  if (!d || d.v !== SAVE_VERSION) throw new Error(_t('Неизвестная версия сохранения'));
   const sc = g.scene;
   // 1. убрать стартовый мир
   for (const u of g.units) { sc.remove(u.group); u.dispose(); releaseName(u.name); }
@@ -210,7 +211,7 @@ export function applySave(g: Game, d: SaveData): void {
     for (const b of g.enemyBuildings) B.set(b.id, b);
   }
   const th = [...B.values()].find(b => b.type === 'townhall');
-  if (!th) throw new Error('В сохранении нет градницы');
+  if (!th) throw new Error(_t('В сохранении нет градницы'));
   g.townhall = th;
 
   // 4. юниты
@@ -279,7 +280,7 @@ export function applySave(g: Game, d: SaveData): void {
   g.seasonKey = -1; g.shForce = true; g.world.forestDirty = true;
   g.updateInvaders();
   applyOffscreenWork(g); // что деревня добыла, пока игрока не было (лес, жилы)
-  g.notify('Игра загружена', 'good', true);
+  g.notify(_t('Игра загружена'), 'good', true);
   g.emit();
 }
 
@@ -310,7 +311,7 @@ export function writeSave(g: Game, id: string, withThumb = true): SaveResult {
   } catch (e: any) {
     console.warn('save failed', e);
     const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
-    return { ok: false, error: quota ? 'Не хватает места в хранилище браузера — удалите старые сохранения' : 'Не удалось сохранить игру' };
+    return { ok: false, error: quota ? _t('Не хватает места в хранилище браузера — удалите старые сохранения') : _t('Не удалось сохранить игру') };
   }
 }
 /** Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге */

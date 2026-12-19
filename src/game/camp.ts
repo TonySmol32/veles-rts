@@ -7,6 +7,7 @@ import { FlameFx } from './burn';
 import { face } from './ai';
 import { tryAttack } from '../combat/combat';
 import { dist } from './util';
+import { _t } from '../i18n';
 
 /* =====================================================================
    Лагерь разбойников. Модель public/models/razboi-camp.glb разрезана на узлы (tools/camp/split-camp.mjs):
@@ -106,7 +107,7 @@ export function onCampBuildingDestroyed(g: Game, b: Building) {
   b.archer = null;
   if (!campStanding(g) && !g.flags.banditTotemDown) {
     g.flags.banditTotemDown = true;
-    g.notify('Лагерь разбойников разорён! Путь к захвату земли открыт.', 'good', false, { x: b.x, z: b.z });
+    g.notify(_t('Лагерь разбойников разорён! Путь к захвату земли открыт.'), 'good', false, { x: b.x, z: b.z });
     g.addRes('silver', 15, b.x, b.z, 'kill');
   }
 }
@@ -136,7 +137,7 @@ export function updateCamp(g: Game, dt: number) {
     let best: Unit | null = null, bd = (b.def.vision * 1.0) ** 2;
     for (const u of g.units) { if (u.dead || u.team !== 'player' || u.flags.inTower) continue; const d = (u.x - b.x) ** 2 + (u.z - b.z) ** 2; if (d < bd) { bd = d; best = u; } }
     if (best) {
-      if (!b.alarmOn && g.time - alertAt > 25) { alertAt = g.time; g.notify('Дозорный разбойников поднял тревогу!', 'warn', false, { x: b.x, z: b.z }); }
+      if (!b.alarmOn && g.time - alertAt > 25) { alertAt = g.time; g.notify(_t('Дозорный разбойников поднял тревогу!'), 'warn', false, { x: b.x, z: b.z }); }
       b.alarmOn = true;
       for (const u of g.units) {
         if (u.dead || u.team !== 'enemy' || u.flags.towerOf || u.flags.scripted || !['bandit', 'banditarcher', 'ataman'].includes(u.kind)) continue;

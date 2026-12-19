@@ -9,6 +9,7 @@ import { sfx } from '../game/sfx';
 import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
 import { GW, GH, W, H, CS } from '../game/world';
 import { Crosshair, Hammer, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints, Home, Wheat, Sparkles } from 'lucide-react';
+import { _t } from '../i18n';
 
 /** высота нижних карточек (миникарта, выбор, строительство) — у всех одна */
 export const DOCK_H = 172;
@@ -161,14 +162,14 @@ const BUILD_GROUPS: BCat[] = ['housing', 'economy', 'military', 'magic'];
 const GROUP_ICON: Record<BCat, typeof Home> = { housing: Home, economy: Wheat, military: Swords, magic: Sparkles };
 
 const PROVERBS = [
-  'Всякий дом хозяином держится.',
-  'Дом крепок не укладом, а ладом.',
-  'Дом вести – не лапти плести.',
-  'Дом построить – не шапку на голову надеть.',
-  'Дома и стены помогают.',
-  'И малый дом большим трудом славится.',
-  'Порядок в доме есть – хозяину честь.',
-  'Что в поле родится, всё в доме пригодится.',
+  _t('Всякий дом хозяином держится.'),
+  _t('Дом крепок не укладом, а ладом.'),
+  _t('Дом вести – не лапти плести.'),
+  _t('Дом построить – не шапку на голову надеть.'),
+  _t('Дома и стены помогают.'),
+  _t('И малый дом большим трудом славится.'),
+  _t('Порядок в доме есть – хозяину честь.'),
+  _t('Что в поле родится, всё в доме пригодится.'),
 ];
 const pickProverb = (prev: number) => { let i = Math.floor(Math.random() * PROVERBS.length); if (PROVERBS.length > 1 && i === prev) i = (i + 1 + Math.floor(Math.random() * (PROVERBS.length - 1))) % PROVERBS.length; return i; };
 
@@ -182,13 +183,13 @@ function BuildInfo({ id, g, proverb }: { id: string | null; g: Game; proverb: st
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-title text-[11.5px] text-amber-200 truncate">{d.name}</span>
             <span className="shrink-0 text-slate-400 whitespace-nowrap">
-              ⏱ {d.time} с{d.slots > 0 ? ` · 👥 ${d.slots}` : ''}{d.housing ? ` · 🏠 +${d.housing}` : ''}{d.storage ? ` · 📦 +${d.storage}` : ''}
+              ⏱ {d.time}  {_t('с')}{d.slots > 0 ? ` · 👥 ${d.slots}` : ''}{d.housing ? ` · 🏠 +${d.housing}` : ''}{d.storage ? ` · 📦 +${d.storage}` : ''}
             </span>
           </div>
-          <div>{d.desc}{d.output ? <span className="text-slate-400"> Даёт: {d.output}.</span> : null}</div>
+          <div>{d.desc}{d.output ? <span className="text-slate-400">  {_t('Даёт:')} {d.output}.</span> : null}</div>
           <div className="mt-px flex flex-wrap items-center gap-x-2.5 gap-y-0">
             <span className="[&_span]:!text-[10px]"><CostRow cost={d.cost} g={g} size={11} /></span>
-            {d.needs && <span className="text-amber-300">Условие: {NEED_TEXT[d.needs]}</span>}
+            {d.needs && <span className="text-amber-300">{_t('Условие:')} {NEED_TEXT[d.needs]}</span>}
           </div>
         </div>
       ) : (
@@ -213,24 +214,22 @@ export function BuildPanel({ g }: { g: Game }) {
   return (
     <div className="shrink-0 flex justify-end items-end" style={{ width: BUILD_SIDE }}>
       {collapsed ? (
-        <button onClick={() => setCol(false)} title="Развернуть меню строительства"
+        <button onClick={() => setCol(false)} title={_t('Развернуть меню строительства')}
           className={`${g.hasHighlight ? 'tut-pulse' : ''} panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition`}>
-          <Hammer size={14} /> Строительство
-          {g.hasHighlight && <span className="text-[11px] font-sans font-semibold text-amber-100/90">· новая постройка</span>}
+          <Hammer size={14} />  {_t('Строительство')}{g.hasHighlight && <span className="text-[11px] font-sans font-semibold text-amber-100/90">{_t('· новая постройка')}</span>}
           {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
           <ChevronUp size={16} className="text-amber-200/80" />
         </button>
       ) : (
         <div className="panel panel-gold panel-slim pop-in p-2.5 pointer-events-auto w-full flex flex-col" style={{ height: `calc(${BUILD_SIDE} + ${BUILD_INFO_H} + 6px)` }}>
           <div className="flex items-center justify-between mb-1.5 shrink-0 pl-1">
-            <div className="flex items-center gap-1.5 font-title text-[14px] text-amber-200 tracking-wide"><Hammer size={13} /> Строительство
-              {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
+            <div className="flex items-center gap-1.5 font-title text-[14px] text-amber-200 tracking-wide"><Hammer size={13} />  {_t('Строительство')}{placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
             </div>
-            <button onClick={() => setCol(true)} aria-label="Свернуть меню строительства"
+            <button onClick={() => setCol(true)} aria-label={_t('Свернуть меню строительства')}
               className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-amber-200 transition cursor-pointer"><ChevronDown size={16} /></button>
           </div>
           <div className="build-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pr-1.5" onWheel={e => e.stopPropagation()} onPointerLeave={() => setHover(null)}>
-            {g.tut && g.tut.allowed.size === 0 && <div className="px-2 py-6 text-center text-[12px] text-amber-100/70 font-title">Здания пока недоступны.<br />Сначала осмотритесь и обживите землю.</div>}
+            {g.tut && g.tut.allowed.size === 0 && <div className="px-2 py-6 text-center text-[12px] text-amber-100/70 font-title">{_t('Здания пока недоступны.')}<br />{_t('Сначала осмотритесь и обживите землю.')}</div>}
             {BUILD_GROUPS.map(cat => {
               const ids = BUILD_ORDER.filter(id => BDEFS[id].cat === cat && (g.tut ? g.tut.allowed.has(id) : g.isUnlocked(id))); if (!ids.length) return null;
               const GI = GROUP_ICON[cat];
@@ -246,13 +245,13 @@ export function BuildPanel({ g }: { g: Game }) {
                       const afford = !locked && g.canAfford(d.cost);
                       return (
                         <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}
-                          onClick={() => { g.seeBuilding(id); if (locked) g.notify('Эта постройка пока недоступна', 'warn'); else if (placing === id) g.input.cancelPlacing(); else g.input.startPlacing(id); }}
+                          onClick={() => { g.seeBuilding(id); if (locked) g.notify(_t('Эта постройка пока недоступна'), 'warn'); else if (placing === id) g.input.cancelPlacing(); else g.input.startPlacing(id); }}
                           className={`${g.tut?.highlight === id || g.isHighlighted(id) ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${locked ? 'opacity-40 grayscale cursor-not-allowed' : afford && !g.uniqueMsg(id) ? '' : 'opacity-55 saturate-50'}`}
                           style={{ background: '#16231f' }}>
                           {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
                           <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
                           {locked && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none" style={{ textShadow: '0 1px 2px #000' }}>🔒</div>}
-                          {!locked && g.uniqueMsg(id) && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none text-emerald-200" title="Уже построено" style={{ textShadow: '0 1px 2px #000' }}>✔</div>}
+                          {!locked && g.uniqueMsg(id) && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none text-emerald-200" title={_t('Уже построено')} style={{ textShadow: '0 1px 2px #000' }}>✔</div>}
                         </button>
                       );
                     })}
@@ -270,32 +269,32 @@ export function BuildPanel({ g }: { g: Game }) {
 
 /* ---------------- Панель выбора ---------------- */
 export function taskText(u: Unit): string {
-  if (u.dead) return 'Мёртв';
-  if (u.order.type === 'build') return u.flags.building ? 'Строит' : 'Идёт на стройку';
-  if (u.order.type === 'capture') return u.flags.capturing ? 'Занимает землю' : 'Идёт занимать землю';
-  if (u.state === 'attack') return 'В бою!';
+  if (u.dead) return _t('Мёртв');
+  if (u.order.type === 'build') return u.flags.building ? _t('Строит') : _t('Идёт на стройку');
+  if (u.order.type === 'capture') return u.flags.capturing ? _t('Занимает землю') : _t('Идёт занимать землю');
+  if (u.state === 'attack') return _t('В бою!');
   if (u.job) {
     const b = u.job; const nm = b.def.name;
     switch (u.ws) {
-      case 'seek': return `Ищет работу · ${nm}`;
-      case 'go': return u.job.type === 'lodge' ? 'Идёт на охоту' : 'Идёт на место работы';
-      case 'gather': return ({ farm: 'Работает в поле', sawmill: 'Рубит дерево', quarry: 'Колет камень', mine: 'Добывает руду', pier: 'Ловит рыбу', apiary: 'Собирает мёд', craft: 'Мастерит орудия', market: 'Торгует', idol: 'Приносит дары духам', shrine: 'Молится', volkhvhut: 'Варит травы' } as any)[b.type] ?? 'Работает';
-      case 'hunt': return 'Выслеживает дичь';
-      case 'butcher': return 'Разделывает добычу';
-      case 'return': return 'Несёт добычу';
-      case 'wait': return b.stallMsg || 'Ждёт';
+      case 'seek': return _t('Ищет работу · {0}', nm);
+      case 'go': return u.job.type === 'lodge' ? _t('Идёт на охоту') : _t('Идёт на место работы');
+      case 'gather': return ({ farm: _t('Работает в поле'), sawmill: _t('Рубит дерево'), quarry: _t('Колет камень'), mine: _t('Добывает руду'), pier: _t('Ловит рыбу'), apiary: _t('Собирает мёд'), craft: _t('Мастерит орудия'), market: _t('Торгует'), idol: _t('Приносит дары духам'), shrine: _t('Молится'), volkhvhut: _t('Варит травы') } as any)[b.type] ?? _t('Работает');
+      case 'hunt': return _t('Выслеживает дичь');
+      case 'butcher': return _t('Разделывает добычу');
+      case 'return': return _t('Несёт добычу');
+      case 'wait': return b.stallMsg || _t('Ждёт');
     }
   }
-  if (u.state === 'forage') return ZONES[u.zone]?.key === 'berry' ? 'Собирает ягоды на поляне' : 'Собирает ягоды';
-  if (u.state === 'walk') return 'В пути';
-  return u.isSoldier ? (u.stance === 'hold' ? 'Держит позицию' : 'На страже') : 'Свободен';
+  if (u.state === 'forage') return ZONES[u.zone]?.key === 'berry' ? _t('Собирает ягоды на поляне') : _t('Собирает ягоды');
+  if (u.state === 'walk') return _t('В пути');
+  return u.isSoldier ? (u.stance === 'hold' ? _t('Держит позицию') : _t('На страже')) : _t('Свободен');
 }
 
 function UnitStats({ u, g }: { u: Unit; g: Game }) {
   const dmg = (u.def.dmg * g.dmgMul(u)).toFixed(0), armor = g.armorOf(u).toFixed(1);
   const items: [typeof Heart, string, string, string][] = [
-    [Heart, '#ff8a8a', `${Math.ceil(u.hp)}/${Math.ceil(u.maxHp)}`, 'Здоровье'], [Sword, '#ffd27a', u.def.dmg ? dmg : '—', 'Урон'],
-    [Shield, '#9fd0ff', armor, 'Броня'], [Footprints, '#a8e6a0', (u.def.speed * u.speedMul).toFixed(1), 'Скорость'],
+    [Heart, '#ff8a8a', `${Math.ceil(u.hp)}/${Math.ceil(u.maxHp)}`, _t('Здоровье')], [Sword, '#ffd27a', u.def.dmg ? dmg : '—', _t('Урон')],
+    [Shield, '#9fd0ff', armor, _t('Броня')], [Footprints, '#a8e6a0', (u.def.speed * u.speedMul).toFixed(1), _t('Скорость')],
   ];
   return (
     <div className="flex items-center gap-3.5 text-[12px] text-slate-100">
@@ -306,12 +305,12 @@ function UnitStats({ u, g }: { u: Unit; g: Game }) {
 
 export function selectionTitle(g: Game): { title: string; sub?: string } | null {
   const inp = g.input;
-  if (inp.selBuilding && !inp.selBuilding.dead) return { title: inp.selBuilding.def.name, sub: inp.selBuilding.done ? `ур. ${inp.selBuilding.level}` : 'строится' };
+  if (inp.selBuilding && !inp.selBuilding.dead) return { title: inp.selBuilding.def.name, sub: inp.selBuilding.done ? _t('ур. {0}', inp.selBuilding.level) : _t('строится') };
   const us = inp.selUnits.filter(u => !u.dead);
   if (us.length === 1) return { title: us[0].name, sub: us[0].title };
-  if (us.length > 1) return { title: `Выбрано: ${us.length}` };
+  if (us.length > 1) return { title: _t('Выбрано: {0}', us.length) };
   if (inp.selOther && !inp.selOther.dead) return { title: inp.selOther.name || inp.selOther.def.name };
-  if (inp.selZone !== null) { const z = g.zones[inp.selZone]; return { title: z.explored > 0.05 ? z.def.name : 'Неизведанная земля', sub: z.owner ? 'ваша земля' : 'нейтральная' }; }
+  if (inp.selZone !== null) { const z = g.zones[inp.selZone]; return { title: z.explored > 0.05 ? z.def.name : _t('Неизведанная земля'), sub: z.owner ? _t('ваша земля') : _t('нейтральная') }; }
   return null;
 }
 export function SelectionContent({ g }: { g: Game }) {
@@ -334,21 +333,21 @@ function Overview({ g }: { g: Game }) {
   return (
     <div className="flex flex-col @lg:flex-row gap-x-5 gap-y-2 @lg:h-full">
       <div className="flex-1 min-w-0">
-        <div className="font-title text-amber-200 text-[17px] leading-none mb-2.5">Поселение «Новая земля»</div>
+        <div className="font-title text-amber-200 text-[17px] leading-none mb-2.5">{_t('Поселение «Новая земля»')}</div>
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(PROFS) as ProfId[]).filter(p => p !== 'warrior' && counts[p]).map(p => (
             <button key={p} className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === p))}>
               {PROF_EMOJI[p]} {PROFS[p].name} <b className="text-amber-300">{counts[p]}</b>
             </button>
           ))}
-          {sold.length > 0 && <button className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(sold)}>⚔️ Дружина <b className="text-amber-300">{sold.length}</b></button>}
+          {sold.length > 0 && <button className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(sold)}>{_t('⚔️ Дружина')} <b className="text-amber-300">{sold.length}</b></button>}
         </div>
       </div>
       <div className="w-full @lg:w-56 @lg:shrink-0 space-y-1.5 text-xs">
-        <div className="flex justify-between"><span className="text-slate-400">Жители</span><b>{g.pop} / {g.housing}</b></div>
-        <div className="text-[11px] text-slate-500 leading-tight">Свободных {g.free} · заняты {g.working} · воинов {g.military}</div>
-        <Bar v={g.pop < g.housing && g.res.food >= 15 ? g.growT / 26 : 0} color="#7ee08a" h={9} label={g.pop >= g.housing ? 'Нужно жильё!' : g.res.food < 15 ? 'Нужна еда' : 'Новый житель'} />
-        <button className="btn w-full !text-xs !py-1" onClick={() => g.centerOn(th.x, th.z)}><Crosshair size={13} /> К поселению</button>
+        <div className="flex justify-between"><span className="text-slate-400">{_t('Жители')}</span><b>{g.pop} / {g.housing}</b></div>
+        <div className="text-[11px] text-slate-500 leading-tight">{_t('Свободных')} {g.free}  {_t('· заняты')} {g.working}  {_t('· воинов')} {g.military}</div>
+        <Bar v={g.pop < g.housing && g.res.food >= 15 ? g.growT / 26 : 0} color="#7ee08a" h={9} label={g.pop >= g.housing ? _t('Нужно жильё!') : g.res.food < 15 ? _t('Нужна еда') : _t('Новый житель')} />
+        <button className="btn w-full !text-xs !py-1" onClick={() => g.centerOn(th.x, th.z)}><Crosshair size={13} />  {_t('К поселению')}</button>
       </div>
     </div>
   );
@@ -359,18 +358,18 @@ function ProfPicker({ g, units }: { g: Game; units: Unit[] }) {
   const set = (p: ProfId) => {
     let err: string | null = null, okc = 0;
     for (const u of units) { if (u.kind !== 'villager') continue; const e = g.setProfession(u, p); if (e) err = e; else okc++; }
-    if (err && !okc) g.notify(err, 'warn'); else if (okc) g.notify(`Назначено: ${PROFS[p].name} × ${okc}${err ? ` (остальным: ${err})` : ''}`, 'good');
+    if (err && !okc) g.notify(err, 'warn'); else if (okc) g.notify(_t('Назначено: {0} × {1}{2}', PROFS[p].name, okc, err ? _t(' (остальным: {0})', err) : ''), 'good');
     g.emit();
   };
   return (
     <div>
-      <div className="text-[11px] text-slate-500 mb-1">Профессия</div>
+      <div className="text-[11px] text-slate-500 mb-1">{_t('Профессия')}</div>
       <div className="flex flex-wrap gap-1">
         {profs.map(p => {
           const free = g.buildings.filter(b => b.done && b.def.prof === p).reduce((a, b) => a + b.slots - b.workers.length, 0);
           const has = g.buildings.some(b => b.done && b.def.prof === p);
           return (
-            <Tip key={p} tip={<div><b className="text-amber-200">{PROFS[p].name}</b><div className="text-slate-300">{PROFS[p].desc}</div><div className="text-slate-400 mt-1">{p === 'free' ? 'Вернуть в Градницу' : has ? `Свободных мест: ${free}` : `Нужно здание: ${g.profBuilding(p).map(i => BDEFS[i].name).join(' / ')}`}</div></div>}>
+            <Tip key={p} tip={<div><b className="text-amber-200">{PROFS[p].name}</b><div className="text-slate-300">{PROFS[p].desc}</div><div className="text-slate-400 mt-1">{p === 'free' ? _t('Вернуть в Градницу') : has ? _t('Свободных мест: {0}', free) : _t('Нужно здание: {0}', g.profBuilding(p).map(i => BDEFS[i].name).join(' / '))}</div></div>}>
               <button onClick={() => set(p)} className={`btn !px-1.5 !py-1 !text-[11px] ${p !== 'free' && (!has || !free) ? 'off' : ''}`}>{PROF_EMOJI[p]} {PROFS[p].name}</button>
             </Tip>
           );
@@ -398,10 +397,10 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
               <div className="font-title text-amber-200 text-[17px] leading-none">{u.name}</div>
               <div className="text-xs text-sky-200">{u.female ? '♀' : '♂'} {u.title}</div>
               <div className="text-xs text-emerald-300">{taskText(u)}</div>
-              {g.isCapturer(u) && <button className="btn red !py-0.5 !px-2 !text-[11px]" onClick={() => { const z = g.zones.find(zz => zz.capUnit === u); if (z) g.cancelCapture(z.def.id); }}>✕ Отменить захват</button>}
+              {g.isCapturer(u) && <button className="btn red !py-0.5 !px-2 !text-[11px]" onClick={() => { const z = g.zones.find(zz => zz.capUnit === u); if (z) g.cancelCapture(z.def.id); }}>{_t('✕ Отменить захват')}</button>}
             </div>
             <UnitStats u={u} g={g} />
-            {u.job && <div className="text-[11px] text-slate-400">Работает: <b className="text-slate-200">{u.job.def.name}</b> · {u.def.desc}</div>}
+            {u.job && <div className="text-[11px] text-slate-400">{_t('Работает:')} <b className="text-slate-200">{u.job.def.name}</b> · {u.def.desc}</div>}
           </>
         ) : (
           <div className="flex flex-wrap gap-1">
@@ -412,9 +411,9 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
         {allVill && <ProfPicker g={g} units={units} />}
         {hasSold && (
           <div className="flex gap-1.5 flex-wrap">
-            <button className="btn !text-xs" onClick={() => g.input.stop()}><Hand size={13} /> Стоять <kbd className="opacity-60">X</kbd></button>
-            <button className="btn !text-xs" onClick={() => g.input.hold()}><Shield size={13} /> Держать позицию <kbd className="opacity-60">H</kbd></button>
-            <button className={`btn !text-xs ${g.input.attackMode ? 'gold' : ''}`} onClick={() => g.input.toggleAttackMove()}><Swords size={13} /> Атака-марш <kbd className="opacity-60">F</kbd></button>
+            <button className="btn !text-xs" onClick={() => g.input.stop()}><Hand size={13} />  {_t('Стоять')} <kbd className="opacity-60">X</kbd></button>
+            <button className="btn !text-xs" onClick={() => g.input.hold()}><Shield size={13} />  {_t('Держать позицию')} <kbd className="opacity-60">H</kbd></button>
+            <button className={`btn !text-xs ${g.input.attackMode ? 'gold' : ''}`} onClick={() => g.input.toggleAttackMove()}><Swords size={13} />  {_t('Атака-марш')} <kbd className="opacity-60">F</kbd></button>
           </div>
         )}
         {!allVill && !hasSold && null}
@@ -431,13 +430,13 @@ function OtherInfo({ g, u }: { g: Game; u: Unit }) {
       <UnitPortrait u={u} size={68} hp />
       <div className="flex-1 space-y-1.5">
         <div className="flex items-baseline flex-wrap gap-x-2.5 gap-y-0.5"><div className="font-title text-[17px] leading-none text-amber-200">{u.name || u.def.name}</div>{u.name && <div className="text-xs text-slate-300">{u.def.name}</div>}
-          <div className={`text-xs ${u.team === 'enemy' ? 'text-red-400' : 'text-yellow-300'}`}>{u.team === 'enemy' ? 'Враг' : u.flags.hostile ? 'Разъярён' : 'Нейтрален'}</div></div>
+          <div className={`text-xs ${u.team === 'enemy' ? 'text-red-400' : 'text-yellow-300'}`}>{u.team === 'enemy' ? _t('Враг') : u.flags.hostile ? _t('Разъярён') : _t('Нейтрален')}</div></div>
         <div className="text-xs text-slate-300">{u.def.desc}</div>
         <UnitStats u={u} g={g} />
         {lesh && (
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-300">Отношение: <b className="text-amber-200">{({ unmet: 'не знакомы', friendly: 'договор заключён', wary: 'недоволен', hostile: 'враждебен', dead: 'пал' } as any)[st]}</b></span>
-            {(st === 'wary' || st === 'unmet') && <button className="btn gold !text-xs" onClick={() => offerLeshy(g)}>🤝 Договориться</button>}
+            <span className="text-slate-300">{_t('Отношение:')} <b className="text-amber-200">{({ unmet: _t('не знакомы'), friendly: _t('договор заключён'), wary: _t('недоволен'), hostile: _t('враждебен'), dead: _t('пал') } as any)[st]}</b></span>
+            {(st === 'wary' || st === 'unmet') && <button className="btn gold !text-xs" onClick={() => offerLeshy(g)}>{_t('🤝 Договориться')}</button>}
           </div>
         )}
       </div>
@@ -454,28 +453,28 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
     <div className="flex flex-col @lg:flex-row gap-3 @lg:h-full">
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-baseline gap-2">
-          <div className="font-title text-[17px] text-amber-200 leading-none">{known ? d.name : 'Неизведанная земля'}</div>
-          <span className={`text-xs ${z.owner ? 'text-emerald-300' : 'text-slate-400'}`}>{z.owner ? 'Ваша земля' : 'Нейтральная'}</span>
+          <div className="font-title text-[17px] text-amber-200 leading-none">{known ? d.name : _t('Неизведанная земля')}</div>
+          <span className={`text-xs ${z.owner ? 'text-emerald-300' : 'text-slate-400'}`}>{z.owner ? _t('Ваша земля') : _t('Нейтральная')}</span>
         </div>
         {known ? (
           <>
             <div className="text-xs text-slate-300">{d.desc}</div>
             <div className="text-[11px] text-amber-100/70">{d.features.join(' · ')}</div>
             <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-slate-400">
-              <span>Разведано <b className="text-slate-100">{Math.round(z.explored * 100)}%</b></span>
-              <span>Места <b className="text-slate-100">{used}/{d.slots}</b></span>
-              <span className={z.hostile ? 'text-red-300' : ''}>Угроза: <b className={z.hostile ? '' : 'text-slate-100'}>{z.explored > 0.12 ? (z.hostile ? `враги: ${z.hostile}` : d.id === 8 && !g.flags.shrineUnlocked ? 'печать' : 'нет') : '?'}</b></span>
+              <span>{_t('Разведано')} <b className="text-slate-100">{Math.round(z.explored * 100)}%</b></span>
+              <span>{_t('Места')} <b className="text-slate-100">{used}/{d.slots}</b></span>
+              <span className={z.hostile ? 'text-red-300' : ''}>{_t('Угроза:')} <b className={z.hostile ? '' : 'text-slate-100'}>{z.explored > 0.12 ? (z.hostile ? _t('враги: {0}', z.hostile) : d.id === 8 && !g.flags.shrineUnlocked ? _t('печать') : _t('нет')) : '?'}</b></span>
             </div>
           </>
-        ) : <div className="text-xs text-slate-400">Отправьте юнитов на разведку (ПКМ по карте), чтобы узнать, что здесь.</div>}
+        ) : <div className="text-xs text-slate-400">{_t('Отправьте юнитов на разведку (ПКМ по карте), чтобы узнать, что здесь.')}</div>}
       </div>
       {!z.owner && known && (
         <div className="w-full @lg:w-52 @lg:shrink-0 space-y-1.5">
-          <div className="text-xs flex justify-between"><span>Цена захвата</span><b className="inline-flex items-center gap-1"><ResIcon r="silver" size={14} />{d.cost}</b></div>
-          <div className="text-[11px] text-slate-400">Нужен свободный поселенец. Лимит земель: {g.zonesOwned()}/{g.expansionLimit()}</div>
-          {z.capUnit && <Bar v={z.capT} color="#e8c26a" h={14} label="Захват…" />}
-          <button className={`btn gold w-full ${err ? 'off' : ''}`} onClick={() => g.startCapture(zi)}><Flag size={14} /> Захватить</button>
-          {z.capUnit && <button className="btn red w-full" onClick={() => g.cancelCapture(zi)}>✕ Отменить захват</button>}
+          <div className="text-xs flex justify-between"><span>{_t('Цена захвата')}</span><b className="inline-flex items-center gap-1"><ResIcon r="silver" size={14} />{d.cost}</b></div>
+          <div className="text-[11px] text-slate-400">{_t('Нужен свободный поселенец. Лимит земель:')} {g.zonesOwned()}/{g.expansionLimit()}</div>
+          {z.capUnit && <Bar v={z.capT} color="#e8c26a" h={14} label={_t('Захват…')} />}
+          <button className={`btn gold w-full ${err ? 'off' : ''}`} onClick={() => g.startCapture(zi)}><Flag size={14} />  {_t('Захватить')}</button>
+          {z.capUnit && <button className="btn red w-full" onClick={() => g.cancelCapture(zi)}>{_t('✕ Отменить захват')}</button>}
           {err && !z.capUnit && <div className="text-[11px] text-red-300 leading-tight">{err}</div>}
         </div>
       )}
@@ -494,7 +493,7 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
     <div className="flex gap-3.5 h-full">
       <div className="shrink-0 space-y-1">
         <div className="wc-frame gold" style={{ width: 84, height: 63 }}>{g.icons[b.type] ? <img src={g.icons[b.type]} draggable={false} /> : null}</div>
-        <div className="text-center text-[11px] text-amber-200/90">Уровень {b.level}/3</div>
+        <div className="text-center text-[11px] text-amber-200/90">{_t('Уровень')} {b.level}/3</div>
       </div>
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-baseline gap-2"><div className="font-title text-[17px] text-amber-200 leading-none">{d.name}</div>
@@ -502,25 +501,25 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
         {!b.done ? (
           <div className="space-y-1">
             <div className="text-xs text-slate-300">{d.desc}</div>
-            <Bar v={b.progress} color="#e8c26a" h={14} label={`Строится ${Math.floor(b.progress * 100)}%`} />
-            {!g.tut && <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>✕ Отменить стройку</button>}
-            <div className="text-xs text-slate-400">Строителей: {b.builders.filter(u => u.flags.building).length}. {g.free === 0 && !b.builders.length ? <span className="text-red-300">Нет свободных крестьян!</span> : 'Свободные крестьяне придут сами; или ПКМ по стройке.'}</div>
+            <Bar v={b.progress} color="#e8c26a" h={14} label={_t('Строится {0}%', Math.floor(b.progress * 100))} />
+            {!g.tut && <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>{_t('✕ Отменить стройку')}</button>}
+            <div className="text-xs text-slate-400">{_t('Строителей:')} {b.builders.filter(u => u.flags.building).length}. {g.free === 0 && !b.builders.length ? <span className="text-red-300">{_t('Нет свободных крестьян!')}</span> : _t('Свободные крестьяне придут сами; или ПКМ по стройке.')}</div>
           </div>
         ) : (
           <>
             <div className="text-xs text-slate-300 line-clamp-2">{d.desc}</div>
-            {b.type === 'townhall' && <div className="text-xs">Население: <b>{g.pop}/{g.housing}</b> · Запасы до <b>{Math.floor(g.cap.food)}</b> · <span className="text-emerald-300">Новый житель: {g.pop >= g.housing ? 'нет жилья' : g.res.food < 15 ? 'нет еды' : `${Math.floor(g.growT / 26 * 100)}%`}</span></div>}
-            {d.housing && b.type !== 'townhall' && <div className="text-xs text-slate-300">Даёт жилья: <b>{Math.floor(d.housing * (1 + (b.level - 1) * 0.25))}</b></div>}
-            {d.storage && b.type !== 'townhall' && <div className="text-xs text-slate-300">Расширяет склад: <b>+{d.storage}</b></div>}
+            {b.type === 'townhall' && <div className="text-xs">{_t('Население:')} <b>{g.pop}/{g.housing}</b>  {_t('· Запасы до')} <b>{Math.floor(g.cap.food)}</b> · <span className="text-emerald-300">{_t('Новый житель:')} {g.pop >= g.housing ? _t('нет жилья') : g.res.food < 15 ? _t('нет еды') : `${Math.floor(g.growT / 26 * 100)}%`}</span></div>}
+            {d.housing && b.type !== 'townhall' && <div className="text-xs text-slate-300">{_t('Даёт жилья:')} <b>{Math.floor(d.housing * (1 + (b.level - 1) * 0.25))}</b></div>}
+            {d.storage && b.type !== 'townhall' && <div className="text-xs text-slate-300">{_t('Расширяет склад:')} <b>+{d.storage}</b></div>}
             {b.slots > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] text-slate-400">{b.type === 'tower' ? 'Часовой' : 'Работники'} {b.workers.length}/{b.slots}:</span>
+                <span className="text-[11px] text-slate-400">{b.type === 'tower' ? _t('Часовой') : _t('Работники')} {b.workers.length}/{b.slots}:</span>
                 {Array.from({ length: b.slots }).map((_, i) => {
                   const w = b.workers[i];
                   return w ? (
-                    <button key={i} title={`${w.name}: освободить`} onClick={() => { g.unassign(w); orderMove(g, w, g.townhall.door.x + Math.random() * 3, g.townhall.door.z + 2); g.emit(); }} className="relative group"><UnitPortrait u={w} size={34} hp /><span className="absolute inset-0 hidden group-hover:flex items-center justify-center bg-black/70 text-red-300"><Minus size={16} /></span></button>
+                    <button key={i} title={_t('{0}: освободить', w.name)} onClick={() => { g.unassign(w); orderMove(g, w, g.townhall.door.x + Math.random() * 3, g.townhall.door.z + 2); g.emit(); }} className="relative group"><UnitPortrait u={w} size={34} hp /><span className="absolute inset-0 hidden group-hover:flex items-center justify-center bg-black/70 text-red-300"><Minus size={16} /></span></button>
                   ) : (
-                    <button key={i} title="Назначить ближайшего свободного" onClick={() => { if (free[0]) { g.assign(free[0], b); } else g.notify('Нет свободных жителей', 'warn'); g.emit(); }}
+                    <button key={i} title={_t('Назначить ближайшего свободного')} onClick={() => { if (free[0]) { g.assign(free[0], b); } else g.notify(_t('Нет свободных жителей'), 'warn'); g.emit(); }}
                       className="w-[34px] h-[34px] rounded border border-dashed border-amber-300/50 text-amber-200 flex items-center justify-center hover:bg-amber-300/20"><Plus size={16} /></button>
                   );
                 })}
@@ -529,9 +528,9 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
             )}
             {b.type === 'tower' && (() => {
               const on = b.workers.filter(w => w.flags.inTower === b).length;
-              return on ? <div className="text-xs text-emerald-300">🏹 На посту: {on} — башня стреляет по врагам на вашей земле и чуть за границей района.</div>
-                : b.workers.length ? <div className="text-xs text-amber-300">⏳ Часовой поднимается на башню…</div>
-                : <div className="text-xs text-red-300">⚠ В башне нет часового — стрелять она не будет. Нажмите «+» или ПКМ жителем по башне.</div>;
+              return on ? <div className="text-xs text-emerald-300">{_t('🏹 На посту:')} {on}  {_t('— башня стреляет по врагам на вашей земле и чуть за границей района.')}</div>
+                : b.workers.length ? <div className="text-xs text-amber-300">{_t('⏳ Часовой поднимается на башню…')}</div>
+                : <div className="text-xs text-red-300">{_t('⚠ В башне нет часового — стрелять она не будет. Нажмите «+» или ПКМ жителем по башне.')}</div>;
             })()}
             {/* обучение */}
             {d.trains && (
@@ -539,10 +538,10 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                 {d.trains.map(k => {
                   const ud = UDEFS[k]; const can = g.canAfford(ud.cost) && g.free > b.queue.length && b.queue.length < 4;
                   return (
-                    <Tip key={k} tip={<div className="space-y-1"><b className="text-amber-200">{ud.name}</b><div className="text-slate-300">{ud.desc}</div><CostRow cost={ud.cost} g={g} /><div className="text-slate-400">❤ {ud.hp} · ⚔ {ud.dmg} · 🛡 {ud.armor} · ⏱ {ud.train}с · {ud.range > 5 ? 'дальний бой' : 'ближний бой'}</div><div className="text-slate-400">Берёт 1 свободного жителя. Содержание: еда + серебро.</div></div>}>
+                    <Tip key={k} tip={<div className="space-y-1"><b className="text-amber-200">{ud.name}</b><div className="text-slate-300">{ud.desc}</div><CostRow cost={ud.cost} g={g} /><div className="text-slate-400">❤ {ud.hp} · ⚔ {ud.dmg} · 🛡 {ud.armor} · ⏱ {ud.train}{_t('с ·')} {ud.range > 5 ? _t('дальний бой') : _t('ближний бой')}</div><div className="text-slate-400">{_t('Берёт 1 свободного жителя. Содержание: еда + серебро.')}</div></div>}>
                       <button className={`flex items-center gap-1.5 btn !p-1 !pr-2 ${can ? '' : 'off'}`} onClick={() => {
-                        if (!g.canAfford(ud.cost)) return g.notify('Не хватает ресурсов', 'warn');
-                        if (g.free <= b.queue.length) return g.notify('Нужен свободный житель — освободите работника (ПКМ по Граднице)', 'warn');
+                        if (!g.canAfford(ud.cost)) return g.notify(_t('Не хватает ресурсов'), 'warn');
+                        if (g.free <= b.queue.length) return g.notify(_t('Нужен свободный житель — освободите работника (ПКМ по Граднице)'), 'warn');
                         if (b.queue.length >= 4) return;
                         g.pay(ud.cost, 'train'); b.queue.push({ kind: k, t: 0, total: ud.train }); g.emit();
                       }}><Portrait kind={k} size={30} /><span className="text-left text-[11px] leading-tight"><b>{ud.name}</b><br /><CostRow cost={ud.cost} g={g} size={11} /></span></button>
@@ -567,11 +566,11 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
             {b.type === 'shrine' && <Abilities g={g} kind="shrine" />}
             <div className="flex gap-1.5 pt-0.5 flex-wrap">
               {b.burning && (
-                <Tip tip={<div>Здание горит — прочность падает. Свободный крестьянин прибежит с ведром и зальёт огонь (чем больше крестьян, тем быстрее). Пока здание горит, ремонтировать его нельзя.</div>}>
+                <Tip tip={<div>{_t('Здание горит — прочность падает. Свободный крестьянин прибежит с ведром и зальёт огонь (чем больше крестьян, тем быстрее). Пока здание горит, ремонтировать его нельзя.')}</div>}>
                   <button className={`btn !text-xs ${b.douseReq ? 'off' : ''}`} onClick={() => {
-                    if (b.douseReq) return g.notify('Тушение уже идёт', 'warn');
+                    if (b.douseReq) return g.notify(_t('Тушение уже идёт'), 'warn');
                     const e = g.burn.requestDouse(b); if (e) g.notify(e, 'warn'); g.emit();
-                  }}>{b.douseReq ? <>💧 Тушим… {Math.round(b.douseP * 100)}%</> : <>🔥 Потушить</>}</button>
+                  }}>{b.douseReq ? <>{_t('💧 Тушим…')} {Math.round(b.douseP * 100)}%</> : <>{_t('🔥 Потушить')}</>}</button>
                 </Tip>
               )}
               {!b.burning && b.hp < b.maxHp * 0.99 && (() => {
@@ -580,23 +579,23 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
                 for (const [k, v] of Object.entries(d.cost)) repairCost[k] = Math.ceil((v as number) * damageFrac * 0.5);
                 if (Object.values(repairCost).every(v => v === 0)) repairCost.wood = 1;
                 return (
-                  <Tip tip={<div>Свободный крестьянин придёт к зданию и починит его — не мгновенно. Ресурсы уходят сразу.<div className="mt-1"><CostRow cost={repairCost} g={g} /></div></div>}>
+                  <Tip tip={<div>{_t('Свободный крестьянин придёт к зданию и починит его — не мгновенно. Ресурсы уходят сразу.')}<div className="mt-1"><CostRow cost={repairCost} g={g} /></div></div>}>
                     <button className={`btn !text-xs ${b.repairReq || !g.canAfford(repairCost) ? 'off' : ''}`} onClick={() => {
-                      if (b.repairReq) return g.notify('Ремонт уже идёт', 'warn');
+                      if (b.repairReq) return g.notify(_t('Ремонт уже идёт'), 'warn');
                       const e = g.requestRepair(b); if (e) g.notify(e, 'warn'); g.emit();
-                    }}>{b.repairReq ? <>🔧 Идёт ремонт…</> : <>🔧 Ремонт <CostRow cost={repairCost} g={g} size={11} /></>}</button>
+                    }}>{b.repairReq ? <>{_t('🔧 Идёт ремонт…')}</> : <>{_t('🔧 Ремонт')} <CostRow cost={repairCost} g={g} size={11} /></>}</button>
                   </Tip>
                 );
               })()}
               {canUp && (
-                <Tip tip={<div>Улучшение до уровня {b.level + 1}: +30% к добыче, +1 место, +30% прочности{d.housing ? ', больше жилья' : ''}<div className="mt-1"><CostRow cost={up} g={g} /></div></div>}>
+                <Tip tip={<div>{_t('Улучшение до уровня')} {b.level + 1}{_t(': +30% к добыче, +1 место, +30% прочности')}{d.housing ? _t(', больше жилья') : ''}<div className="mt-1"><CostRow cost={up} g={g} /></div></div>}>
                   <button className={`btn gold !text-xs ${g.canAfford(up) ? '' : 'off'}`} onClick={() => {
-                    if (!g.canAfford(up)) return g.notify('Не хватает ресурсов для улучшения', 'warn');
-                    g.pay(up); b.level++; b.maxHp *= 1.3; b.hp = b.maxHp; g.recalcCaps(); g.puff(b.x, 3, b.z, 'gold', 16); sfx.onBuilt(b); g.notify(`${d.name}: уровень ${b.level}`, 'good'); g.emit();
-                  }}><ArrowUpCircle size={14} /> Улучшить <CostRow cost={up} g={g} size={11} /></button>
+                    if (!g.canAfford(up)) return g.notify(_t('Не хватает ресурсов для улучшения'), 'warn');
+                    g.pay(up); b.level++; b.maxHp *= 1.3; b.hp = b.maxHp; g.recalcCaps(); g.puff(b.x, 3, b.z, 'gold', 16); sfx.onBuilt(b); g.notify(_t('{0}: уровень {1}', d.name, b.level), 'good'); g.emit();
+                  }}><ArrowUpCircle size={14} />  {_t('Улучшить')} <CostRow cost={up} g={g} size={11} /></button>
                 </Tip>
               )}
-              {b.type !== 'townhall' && !g.tut && <button className="btn red !text-xs" onClick={dem}><Trash2 size={13} /> Разобрать (50%)</button>}
+              {b.type !== 'townhall' && !g.tut && <button className="btn red !text-xs" onClick={dem}><Trash2 size={13} />  {_t('Разобрать (50%)')}</button>}
             </div>
           </>
         )}
@@ -608,21 +607,21 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
 function Research({ g, b }: { g: Game; b: Building }) {
   const branch = b.def.research!;
   const list = TECHS.filter(t => t.branch === branch);
-  const title = { farm: 'Хозяйство', war: 'Военное дело', spirit: 'Духовный путь', signal: 'Дозор' }[branch];
+  const title = { farm: _t('Хозяйство'), war: _t('Военное дело'), spirit: _t('Духовный путь'), signal: _t('Дозор') }[branch];
   return (
     <div>
-      <div className="text-[11px] text-amber-200 font-semibold mb-0.5">Развитие: {title}</div>
+      <div className="text-[11px] text-amber-200 font-semibold mb-0.5">{_t('Развитие:')} {title}</div>
       <div className="grid grid-cols-2 gap-1">
         {list.map(t => {
           const done = g.techs.has(t.id), busy = b.research?.id === t.id, locked = !!t.req && !g.techs.has(t.req);
           const can = !done && !b.research && !locked && g.canAfford(t.cost);
           return (
-            <Tip key={t.id} tip={<div className="space-y-1"><b className="text-amber-200">{t.name}</b><div className="text-slate-300">{t.desc}</div><CostRow cost={t.cost} g={g} /><div className="text-slate-400">⏱ {t.time} с{t.req ? ` · нужно: ${TECHS.find(x => x.id === t.req)!.name}` : ''}</div></div>}>
+            <Tip key={t.id} tip={<div className="space-y-1"><b className="text-amber-200">{t.name}</b><div className="text-slate-300">{t.desc}</div><CostRow cost={t.cost} g={g} /><div className="text-slate-400">⏱ {t.time}  {_t('с')}{t.req ? _t(' · нужно: {0}', TECHS.find(x => x.id === t.req)!.name) : ''}</div></div>}>
               <button className={`btn !justify-start !text-[11px] !px-1.5 !py-1 w-full ${done ? 'green' : ''} ${(!can && !done && !busy) ? 'off' : ''}`} onClick={() => {
                 if (done || busy) return;
-                if (b.research) return g.notify('Здесь уже идёт исследование', 'warn');
-                if (locked) return g.notify('Сначала изучите предыдущее', 'warn');
-                if (!g.canAfford(t.cost)) return g.notify('Не хватает ресурсов', 'warn');
+                if (b.research) return g.notify(_t('Здесь уже идёт исследование'), 'warn');
+                if (locked) return g.notify(_t('Сначала изучите предыдущее'), 'warn');
+                if (!g.canAfford(t.cost)) return g.notify(_t('Не хватает ресурсов'), 'warn');
                 g.pay(t.cost, 'research'); b.research = { id: t.id, t: 0, total: t.time }; g.emit();
               }}><span>{t.icon}</span><span className="truncate">{done ? '✓ ' : locked ? '🔒 ' : ''}{t.name}</span>
                 {busy && b.research && <span className="ml-auto text-emerald-200">{Math.floor(b.research.t / b.research.total * 100)}%</span>}</button>
@@ -638,15 +637,15 @@ export function Market({ g }: { g: Game }) {
   const rows = Object.entries(TRADE_PRICES) as [Res, { buy: number; sell: number }][];
   return (
     <div>
-      <div className="text-[11px] text-amber-200 font-semibold mb-0.5">Торговля (партия ×10)</div>
+      <div className="text-[11px] text-amber-200 font-semibold mb-0.5">{_t('Торговля (партия ×10)')}</div>
       <div className="grid grid-cols-3 gap-1">
         {rows.map(([r, p]) => {
           const buy = Math.ceil(p.buy * 10), sell = Math.floor(p.sell * 10);
           return (
             <div key={r} className="chip px-1.5 py-1 flex items-center gap-1 text-[11px]">
               <ResIcon r={r} size={14} />
-              <button className={`btn !px-1 !py-0 !text-[10px] ${g.res.silver >= buy ? '' : 'off'}`} title={`Купить 10 за ${buy} серебра`} onClick={() => { if (g.res.silver < buy) return; g.addRes('silver', -buy, undefined, undefined, 'trade'); g.addRes(r, 10, undefined, undefined, 'trade'); g.emit(); }}>+10 · {buy}🪙</button>
-              <button className={`btn !px-1 !py-0 !text-[10px] ${g.res[r] >= 10 ? '' : 'off'}`} title={`Продать 10 за ${sell} серебра`} onClick={() => { if (g.res[r] < 10) return; g.addRes(r, -10, undefined, undefined, 'trade'); g.addRes('silver', sell, undefined, undefined, 'trade'); g.emit(); }}>−10 · {sell}🪙</button>
+              <button className={`btn !px-1 !py-0 !text-[10px] ${g.res.silver >= buy ? '' : 'off'}`} title={_t('Купить 10 за {0} серебра', buy)} onClick={() => { if (g.res.silver < buy) return; g.addRes('silver', -buy, undefined, undefined, 'trade'); g.addRes(r, 10, undefined, undefined, 'trade'); g.emit(); }}>+10 · {buy}🪙</button>
+              <button className={`btn !px-1 !py-0 !text-[10px] ${g.res[r] >= 10 ? '' : 'off'}`} title={_t('Продать 10 за {0} серебра', sell)} onClick={() => { if (g.res[r] < 10) return; g.addRes(r, -10, undefined, undefined, 'trade'); g.addRes('silver', sell, undefined, undefined, 'trade'); g.emit(); }}>−10 · {sell}🪙</button>
             </div>
           );
         })}
@@ -656,26 +655,26 @@ export function Market({ g }: { g: Game }) {
 }
 
 function Abilities({ g, kind }: { g: Game; kind: 'hut' | 'shrine' }) {
-  const act = (cost: Partial<Record<Res, number>>, fn: () => void) => { if (!g.canAfford(cost)) return g.notify('Не хватает духовной силы или мёда', 'warn'); g.pay(cost, 'magic'); fn(); g.emit(); };
+  const act = (cost: Partial<Record<Res, number>>, fn: () => void) => { if (!g.canAfford(cost)) return g.notify(_t('Не хватает духовной силы или мёда'), 'warn'); g.pay(cost, 'magic'); fn(); g.emit(); };
   return (
     <div className="flex gap-1.5 flex-wrap items-center">
       {kind === 'hut' && (
         <>
-          <Tip tip={<div>Ведьмин отвар: полностью лечит всех ваших жителей и воинов.<div className="mt-1"><CostRow cost={{ spirit: 10 }} g={g} /></div></div>}>
-            <button className="btn !text-xs" onClick={() => act({ spirit: 10 }, () => { g.units.forEach(u => { if (!u.dead && u.team === 'player') { u.hp = u.maxHp; g.puff(u.x, 1.5, u.z, 'heal', 4); } }); g.notify('Отвар исцелил всех!', 'good'); })}>🧪 Отвар здоровья <CostRow cost={{ spirit: 10 }} g={g} size={11} /></button>
+          <Tip tip={<div>{_t('Ведьмин отвар: полностью лечит всех ваших жителей и воинов.')}<div className="mt-1"><CostRow cost={{ spirit: 10 }} g={g} /></div></div>}>
+            <button className="btn !text-xs" onClick={() => act({ spirit: 10 }, () => { g.units.forEach(u => { if (!u.dead && u.team === 'player') { u.hp = u.maxHp; g.puff(u.x, 1.5, u.z, 'heal', 4); } }); g.notify(_t('Отвар исцелил всех!'), 'good'); })}>{_t('🧪 Отвар здоровья')} <CostRow cost={{ spirit: 10 }} g={g} size={11} /></button>
           </Tip>
-          <Tip tip={<div>Оберег отпугивает волков и медведей на 3 минуты: звери не нападают первыми.<div className="mt-1"><CostRow cost={{ spirit: 15, honey: 1 }} g={g} /></div></div>}>
-            <button className="btn !text-xs" onClick={() => act({ spirit: 15, honey: 1 }, () => { g.wardUntil = g.time + 180; g.notify('Оберег защищает вас от зверей 3 минуты', 'good'); })}>🪶 Оберег от зверей <CostRow cost={{ spirit: 15, honey: 1 }} g={g} size={11} /></button>
+          <Tip tip={<div>{_t('Оберег отпугивает волков и медведей на 3 минуты: звери не нападают первыми.')}<div className="mt-1"><CostRow cost={{ spirit: 15, honey: 1 }} g={g} /></div></div>}>
+            <button className="btn !text-xs" onClick={() => act({ spirit: 15, honey: 1 }, () => { g.wardUntil = g.time + 180; g.notify(_t('Оберег защищает вас от зверей 3 минуты'), 'good'); })}>{_t('🪶 Оберег от зверей')} <CostRow cost={{ spirit: 15, honey: 1 }} g={g} size={11} /></button>
           </Tip>
-          {g.wardUntil > g.time && <span className="text-[11px] text-emerald-300">Оберег: {Math.ceil(g.wardUntil - g.time)}с</span>}
+          {g.wardUntil > g.time && <span className="text-[11px] text-emerald-300">{_t('Оберег:')} {Math.ceil(g.wardUntil - g.time)}{_t('с')}</span>}
         </>
       )}
       {kind === 'shrine' && (
         <>
-          <Tip tip={<div>Ритуал «Покровительство духов»: +25% ко всей добыче на 2 минуты. Нужно исследование «Тайные обряды».<div className="mt-1"><CostRow cost={{ spirit: 25 }} g={g} /></div></div>}>
-            <button className={`btn gold !text-xs ${g.techs.has('rites') ? '' : 'off'}`} onClick={() => { if (!g.techs.has('rites')) return g.notify('Изучите «Тайные обряды» в Святилище', 'warn'); act({ spirit: 25 }, () => { g.blessUntil = g.time + 120; g.notify('Духи благословили ваш труд на 2 минуты', 'good'); }); }}>🔮 Покровительство духов <CostRow cost={{ spirit: 25 }} g={g} size={11} /></button>
+          <Tip tip={<div>{_t('Ритуал «Покровительство духов»: +25% ко всей добыче на 2 минуты. Нужно исследование «Тайные обряды».')}<div className="mt-1"><CostRow cost={{ spirit: 25 }} g={g} /></div></div>}>
+            <button className={`btn gold !text-xs ${g.techs.has('rites') ? '' : 'off'}`} onClick={() => { if (!g.techs.has('rites')) return g.notify(_t('Изучите «Тайные обряды» в Святилище'), 'warn'); act({ spirit: 25 }, () => { g.blessUntil = g.time + 120; g.notify(_t('Духи благословили ваш труд на 2 минуты'), 'good'); }); }}>{_t('🔮 Покровительство духов')} <CostRow cost={{ spirit: 25 }} g={g} size={11} /></button>
           </Tip>
-          {g.blessUntil > g.time && <span className="text-[11px] text-emerald-300">Благословение: {Math.ceil(g.blessUntil - g.time)}с</span>}
+          {g.blessUntil > g.time && <span className="text-[11px] text-emerald-300">{_t('Благословение:')} {Math.ceil(g.blessUntil - g.time)}{_t('с')}</span>}
         </>
       )}
     </div>

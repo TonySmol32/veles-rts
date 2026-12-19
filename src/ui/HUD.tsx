@@ -8,6 +8,7 @@ import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, Che
 import { OrnBand, SvgDefs } from './MainMenu';
 import { DialogueBox } from './DialogueBox';
 import { DOCK_H } from './Panels';
+import { _t } from '../i18n';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
@@ -32,9 +33,9 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
         {/* время и сезон */}
         <div className="relative flex items-center gap-2 pb-[3px] min-w-[188px]">
           <SI size={17} color={col} className="shrink-0" />
-          <div className="font-title text-[15px] leading-none whitespace-nowrap" style={{ color: col }}>{SEASONS[g.season]} <span className="text-[11px] text-slate-400 font-sans">· год {g.year}</span></div>
+          <div className="font-title text-[15px] leading-none whitespace-nowrap" style={{ color: col }}>{SEASONS[g.season]} <span className="text-[11px] text-slate-400 font-sans">{_t('· год')} {g.year}</span></div>
           <div className="flex items-center gap-1 text-xs text-slate-300 tabular-nums leading-none">{night ? <Moon size={12} /> : <SunMedium size={12} />}{String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</div>
-          {winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">❄ зима</span>}
+          {winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">{_t('❄ зима')}</span>}
           <div className="absolute left-0 right-0 bottom-[-4px] h-[2px] rounded-full bg-white/10 overflow-hidden"><i className="block h-full rounded-full" style={{ width: `${seasonProg * 100}%`, background: col }} /></div>
         </div>
 
@@ -47,7 +48,7 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
             const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
             return (
               <button key={r.id} onClick={() => onRes(r.id)} className={`tb-res ${openRes === r.id ? 'open' : ''} ${low ? 'pulse-red' : ''}`}
-                title={`${r.name}: ${v} / ${cap} · ${fmtRate(rt)} в минуту — нажмите, чтобы увидеть подробности`}>
+                title={_t('{0}: {1} / {2} · {3} в минуту — нажмите, чтобы увидеть подробности', r.name, v, cap, fmtRate(rt))}>
                 <ResIcon r={r.id} size={16} />
                 <span className={`text-[13px] font-bold tabular-nums ${full ? 'text-amber-300' : low ? 'text-red-300' : 'text-white'}`}>{v}</span>
                 <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-600'}`}>{fmtRate(rt)}</span>
@@ -60,26 +61,26 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
         <div className="hud-sep" />
 
         {/* население и воины: сколько всего людей, сколько из них крестьян и сколько может жить (жилья) */}
-        <button className={`tb-btn tb-pop ${popOpen ? 'on' : ''}`} title={`Население: ${g.pop} из ${g.housing} мест · крестьян ${peasants} (свободных ${g.free}, работают ${g.working}) · воинов ${g.military}. Нажмите, чтобы открыть список жителей`} onClick={onPop}>
+        <button className={`tb-btn tb-pop ${popOpen ? 'on' : ''}`} title={_t('Население: {0} из {1} мест · крестьян {2} (свободных {3}, работают {4}) · воинов {5}. Нажмите, чтобы открыть список жителей', g.pop, g.housing, peasants, g.free, g.working, g.military)} onClick={onPop}>
           <Users size={18} className="text-amber-200 shrink-0" />
           <span className="flex flex-col items-start leading-[1.12] text-left">
             <span className="text-[13px] whitespace-nowrap"><span className="tabular-nums text-white">{g.pop}</span><span className={`tabular-nums text-[12px] font-semibold ${g.pop >= g.housing ? 'text-red-300' : 'text-slate-400'}`}> / {g.housing}</span></span>
-            <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap" title="Свободные крестьяне — без работы, готовы строить и занимать земли">свободных: <b className="tabular-nums text-amber-200">{g.free}</b></span>
+            <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap" title={_t('Свободные крестьяне — без работы, готовы строить и занимать земли')}>{_t('свободных:')} <b className="tabular-nums text-amber-200">{g.free}</b></span>
           </span>
         </button>
-        <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title="Выделить всех воинов (повторный клик — показать их на карте)" onClick={() => g.input.selectArmy()}>
+        <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title={_t('Выделить всех воинов (повторный клик — показать их на карте)')} onClick={() => g.input.selectArmy()}>
           <Swords size={16} className="text-amber-200" /><span className="tabular-nums">{g.military}</span>
         </button>
 
         <div className="hud-sep" />
 
         {/* земли и дипломатия */}
-        <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? 'Земли станут доступны после обучения' : 'Земли: что известно об исследованных территориях'} onClick={() => { if (!g.tut) onLands(); }}><Globe2 size={17} /><span>Земли</span></button>
-        <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title="Дипломатия: князь, Хозяин Рощи, разбойники" onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
+        <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? _t('Земли станут доступны после обучения') : _t('Земли: что известно об исследованных территориях')} onClick={() => { if (!g.tut) onLands(); }}><Globe2 size={17} /><span>{_t('Земли')}</span></button>
+        <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title={_t('Дипломатия: князь, Хозяин Рощи, разбойники')} onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
 
         <div className="hud-sep" />
-        <button className="tb-btn dim" title="Скрыть интерфейс (U)" onClick={() => g.toggleUi()}><EyeOff size={16} /></button>
-        <button className="tb-btn dim" title="Меню (Esc)" onClick={onMenu}><Menu size={16} /></button>
+        <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={16} /></button>
+        <button className="tb-btn dim" title={_t('Меню (Esc)')} onClick={onMenu}><Menu size={16} /></button>
       </div>
     </div>
   );
@@ -101,9 +102,9 @@ export const TopBar = memo(function TopBar(p: TopBarProps) {
 function SpeedStripView({ g }: { g: Game }) {
   return (
     <div className="strip pointer-events-auto">
-      <button className={g.paused ? 'on' : ''} title="Пауза (P)" onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}</button>
+      <button className={g.paused ? 'on' : ''} title={_t('Пауза (P)')} onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}</button>
       <i />
-      {[1, 2, 4].map(s => <button key={s} className={g.speed === s ? 'on' : ''} title={`Скорость ×${s} (${s === 4 ? 3 : s})`} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
+      {[1, 2, 4].map(s => <button key={s} className={g.speed === s ? 'on' : ''} title={_t('Скорость ×{0} ({1})', s, s === 4 ? 3 : s)} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
     </div>
   );
 }
@@ -118,8 +119,8 @@ function ObjectivesView({ g }: { g: Game }) {
   if (MAPCFG.sandbox) return <SandboxObjectives g={g} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
-      <div className="vm-obj-head"><span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Первый Град</span></div>
-      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.</div></div>
+      <div className="vm-obj-head"><span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
+      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.')}</div></div>
     </div>
   );
   return <MissionObjectives g={g} />;
@@ -131,7 +132,7 @@ function SandboxObjectives({ g }: { g: Game }) {
   return (
     <div className="vm-obj pointer-events-auto">
       <button className="vm-obj-head" onClick={() => setOpen(!open)}>
-        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Песочница: {MAPCFG.sandbox === 'grad' ? 'Первый Град' : 'Участок с рощей'}</span>
+        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Песочница:')} {MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')}</span>
         <span className="text-[11px] tabular-nums text-amber-200/80">{done}/{total}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
@@ -153,7 +154,7 @@ function MissionObjectives({ g }: { g: Game }) {
   return (
     <div className="vm-obj pointer-events-auto">
       <button className="vm-obj-head" onClick={() => setOpen(!open)}>
-        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">Миссия: «Новая земля»</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Миссия: «Новая земля»')}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
         <div className="vm-obj-body">
@@ -166,7 +167,7 @@ function MissionObjectives({ g }: { g: Game }) {
             </div>
           ))}
           <div className="sep">
-            <div className="vt">Условия победы</div>
+            <div className="vt">{_t('Условия победы')}</div>
             {VICTORY.map(v => { const ok = v.check(g); return <div key={v.id} className={`it ${ok ? 'done' : ''}`}><i /><span>{v.text}</span></div>; })}
           </div>
         </div>
@@ -198,7 +199,7 @@ function NoticesView({ g, max = 8 }: { g: Game; max?: number }) {
     <div className="flex flex-col gap-1.5 w-[290px] max-w-full">
       {list.map(n => (
         <div key={n.id} className={`panel panel-slim pop-in flex items-start gap-2 px-3 py-1.5 text-xs leading-snug ${n.at ? 'pointer-events-auto cursor-pointer hover:brightness-125' : ''}`} style={{ animation: 'pop .25s ease-out, fadeout 8s linear forwards' }}
-          title={n.at ? 'Нажмите, чтобы перейти к месту' : undefined} onClick={n.at ? () => g.centerOn(n.at!.x, n.at!.z) : undefined}>
+          title={n.at ? _t('Нажмите, чтобы перейти к месту') : undefined} onClick={n.at ? () => g.centerOn(n.at!.x, n.at!.z) : undefined}>
           <i className="mt-[5px] block w-1.5 h-1.5 rotate-45 shrink-0" style={{ background: col[n.kind], boxShadow: `0 0 6px ${col[n.kind]}` }} /><span>{n.text}{n.at && <span className="text-amber-200"> ›</span>}</span>
         </div>
       ))}
@@ -214,10 +215,10 @@ export const AttackAlert = memo(function AttackAlert({ g, compact = false }: { g
 function AttackAlertView({ g, compact = false }: { g: Game; compact?: boolean }) {
   if (!g.started || g.over || !g.invaders.length) return null;
   return (
-    <button type="button" className={`attack-alert pointer-events-auto ${compact ? 'compact' : ''}`} onClick={() => g.focusInvaders()} title="Нажмите, чтобы перейти к врагам на вашей земле">
+    <button type="button" className={`attack-alert pointer-events-auto ${compact ? 'compact' : ''}`} onClick={() => g.focusInvaders()} title={_t('Нажмите, чтобы перейти к врагам на вашей земле')}>
       <span className="aa-ico">⚔</span>
-      <span className="aa-txt"><b>На вас напали!</b><span>{g.invaderText} на ваших землях</span></span>
-      <span className="aa-go">К врагам ›</span>
+      <span className="aa-txt"><b>{_t('На вас напали!')}</b><span>{g.invaderText}  {_t('на ваших землях')}</span></span>
+      <span className="aa-go">{_t('К врагам ›')}</span>
     </button>
   );
 }
@@ -256,7 +257,7 @@ function EventCardView({ g, ev }: { g: Game; ev: GameEvent }) {
           );
         })}
       </div>
-      {left !== null && <div className="mt-2 text-[11px] text-slate-400 text-right">Решение нужно принять за {Math.ceil(left)} с</div>}
+      {left !== null && <div className="mt-2 text-[11px] text-slate-400 text-right">{_t('Решение нужно принять за')} {Math.ceil(left)}  {_t('с')}</div>}
     </div>
   );
 }
@@ -267,14 +268,14 @@ function PlacementBannerView({ g }: { g: Game }) {
     <div className="panel panel-slim pointer-events-none px-4 py-1.5 text-center text-xs">
       <div className="flex items-center justify-center gap-3">
         <span className="font-title text-sm text-amber-200">{p.name}</span>
-        {g.input.placeMsg ? <span className="text-red-300 font-semibold">✖ {g.input.placeMsg}</span> : <span className="text-emerald-300 font-semibold">✔ Можно строить</span>}
+        {g.input.placeMsg ? <span className="text-red-300 font-semibold">✖ {g.input.placeMsg}</span> : <span className="text-emerald-300 font-semibold">{_t('✔ Можно строить')}</span>}
         {(p.wall || p.gate) && g.input.wallInfo && <span className="text-amber-100/90">{g.input.wallInfo}</span>}
       </div>
       <div className="mt-0.5 flex items-center justify-center gap-2 text-[11px] text-slate-400">
         {p.wall || p.gate
-          ? <span>ЛКМ по <b className="text-amber-200/90">золотой границе</b> — {p.wall ? 'поставить звено · следующий клик до 5 звеньев от последнего достроит стену' : 'поставить ворота (2 звена, заменят частокол)'} · ПКМ / Esc — отмена</span>
-          : <span>ЛКМ — поставить · <b className="text-amber-200/90">Колесо</b> / <b className="text-amber-200/90">R</b> — повернуть · ПКМ / Esc — отмена</span>}
-        {!(p.wall || p.gate) && <button className="vm-cbtn dark pointer-events-auto !min-h-0 !py-0.5 !px-2 !text-xs inline-flex items-center gap-1" onClick={() => g.input.rotatePlacing()} title="Повернуть (колесо мыши / R)"><RotateCw size={12} /> {(g.input.placeRot * 90) % 360}°</button>}
+          ? <span>{_t('ЛКМ по')} <b className="text-amber-200/90">{_t('золотой границе')}</b> — {p.wall ? _t('поставить звено · следующий клик до 5 звеньев от последнего достроит стену') : _t('поставить ворота (2 звена, заменят частокол)')}  {_t('· ПКМ / Esc — отмена')}</span>
+          : <span>{_t('ЛКМ — поставить ·')} <b className="text-amber-200/90">{_t('Колесо')}</b> / <b className="text-amber-200/90">R</b>  {_t('— повернуть · ПКМ / Esc — отмена')}</span>}
+        {!(p.wall || p.gate) && <button className="vm-cbtn dark pointer-events-auto !min-h-0 !py-0.5 !px-2 !text-xs inline-flex items-center gap-1" onClick={() => g.input.rotatePlacing()} title={_t('Повернуть (колесо мыши / R)')}><RotateCw size={12} /> {(g.input.placeRot * 90) % 360}°</button>}
       </div>
     </div>
   );
@@ -292,7 +293,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
       <div className="vm-intro-in">
         <OrnBand cls="top" />
         <div className="vm-title-glow" />
-        <div className="vm-title-shadow"><span className="vm-title">Новая земля</span></div>
+        <div className="vm-title-shadow"><span className="vm-title">{_t('Новая земля')}</span></div>
         <OrnBand cls="bot" mini />
       </div>
     </div>
@@ -306,29 +307,29 @@ function EndScreenView({ g }: { g: Game }) {
   const kills = Object.values(s.kills).reduce((a, b) => a + b, 0);
   const built = Object.values(s.built).reduce((a, b) => a + b, 0);
   const rows: [string, string | number][] = [
-    ['Время в игре', `${mins} мин ${secs} с`], ['Пик населения', s.peakPop], ['Территорий под властью', g.zonesOwned()], ['Построено зданий', built], ['Обучено воинов', s.trained],
-    ['Побеждено врагов и зверей', kills], ['Потеряно жителей и воинов', s.lost], ['Умерло от голода', s.starved], ['Принято решений в событиях', s.eventsDone],
-    ['Артефакт', g.flags.artifact === 'amulet' ? 'Оберег Прародителей' : g.flags.artifact === 'rune' ? 'Руна предков' : '—'],
+    [_t('Время в игре'), _t('{0} мин {1} с', mins, secs)], [_t('Пик населения'), s.peakPop], [_t('Территорий под властью'), g.zonesOwned()], [_t('Построено зданий'), built], [_t('Обучено воинов'), s.trained],
+    [_t('Побеждено врагов и зверей'), kills], [_t('Потеряно жителей и воинов'), s.lost], [_t('Умерло от голода'), s.starved], [_t('Принято решений в событиях'), s.eventsDone],
+    [_t('Артефакт'), g.flags.artifact === 'amulet' ? _t('Оберег Прародителей') : g.flags.artifact === 'rune' ? _t('Руна предков') : '—'],
   ];
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-auto">
       <div className="panel panel-gold pop-in w-[720px] max-w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-7" style={{ ['--panel-bg' as any]: win ? 'radial-gradient(circle at 50% 0%, rgba(90,70,20,.6), rgba(10,14,20,.88) 70%)' : 'radial-gradient(circle at 50% 0%, rgba(90,20,20,.6), rgba(10,14,20,.88) 70%)' }}>
         <div className="text-center">
           <div className="text-5xl mb-1">{win ? '🏆' : '💀'}</div>
-          <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? (MAPCFG.sandbox ? 'Уровень пройден!' : 'Миссия выполнена!') : 'Поселение погибло'}</h2>
-          <p className="text-sm text-slate-300 mt-2 max-w-[560px] mx-auto">{win && MAPCFG.sandbox ? 'Все задачи карты выполнены. Можно продолжить играть в своё удовольствие или вернуться в меню и выбрать другую карту.' : win ? 'Новая земля стала домом. Разбойники разбиты, древнее капище открыло тайну, а боги указали путь к Белому Хребту. Над деревней поднялся дым мирных очагов — Князь будет доволен.' : 'Огни погасли, и лес вернул себе эти земли. Но каждая неудача — урок для следующих переселенцев.'}</p>
+          <h2 className="font-title text-4xl font-bold" style={{ color: win ? '#f2d27a' : '#ff8a7a' }}>{win ? (MAPCFG.sandbox ? _t('Уровень пройден!') : _t('Миссия выполнена!')) : _t('Поселение погибло')}</h2>
+          <p className="text-sm text-slate-300 mt-2 max-w-[560px] mx-auto">{win && MAPCFG.sandbox ? _t('Все задачи карты выполнены. Можно продолжить играть в своё удовольствие или вернуться в меню и выбрать другую карту.') : win ? _t('Новая земля стала домом. Разбойники разбиты, древнее капище открыло тайну, а боги указали путь к Белому Хребту. Над деревней поднялся дым мирных очагов — Князь будет доволен.') : _t('Огни погасли, и лес вернул себе эти земли. Но каждая неудача — урок для следующих переселенцев.')}</p>
         </div>
         <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 mt-5">
           {rows.map(([k, v]) => <div key={k} className="flex justify-between text-sm border-b border-white/10 pb-1"><span className="text-slate-300">{k}</span><b className="text-amber-200">{v}</b></div>)}
         </div>
         <div className="mt-4">
-          <div className="text-xs text-slate-400 mb-1">Добыто за игру</div>
+          <div className="text-xs text-slate-400 mb-1">{_t('Добыто за игру')}</div>
           <div className="flex flex-wrap gap-2">{RES_LIST.map(r => <span key={r.id} className="chip px-2 py-1 text-xs flex items-center gap-1"><ResIcon r={r.id} size={14} />{Math.floor(s.produced[r.id] ?? 0)}</span>)}</div>
         </div>
         <div className="flex justify-center gap-3 mt-6">
-          {win && g.sid && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => requestReturnToMap(g)}>На карту земель</button>}
-          {(!win || !g.sid) && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>{MAPCFG.sandbox ? 'В главное меню' : 'Играть снова'}</button>}
-          {win && <button className="btn !px-6" onClick={() => { g.over = null; g.paused = false; g.emit(); }}>Продолжить играть</button>}
+          {win && g.sid && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => requestReturnToMap(g)}>{_t('На карту земель')}</button>}
+          {(!win || !g.sid) && <button className="btn gold !px-8 !py-2.5 !text-base" onClick={() => location.reload()}>{MAPCFG.sandbox ? _t('В главное меню') : _t('Играть снова')}</button>}
+          {win && <button className="btn !px-6" onClick={() => { g.over = null; g.paused = false; g.emit(); }}>{_t('Продолжить играть')}</button>}
         </div>
       </div>
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Archive, BookOpen, ChevronDown, Check, Hammer, ScrollText, Swords } from 'lucide-react';
 import { KIND_LABEL, WHO_LABEL, type JournalEntry, type JournalKind } from '../../game/journal';
 import type { Sid } from '../../game/mapState';
+import { _t } from '../../i18n';
 
 /* =====================================================================
    ДНЕВНИК на карте земель (справа). Два раздела:
@@ -31,24 +32,24 @@ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; nam
     setSeen(all); try { localStorage.setItem(SEEN_KEY, JSON.stringify(all)); } catch { /* ignore */ }
   }, [open, entries, seen]);
   const list = tab === 'now' ? now : arch;
-  const city = (e: JournalEntry) => (e.sid ? names[e.sid] : 'Земли Велеса');
+  const city = (e: JournalEntry) => (e.sid ? names[e.sid] : _t('Земли Велеса'));
   return (
     <div data-ui className={`wm-ui wm-jr ${open ? 'open' : ''} ${hide ? 'hide' : ''}`}>
       <button className={`wm-jr-head ${fresh ? 'fresh' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <BookOpen size={18} />
-        <span className="wm-jr-title"><b>Дневник</b><i>{now.length ? `Актуально: ${now.length}` : 'Пока всё спокойно'}{arch.length ? ` · в архиве: ${arch.length}` : ''}</i></span>
-        {fresh > 0 && <span className="wm-jr-new">{fresh} нов.</span>}
+        <span className="wm-jr-title"><b>{_t('Дневник')}</b><i>{now.length ? _t('Актуально: {0}', now.length) : _t('Пока всё спокойно')}{arch.length ? _t(' · в архиве: {0}', arch.length) : ''}</i></span>
+        {fresh > 0 && <span className="wm-jr-new">{fresh}  {_t('нов.')}</span>}
         <ChevronDown size={18} className="wm-jr-chev" />
       </button>
       {open && (
         <div className="wm-jr-body">
           <div className="wm-jr-tabs">
-            <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}><ScrollText size={14} /> Актуально <span>{now.length}</span></button>
-            <button className={tab === 'arch' ? 'on' : ''} onClick={() => setTab('arch')}><Archive size={14} /> Архив <span>{arch.length}</span></button>
+            <button className={tab === 'now' ? 'on' : ''} onClick={() => setTab('now')}><ScrollText size={14} />  {_t('Актуально')} <span>{now.length}</span></button>
+            <button className={tab === 'arch' ? 'on' : ''} onClick={() => setTab('arch')}><Archive size={14} />  {_t('Архив')} <span>{arch.length}</span></button>
           </div>
           <div className="wm-jr-list" onWheel={e => e.stopPropagation()}>
             {list.length === 0 && (
-              <div className="wm-jr-empty">{tab === 'now' ? 'Новых вестей нет. Когда в градах расскажут, что можно построить или что требуется, запись появится здесь.' : 'Архив пуст: сюда попадают записи, которые уже выполнены.'}</div>
+              <div className="wm-jr-empty">{tab === 'now' ? _t('Новых вестей нет. Когда в градах расскажут, что можно построить или что требуется, запись появится здесь.') : _t('Архив пуст: сюда попадают записи, которые уже выполнены.')}</div>
             )}
             {list.map(e => {
               const I = KIND_ICON[e.kind], isWide = wide === e.id;
@@ -58,12 +59,12 @@ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; nam
                     <span className="wm-jr-ico"><I size={13} /></span>
                     <span className="wm-jr-city">{city(e)}</span>
                     <span className="wm-jr-kind">{KIND_LABEL[e.kind]}</span>
-                    <span className="wm-jr-year">год {e.year}</span>
+                    <span className="wm-jr-year">{_t('год')} {e.year}</span>
                   </header>
                   <h4>{e.title}</h4>
                   <blockquote><span>{WHO_LABEL[e.who]}</span>«{e.said}»</blockquote>
-                  <p className="wm-jr-mean"><b>Что это значит</b>{e.meaning.replace('{city}', city(e))}</p>
-                  {e.done && <footer><Check size={13} /> {e.doneNote ?? 'Выполнено'}{e.doneYear ? ` · год ${e.doneYear}` : ''}</footer>}
+                  <p className="wm-jr-mean"><b>{_t('Что это значит')}</b>{e.meaning.replace('{city}', city(e))}</p>
+                  {e.done && <footer><Check size={13} /> {e.doneNote ?? _t('Выполнено')}{e.doneYear ? _t(' · год {0}', e.doneYear) : ''}</footer>}
                 </article>
               );
             })}

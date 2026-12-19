@@ -10,6 +10,7 @@ import { dist } from './util';
 import { CS } from './world';
 import { sfx } from './sfx';
 import { sandboxObjectives, updateSandbox } from './sandbox';
+import { _t } from '../i18n';
 
 /** кто говорит в диалоговом окне (портрет и имя — ui/DialogueBox.tsx). Событие без `who` рисуется прежней карточкой. */
 export type DlgWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv';
@@ -27,45 +28,45 @@ const met = (g: Game) => !!g.flags.banditsMet;
 /* Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 7 — Лагерь разбойников */
 const STAGES: Stage[] = [
   {
-    title: 'I. Развитие поселения',
+    title: _t('I. Развитие поселения'),
     items: [
-      { id: 'expand', text: 'Развивайте поселение, захватите ближайшие земли', check: g => g.zones[4].owner === 1 && g.zones[1].owner === 1 },
-      { id: 'pier', text: 'Постройте рыбацкую пристань и наймите рыбака', when: g => !!g.flags.pierOpen, check: g => has(g, 'pier') && prof(g, 'fisher') },
-      { id: 'apiary', text: 'Постройте пасеку', when: g => !!g.flags.apiaryOpen, check: g => has(g, 'apiary') },
+      { id: 'expand', text: _t('Развивайте поселение, захватите ближайшие земли'), check: g => g.zones[4].owner === 1 && g.zones[1].owner === 1 },
+      { id: 'pier', text: _t('Постройте рыбацкую пристань и наймите рыбака'), when: g => !!g.flags.pierOpen, check: g => has(g, 'pier') && prof(g, 'fisher') },
+      { id: 'apiary', text: _t('Постройте пасеку'), when: g => !!g.flags.apiaryOpen, check: g => has(g, 'apiary') },
     ],
   },
   {
-    title: 'II. Разбойники и совет градов',
+    title: _t('II. Разбойники и совет градов'),
     items: [
-      { id: 'bandits', text: 'Разберитесь с разбойниками: уничтожьте их лагерь', when: met, check: g => g.zones[7].owner === 1 },
-      { id: 'army', text: 'Соберите дружину (6 воинов)', when: met, check: g => g.military >= 6 },
-      { id: 'totem', text: 'Разрушьте тотем разбойников', when: met, check: g => !!g.flags.banditTotemDown || g.zones[7].owner === 1 || (g.units.length > 0 && !g.banditTotemAlive()) },
-      { id: 'council', text: 'Организуйте совет градов: выйдите на карту земель', when: g => !!g.flags.councilCalled, check: g => !!g.flags.councilDone },
+      { id: 'bandits', text: _t('Разберитесь с разбойниками: уничтожьте их лагерь'), when: met, check: g => g.zones[7].owner === 1 },
+      { id: 'army', text: _t('Соберите дружину (6 воинов)'), when: met, check: g => g.military >= 6 },
+      { id: 'totem', text: _t('Разрушьте тотем разбойников'), when: met, check: g => !!g.flags.banditTotemDown || g.zones[7].owner === 1 || (g.units.length > 0 && !g.banditTotemAlive()) },
+      { id: 'council', text: _t('Организуйте совет градов: выйдите на карту земель'), when: g => !!g.flags.councilCalled, check: g => !!g.flags.councilDone },
     ],
   },
   {
-    title: 'III. Встреча с Хозяином Рощи',
+    title: _t('III. Встреча с Хозяином Рощи'),
     items: [
-      { id: 'exploreL', text: 'Найти путь к капищу: разведать Древнюю чащу', check: g => g.zones[6].explored > 0.2 },
-      { id: 'leshy', text: 'Решить судьбу Хозяина Рощи', check: g => !!g.flags.leshyDecided },
+      { id: 'exploreL', text: _t('Найти путь к капищу: разведать Древнюю чащу'), check: g => g.zones[6].explored > 0.2 },
+      { id: 'leshy', text: _t('Решить судьбу Хозяина Рощи'), check: g => !!g.flags.leshyDecided },
     ],
   },
   {
-    title: 'IV. Финальное испытание',
+    title: _t('IV. Финальное испытание'),
     items: [
-      { id: 'raid', text: 'Отразить набег разбойников', check: g => !!g.flags.raidDone || g.zones[7].owner === 1 },
-      { id: 'shrine', text: 'Исследовать древнее капище', check: g => !!g.flags.shrineExplored },
+      { id: 'raid', text: _t('Отразить набег разбойников'), check: g => !!g.flags.raidDone || g.zones[7].owner === 1 },
+      { id: 'shrine', text: _t('Исследовать древнее капище'), check: g => !!g.flags.shrineExplored },
     ],
   },
 ];
 
 export const VICTORY = [
-  { id: 'found', text: 'Поселение основано', check: (_g: Game) => true },
-  { id: 'pop', text: 'Население достигло 10 человек', check: (g: Game) => g.stats.peakPop >= 10 },
-  { id: 'zones', text: 'Захвачено минимум 3 территории', check: (g: Game) => g.zonesOwned() >= 3 },
-  { id: 'army', text: 'Создана полноценная дружина (6 воинов)', check: (g: Game) => g.military >= 6 },
-  { id: 'bandits', text: 'Разбойники побеждены', check: (g: Game) => !!g.flags.banditsDefeated },
-  { id: 'shrine', text: 'Древнее капище исследовано', check: (g: Game) => !!g.flags.shrineExplored },
+  { id: 'found', text: _t('Поселение основано'), check: (_g: Game) => true },
+  { id: 'pop', text: _t('Население достигло 10 человек'), check: (g: Game) => g.stats.peakPop >= 10 },
+  { id: 'zones', text: _t('Захвачено минимум 3 территории'), check: (g: Game) => g.zonesOwned() >= 3 },
+  { id: 'army', text: _t('Создана полноценная дружина (6 воинов)'), check: (g: Game) => g.military >= 6 },
+  { id: 'bandits', text: _t('Разбойники побеждены'), check: (g: Game) => !!g.flags.banditsDefeated },
+  { id: 'shrine', text: _t('Древнее капище исследовано'), check: (g: Game) => !!g.flags.shrineExplored },
 ];
 
 /** набег, который пока некуда выпустить (нет допустимой точки появления) — ждёт, пока она появится */
@@ -84,12 +85,12 @@ function releasePause(g: Game) { if (g.flags._evPause && !g.events.some(e => e.w
 
 export function resolveEvent(g: Game, ev: GameEvent, i: number) {
   const o = ev.options[i]; if (!o) return;
-  if (o.need && !g.canAfford(o.need)) { g.notify('Не хватает ресурсов для этого выбора', 'warn'); return; }
+  if (o.need && !g.canAfford(o.need)) { g.notify(_t('Не хватает ресурсов для этого выбора'), 'warn'); return; }
   if (o.need) g.pay(o.need, 'event');
   g.events = g.events.filter(e => e !== ev);
   releasePause(g);
   const jn = JOURNAL_NOTES[ev.id]; // дневник: на карте земель запись об этом решении уходит в архив
-  if (jn?.closeOnPick && g.sid) closeJournal(`${ev.id}:${g.sid}`, `${jn.doneNote ?? 'Ответ дан'}: ${o.label}`, g.year);
+  if (jn?.closeOnPick && g.sid) closeJournal(`${ev.id}:${g.sid}`, `${jn.doneNote ?? _t('Ответ дан')}: ${o.label}`, g.year);
   o.act(); g.stats.eventsDone++; g.emit();
 }
 /** Дневник: всё, что нам сказали люди (game/journal.ts → JOURNAL_NOTES), записывается — на карте земель это раздел «Дневник» */
@@ -102,7 +103,7 @@ export function pushEvent(g: Game, ev: GameEvent) {
   if (ev.who) { ev.expire = undefined; ev.defaultOpt = undefined; holdPause(g); } // диалог без таймера: решает игрок
   g.events.push(ev);
   noteJournal(g, ev);
-  if (!ev.who) g.notify(`Событие: ${ev.title}`, ev.kind === 'bad' ? 'warn' : 'info', true);
+  if (!ev.who) g.notify(_t('Событие: {0}', ev.title), ev.kind === 'bad' ? 'warn' : 'info', true);
   sfx.onEvent(ev.kind);
 }
 
@@ -152,12 +153,12 @@ function leshyEvent(g: Game): GameEvent | null {
   const le = g.units.find(u => u.kind === 'leshy' && !u.dead);
   if (!le) return null;
   return {
-    id: 'leshy', title: 'Хозяин Рощи', icon: '🌲', kind: 'mystic', who: 'leshy',
-    text: 'Чужаки пришли на мои земли… Оставьте священную рощу нетронутой, и лес станет добр к вам: дичь пойдёт в ваши силки, а дерево — в ваши руки. Ступите в рощу с топором — и я не пощажу.',
+    id: 'leshy', title: _t('Хозяин Рощи'), icon: '🌲', kind: 'mystic', who: 'leshy',
+    text: _t('Чужаки пришли на мои земли… Оставьте священную рощу нетронутой, и лес станет добр к вам: дичь пойдёт в ваши силки, а дерево — в ваши руки. Ступите в рощу с топором — и я не пощажу.'),
     options: [
-      { label: 'Принять договор', sub: 'Роща неприкосновенна. +25% дерева в чаще, дары леса, путь в чащу открыт.', act: () => { g.flags.leshy = 'friendly'; g.flags.leshyDecided = true; g.pactWood = 1.25; g.addRes('fur', 4, undefined, undefined, 'event'); g.addRes('honey', 3, undefined, undefined, 'event'); g.addRes('spirit', 8, undefined, undefined, 'event'); g.notify('Договор с Хозяином Рощи заключён. Лес благосклонен к вам.', 'good'); } },
-      { label: 'Отказаться', sub: 'Хозяин Рощи будет нападать на лесорубов в чаще. Чащу нельзя занять, пока он не смирится.', act: () => { g.flags.leshy = 'wary'; g.flags.leshyDecided = true; g.notify('Хозяин Рощи недоволен. Лесорубам в чаще грозит беда. Его можно найти и договориться позже.', 'warn'); } },
-      { label: 'Напасть на Хозяина Рощи', sub: 'Опасный бой (450 здоровья). Победа даст духовную силу, но лес проклянёт лесорубов (−15% дерева).', act: () => { g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; le.flags.hostile = true; g.notify('Вы бросили вызов Хозяину Рощи! Лес гневается!', 'bad'); } },
+      { label: _t('Принять договор'), sub: _t('Роща неприкосновенна. +25% дерева в чаще, дары леса, путь в чащу открыт.'), act: () => { g.flags.leshy = 'friendly'; g.flags.leshyDecided = true; g.pactWood = 1.25; g.addRes('fur', 4, undefined, undefined, 'event'); g.addRes('honey', 3, undefined, undefined, 'event'); g.addRes('spirit', 8, undefined, undefined, 'event'); g.notify(_t('Договор с Хозяином Рощи заключён. Лес благосклонен к вам.'), 'good'); } },
+      { label: _t('Отказаться'), sub: _t('Хозяин Рощи будет нападать на лесорубов в чаще. Чащу нельзя занять, пока он не смирится.'), act: () => { g.flags.leshy = 'wary'; g.flags.leshyDecided = true; g.notify(_t('Хозяин Рощи недоволен. Лесорубам в чаще грозит беда. Его можно найти и договориться позже.'), 'warn'); } },
+      { label: _t('Напасть на Хозяина Рощи'), sub: _t('Опасный бой (450 здоровья). Победа даст духовную силу, но лес проклянёт лесорубов (−15% дерева).'), act: () => { g.flags.leshy = 'hostile'; g.flags.leshyDecided = true; le.flags.hostile = true; g.notify(_t('Вы бросили вызов Хозяину Рощи! Лес гневается!'), 'bad'); } },
     ],
   };
 }
@@ -178,7 +179,7 @@ function spawnRaid(g: Game, n: number): boolean {
     raiders.push(u);
   }
   g.flags.raiders = raiders; g.flags.raidSent = true;
-  g.notify(`Разбойников: ${n}. Они идут к вашему поселению!`, 'bad');
+  g.notify(_t('Разбойников: {0}. Они идут к вашему поселению!', n), 'bad');
   return true;
 }
 function spawnSmallRaid(g: Game, n: number): boolean {
@@ -191,7 +192,7 @@ function spawnSmallRaid(g: Game, n: number): boolean {
     list.push(u);
   }
   g.flags.smallRaiders = list;
-  g.notify(`Шайка из ${n} разбойников вышла на тропу к вашему поселению!`, 'bad');
+  g.notify(_t('Шайка из {0} разбойников вышла на тропу к вашему поселению!', n), 'bad');
   return true;
 }
 const banditsAlive = (g: Game) => g.units.some(u => !u.dead && u.team === 'enemy' && ['bandit', 'banditarcher', 'ataman'].includes(u.kind));
@@ -205,7 +206,7 @@ function wolfPack(g: Game): boolean {
     const u = g.spawnUnit('wolf', 'enemy', p.x, p.z);
     u.home = { x: t.x, z: t.z }; u.order = { type: 'raid', target: t }; u.flags.temp = true;
   }
-  g.notify('Волчья стая у границ поселения!', 'bad');
+  g.notify(_t('Волчья стая у границ поселения!'), 'bad');
   return true;
 }
 
@@ -220,43 +221,43 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
   return ([
     {
       id: 'wolfpack', w: 1, ok: g.buildings.length > 5 && g.time > 700 && cooled(g, 'wolfpack'), make: () => ({
-        id: 'wolfpack', title: 'Волки у околицы', icon: '🐺', kind: 'bad', who: 'peasant',
-        text: 'Беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что будем делать?',
+        id: 'wolfpack', title: _t('Волки у околицы'), icon: '🐺', kind: 'bad', who: 'peasant',
+        text: _t('Беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что будем делать?'),
         options: [
-          { label: 'Дать отпор', sub: 'Три волка нападут. Нужны воины. Шкуры — трофеи.', act: () => launch(g, { type: 'wolf', n: 3 }) },
-          { label: 'Бросить стае мяса (−30 еды)', sub: 'Волки наедятся и уйдут.', need: { food: 30 }, act: () => g.notify('Волки ушли, получив мясо.', 'info') },
+          { label: _t('Дать отпор'), sub: _t('Три волка нападут. Нужны воины. Шкуры — трофеи.'), act: () => launch(g, { type: 'wolf', n: 3 }) },
+          { label: _t('Бросить стае мяса (−30 еды)'), sub: _t('Волки наедятся и уйдут.'), need: { food: 30 }, act: () => g.notify(_t('Волки ушли, получив мясо.'), 'info') },
         ],
       }),
     },
     {
       // Приход ведьмы пока отключён (ok: false) — код оставлен, вернём позже
       id: 'witch', w: 2, ok: false, make: () => ({
-        id: 'witch', title: 'Старая ведьма', icon: '🧙', kind: 'mystic', expire: g.time + 90, defaultOpt: 2,
-        text: 'В деревню пришла сгорбленная старуха с мешком трав. «Редкий рецепт отвара для всходов — за серебро. Или за кувшин мёда…»',
+        id: 'witch', title: _t('Старая ведьма'), icon: '🧙', kind: 'mystic', expire: g.time + 90, defaultOpt: 2,
+        text: _t('В деревню пришла сгорбленная старуха с мешком трав. «Редкий рецепт отвара для всходов — за серебро. Или за кувшин мёда…»'),
         options: [
-          { label: 'Купить рецепт (35 серебра)', sub: 'Навсегда: +12% еды с ферм.', need: { silver: 35 }, act: () => { g.flags.recipe = true; g.notify('Ведьмин рецепт улучшил урожаи!', 'good'); } },
-          { label: 'Угостить мёдом (3 мёда)', sub: 'Ведьма поделится силой трав: +12 духа.', need: { honey: 3 }, act: () => { g.addRes('spirit', 12, undefined, undefined, 'event'); g.notify('Ведьма довольна и делится силой.', 'good'); } },
-          { label: 'Прогнать', sub: 'Ничего не происходит.', act: () => g.notify('Ведьма ушла, ворча проклятия.', 'info') },
+          { label: _t('Купить рецепт (35 серебра)'), sub: _t('Навсегда: +12% еды с ферм.'), need: { silver: 35 }, act: () => { g.flags.recipe = true; g.notify(_t('Ведьмин рецепт улучшил урожаи!'), 'good'); } },
+          { label: _t('Угостить мёдом (3 мёда)'), sub: _t('Ведьма поделится силой трав: +12 духа.'), need: { honey: 3 }, act: () => { g.addRes('spirit', 12, undefined, undefined, 'event'); g.notify(_t('Ведьма довольна и делится силой.'), 'good'); } },
+          { label: _t('Прогнать'), sub: _t('Ничего не происходит.'), act: () => g.notify(_t('Ведьма ушла, ворча проклятия.'), 'info') },
         ],
       }),
     },
     {
       id: 'badharvest', w: 1, ok: g.season !== 3 && (g.stats.built.farm ?? 0) > 0 && g.time > 800 && cooled(g, 'badharvest'), make: () => ({
-        id: 'badharvest', title: 'Плохой урожай', icon: '🌾', kind: 'bad', who: 'peasant',
-        text: 'С урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?',
+        id: 'badharvest', title: _t('Плохой урожай'), icon: '🌾', kind: 'bad', who: 'peasant',
+        text: _t('С урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?'),
         options: [
-          { label: 'Выделить семена (−25 еды, −10 дерева)', sub: 'Посевы пересеют — урожай удастся спасти.', need: { food: 25, wood: 10 }, act: () => g.notify('Посевы пересеяны. Беда миновала.', 'info') },
-          { label: 'Потерпеть', sub: 'Еда с ферм −45% на 2 минуты.', act: () => { g.badHarvestUntil = g.time + 120; g.notify('Плохой урожай: фермы дают меньше 2 минуты.', 'warn'); } },
+          { label: _t('Выделить семена (−25 еды, −10 дерева)'), sub: _t('Посевы пересеют — урожай удастся спасти.'), need: { food: 25, wood: 10 }, act: () => g.notify(_t('Посевы пересеяны. Беда миновала.'), 'info') },
+          { label: _t('Потерпеть'), sub: _t('Еда с ферм −45% на 2 минуты.'), act: () => { g.badHarvestUntil = g.time + 120; g.notify(_t('Плохой урожай: фермы дают меньше 2 минуты.'), 'warn'); } },
         ],
       }),
     },
     {
       id: 'forestgift', w: 3, ok: g.flags.leshy === 'friendly', make: () => ({
-        id: 'forestgift', title: 'Лесной дар', icon: '🍃', kind: 'good', who: 'leshy',
-        text: 'Я оставил у края рощи корзины с дичью, мёдом и шкурами. Это благодарность за то, что роща цела.',
+        id: 'forestgift', title: _t('Лесной дар'), icon: '🍃', kind: 'good', who: 'leshy',
+        text: _t('Я оставил у края рощи корзины с дичью, мёдом и шкурами. Это благодарность за то, что роща цела.'),
         options: [
-          { label: 'Принять дар', sub: '+30 еды, +3 меха, +2 мёда.', act: () => { g.addRes('food', 30, undefined, undefined, 'event'); g.addRes('fur', 3, undefined, undefined, 'event'); g.addRes('honey', 2, undefined, undefined, 'event'); g.notify('Дары леса приняты.', 'good'); } },
-          { label: 'Вернуть мёд духам (3 мёда)', sub: '+15 духа и +40 дерева от благодарного леса.', need: { honey: 3 }, act: () => { g.addRes('spirit', 15, undefined, undefined, 'event'); g.addRes('wood', 40, undefined, undefined, 'event'); g.notify('Лес отплатил щедро.', 'good'); } },
+          { label: _t('Принять дар'), sub: _t('+30 еды, +3 меха, +2 мёда.'), act: () => { g.addRes('food', 30, undefined, undefined, 'event'); g.addRes('fur', 3, undefined, undefined, 'event'); g.addRes('honey', 2, undefined, undefined, 'event'); g.notify(_t('Дары леса приняты.'), 'good'); } },
+          { label: _t('Вернуть мёд духам (3 мёда)'), sub: _t('+15 духа и +40 дерева от благодарного леса.'), need: { honey: 3 }, act: () => { g.addRes('spirit', 15, undefined, undefined, 'event'); g.addRes('wood', 40, undefined, undefined, 'event'); g.notify(_t('Лес отплатил щедро.'), 'good'); } },
         ],
       }),
     },
@@ -276,16 +277,16 @@ function randomEvent(g: Game) {
 /* ---------- сюжетные диалоги: открытие построек, дань разбойникам, совет градов ---------- */
 function shoreEvent(): GameEvent {
   return {
-    id: 'shoreTalk', title: 'Побережье', icon: '🎣', kind: 'good', who: 'peasant',
-    text: 'Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.',
-    options: [{ label: 'Построим пристань', sub: 'Открыта постройка: Рыбацкая пристань.', act: () => g0.notify('Открыта постройка: Рыбацкая пристань', 'good') }],
+    id: 'shoreTalk', title: _t('Побережье'), icon: '🎣', kind: 'good', who: 'peasant',
+    text: _t('Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.'),
+    options: [{ label: _t('Построим пристань'), sub: _t('Открыта постройка: Рыбацкая пристань.'), act: () => g0.notify(_t('Открыта постройка: Рыбацкая пристань'), 'good') }],
   };
 }
 function berryEvent(): GameEvent {
   return {
-    id: 'berryTalk', title: 'Ягодная поляна', icon: '🐝', kind: 'good', who: 'peasant',
-    text: 'Сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой: его и торговцам продать можно, и духов задобрить.',
-    options: [{ label: 'Заведём пасеку', sub: 'Открыта постройка: Пасека.', act: () => g0.notify('Открыта постройка: Пасека', 'good') }],
+    id: 'berryTalk', title: _t('Ягодная поляна'), icon: '🐝', kind: 'good', who: 'peasant',
+    text: _t('Сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой: его и торговцам продать можно, и духов задобрить.'),
+    options: [{ label: _t('Заведём пасеку'), sub: _t('Открыта постройка: Пасека.'), act: () => g0.notify(_t('Открыта постройка: Пасека'), 'good') }],
   };
 }
 /** подсказка для notify из диалогов без замыкания на игру (игра подставляется перед показом) */
@@ -294,27 +295,27 @@ let g0!: Game;
 const TRIBUTE = 40;
 function tributeEvent(g: Game): GameEvent {
   return {
-    id: 'tribute', title: 'Дань разбойникам', icon: '🗡️', kind: 'bad', who: 'bandit',
-    text: 'Слушайте все! Эти тропы — владения атамана Кудеяра, и всякий, кто здесь обживается, платит дань. Серебром. Не заплатите — придём сами, и от ваших изб останется один пепел.',
+    id: 'tribute', title: _t('Дань разбойникам'), icon: '🗡️', kind: 'bad', who: 'bandit',
+    text: _t('Слушайте все! Эти тропы — владения атамана Кудеяра, и всякий, кто здесь обживается, платит дань. Серебром. Не заплатите — придём сами, и от ваших изб останется один пепел.'),
     options: [
-      { label: `Заплатить дань (${TRIBUTE} серебра)`, sub: 'Набегов не будет 3 минуты. Дальше шайка снова придёт за данью.', need: { silver: TRIBUTE }, act: () => { g.truceUntil = Math.min(g.time + 900, Math.max(g.time, g.truceUntil) + 180); g.notify('Посланец взял серебро и ушёл. Набегов не будет три минуты.', 'info'); } },
-      { label: 'Отказать', sub: 'Разбойники не прощают отказа — скоро жди налёта.', act: () => { const s = (g as any).story as StoryState; s.smallAt = g.time + 50; g.notify('Посланец плюнул под ноги: «Ждите гостей».', 'bad'); } },
+      { label: _t('Заплатить дань ({0} серебра)', TRIBUTE), sub: _t('Набегов не будет 3 минуты. Дальше шайка снова придёт за данью.'), need: { silver: TRIBUTE }, act: () => { g.truceUntil = Math.min(g.time + 900, Math.max(g.time, g.truceUntil) + 180); g.notify(_t('Посланец взял серебро и ушёл. Набегов не будет три минуты.'), 'info'); } },
+      { label: _t('Отказать'), sub: _t('Разбойники не прощают отказа — скоро жди налёта.'), act: () => { const s = (g as any).story as StoryState; s.smallAt = g.time + 50; g.notify(_t('Посланец плюнул под ноги: «Ждите гостей».'), 'bad'); } },
     ],
   };
 }
 function councilEvent(): GameEvent {
   return {
-    id: 'council', title: 'Совет градов', icon: '🏛️', kind: 'neutral', who: 'peasant',
-    text: 'Одним нам не потянуть: и разбойники у порога, и зверь в лесу, и дальние земли ждут. Надо созывать совет градов. Выйдем на карту земель Велеса — там и решим, как нам жить дальше.',
-    options: [{ label: 'Отправимся на карту земель', sub: 'Меню (Esc) → «На карту земель».', act: () => g0.notify('Откройте меню (Esc) и выберите «На карту земель».', 'info') }],
+    id: 'council', title: _t('Совет градов'), icon: '🏛️', kind: 'neutral', who: 'peasant',
+    text: _t('Одним нам не потянуть: и разбойники у порога, и зверь в лесу, и дальние земли ждут. Надо созывать совет градов. Выйдем на карту земель Велеса — там и решим, как нам жить дальше.'),
+    options: [{ label: _t('Отправимся на карту земель'), sub: _t('Меню (Esc) → «На карту земель».'), act: () => g0.notify(_t('Откройте меню (Esc) и выберите «На карту земель».'), 'info') }],
   };
 }
 /** первое появление в Первом Граде: крестьянин говорит о рынке; рынок подсвечивается в меню строительства */
 export function marketIntroEvent(): GameEvent {
   return {
-    id: 'marketIntro', title: 'Рынок на берегу', icon: '⚖️', kind: 'good', who: 'peasant',
+    id: 'marketIntro', title: _t('Рынок на берегу'), icon: '⚖️', kind: 'good', who: 'peasant',
     text: MARKET_TALK.game,
-    options: [{ label: 'Построим рынок на берегу', sub: 'Рынок подсвечен в меню строительства.', act: () => g0.notify('Рынок можно ставить у воды — он подсвечен в меню строительства.', 'info') }],
+    options: [{ label: _t('Построим рынок на берегу'), sub: _t('Рынок подсвечен в меню строительства.'), act: () => g0.notify(_t('Рынок можно ставить у воды — он подсвечен в меню строительства.'), 'info') }],
   };
 }
 /** Про рынок крестьянин заговаривает только после того, как игрок побывал на участке с рощей (то же правило, что и на карте земель) */
@@ -323,9 +324,9 @@ export function showMarketIntro(g: Game) { g0 = g; if (!g.flags.marketIntro && g
 /** Склад: первый раз упёрлись в потолок запасов — крестьянин говорит, что хранить негде, и склад открывается (подсвечен в меню строительства) */
 function warehouseEvent(): GameEvent {
   return {
-    id: 'warehouseTalk', title: 'Негде хранить', icon: '📦', kind: 'good', who: 'peasant',
-    text: 'Закрома полны до краёв — новое добро класть некуда, и оно пропадает. Нам негде хранить товары! Нужен склад: тогда и запасов станет больше, и рабочие не будут возвращаться с полными руками.',
-    options: [{ label: 'Построим склад', sub: 'Открыта постройка: Склад (+150 к вместимости запасов).', act: () => g0.notify('Открыта постройка: Склад', 'good') }],
+    id: 'warehouseTalk', title: _t('Негде хранить'), icon: '📦', kind: 'good', who: 'peasant',
+    text: _t('Закрома полны до краёв — новое добро класть некуда, и оно пропадает. Нам негде хранить товары! Нужен склад: тогда и запасов станет больше, и рабочие не будут возвращаться с полными руками.'),
+    options: [{ label: _t('Построим склад'), sub: _t('Открыта постройка: Склад (+150 к вместимости запасов).'), act: () => g0.notify(_t('Открыта постройка: Склад'), 'good') }],
   };
 }
 /** Вызывается каждый игровой тик из Game (и в «Первом Граде» тоже): склад открывается, когда игрок впервые упёрся в потолок какого-нибудь ресурса */
@@ -341,34 +342,34 @@ export function checkWarehouse(g: Game) {
 
 function raidEvent(g: Game): GameEvent {
   return {
-    id: 'raid', title: 'Набег разбойников!', icon: '🪓', kind: 'bad', who: 'peasant',
-    text: 'Дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?',
+    id: 'raid', title: _t('Набег разбойников!'), icon: '🪓', kind: 'bad', who: 'peasant',
+    text: _t('Дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?'),
     options: [
-      { label: 'К бою!', sub: 'Налёт: 7 разбойников (с атаманом).', act: () => launch(g, { type: 'raid', n: 7 }) },
-      { label: 'Откупиться (60 серебра)', sub: 'Разбойников придёт только 4.', need: { silver: 60 }, act: () => launch(g, { type: 'raid', n: 4 }) },
+      { label: _t('К бою!'), sub: _t('Налёт: 7 разбойников (с атаманом).'), act: () => launch(g, { type: 'raid', n: 7 }) },
+      { label: _t('Откупиться (60 серебра)'), sub: _t('Разбойников придёт только 4.'), need: { silver: 60 }, act: () => launch(g, { type: 'raid', n: 4 }) },
     ],
   };
 }
 function smallRaidEvent(g: Game, n: number): GameEvent {
   return {
-    id: 'smallraid', arg: n, title: 'Дань за покой', icon: '🗡️', kind: 'bad', who: 'bandit',
-    text: `Срок вышел — дань подавайте! А не дадите, так наша шайка из ${n} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)`,
+    id: 'smallraid', arg: n, title: _t('Дань за покой'), icon: '🗡️', kind: 'bad', who: 'bandit',
+    text: _t('Срок вышел — дань подавайте! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)', n),
     options: [
-      { label: 'Встретить шайку', sub: 'Соберите воинов — разбойники скоро будут у поселения.', act: () => launch(g, { type: 'small', n }) },
-      { label: 'Откупиться (35 серебра)', sub: 'Шайка повернёт обратно.', need: { silver: 35 }, act: () => g.notify('Разбойники взяли серебро и ушли.', 'info') },
+      { label: _t('Встретить шайку'), sub: _t('Соберите воинов — разбойники скоро будут у поселения.'), act: () => launch(g, { type: 'small', n }) },
+      { label: _t('Откупиться (35 серебра)'), sub: _t('Шайка повернёт обратно.'), need: { silver: 35 }, act: () => g.notify(_t('Разбойники взяли серебро и ушли.'), 'info') },
     ],
   };
 }
 function shrineOpenEvent(g: Game): GameEvent {
-  return { id: 'shrineopen', title: 'Путь открыт', icon: '✨', kind: 'mystic', text: 'С разгромом разбойников волшебная завеса вокруг заброшенного капища рассеялась. Идите к алтарю в глубине леса — на востоке.', options: [{ label: 'Понятно', act: () => g.centerOn(146, 62) }] };
+  return { id: 'shrineopen', title: _t('Путь открыт'), icon: '✨', kind: 'mystic', text: _t('С разгромом разбойников волшебная завеса вокруг заброшенного капища рассеялась. Идите к алтарю в глубине леса — на востоке.'), options: [{ label: _t('Понятно'), act: () => g.centerOn(146, 62) }] };
 }
 function shrineEvent(g: Game): GameEvent {
   return {
-        id: 'shrine', title: 'Древнее капище', icon: '🏺', kind: 'mystic',
-        text: 'Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей. Над поляной звучат голоса богов: они говорят о Белом Хребте — снежных пиках, где рождаются все воды Велеса. «Придёт час — и вы дойдёте туда». Этот край будет отмечен на карте земель.',
+        id: 'shrine', title: _t('Древнее капище'), icon: '🏺', kind: 'mystic',
+        text: _t('Под мхом открылась плита с рунами. Алтарь теплится голубым светом, а в нише лежит артефакт предков — Оберег Прародителей. Над поляной звучат голоса богов: они говорят о Белом Хребте — снежных пиках, где рождаются все воды Велеса. «Придёт час — и вы дойдёте туда». Этот край будет отмечен на карте земель.'),
         options: [
-          { label: 'Взять Оберег', sub: '+30 духа, +10% ко всей добыче навсегда.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify('Артефакт получен: Оберег Прародителей!', 'good'); g.notify('Боги поведали о Белом Хребте — он появится на карте земель.', 'good'); } },
-          { label: 'Почтить духов и взять руну', sub: '+50 духа, +5 мёда, +20 серебра.', act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify('Руна предков принята. Духи благосклонны.', 'good'); g.notify('Боги поведали о Белом Хребте — он появится на карте земель.', 'good'); } },
+          { label: _t('Взять Оберег'), sub: _t('+30 духа, +10% ко всей добыче навсегда.'), act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'amulet'; g.addRes('spirit', 30, undefined, undefined, 'event'); g.techs.add('ancestors'); g.notify(_t('Артефакт получен: Оберег Прародителей!'), 'good'); g.notify(_t('Боги поведали о Белом Хребте — он появится на карте земель.'), 'good'); } },
+          { label: _t('Почтить духов и взять руну'), sub: _t('+50 духа, +5 мёда, +20 серебра.'), act: () => { g.flags.shrineExplored = true; g.flags.artifact = 'rune'; g.addRes('spirit', 50, undefined, undefined, 'event'); g.addRes('honey', 5, undefined, undefined, 'event'); g.addRes('silver', 20, undefined, undefined, 'event'); g.notify(_t('Руна предков принята. Духи благосклонны.'), 'good'); g.notify(_t('Боги поведали о Белом Хребте — он появится на карте земель.'), 'good'); } },
         ],
       };
 }
@@ -411,7 +412,7 @@ export function updateStory(g: Game, dt: number) {
   if (s.season !== g.season) {
     const prev = s.season; s.season = g.season;
     if (prev >= 0) {
-      const msgs = ['Весна: природа оживает. Время сеять и строить.', 'Лето: сытая пора, фермы дают больше. Копите!', 'Осень: готовьте запасы — скоро зима. Стройте склады!', 'ЗИМА! Расход еды ×1.5, фермы почти встали, нужны дрова. Надеемся на запасы.'];
+      const msgs = [_t('Весна: природа оживает. Время сеять и строить.'), _t('Лето: сытая пора, фермы дают больше. Копите!'), _t('Осень: готовьте запасы — скоро зима. Стройте склады!'), _t('ЗИМА! Расход еды ×1.5, фермы почти встали, нужны дрова. Надеемся на запасы.')];
       g.notify(msgs[g.season], g.season === 3 ? 'bad' : 'info');
     }
   }
@@ -470,7 +471,7 @@ export function updateStory(g: Game, dt: number) {
   const campTaken = g.zones[7].owner === 1;
   if (g.flags.leshyDecided && g.flags.banditsMet && !campTaken && !g.flags.raidSent && s.raidAt < 0 && !raidWaiting) {
     s.raidAt = g.time + 25;
-    g.notify('Дозорные видят дым над лагерем разбойников...', 'warn');
+    g.notify(_t('Дозорные видят дым над лагерем разбойников...'), 'warn');
   }
   if (s.raidAt > 0 && g.time >= s.raidAt && g.time >= g.truceUntil && !g.flags.raidSent && !talking) {
     s.raidAt = -2;
@@ -478,13 +479,13 @@ export function updateStory(g: Game, dt: number) {
   }
   if (g.flags.raidSent && !g.flags.raidDone) {
     const rs = g.flags.raiders as Unit[] | undefined;
-    if (rs && rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30, undefined, undefined, 'event'); g.notify('Набег отражён! Трофеи: +30 серебра.', 'good'); }
+    if (rs && rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30, undefined, undefined, 'event'); g.notify(_t('Набег отражён! Трофеи: +30 серебра.'), 'good'); }
   }
   // откуп закончился — отступившие налётчики возвращаются
   if (g.time >= g.truceUntil) {
     let back = 0;
     for (const u of g.units) if (!u.dead && u.team === 'enemy' && u.flags.retreated) { u.flags.retreated = false; u.order = { type: 'raid', target: g.townhall }; u.path = []; back++; }
-    if (back) g.notify('Откуп истёк — разбойники снова идут на поселение!', 'bad');
+    if (back) g.notify(_t('Откуп истёк — разбойники снова идут на поселение!'), 'bad');
   }
   // малые набеги разбойников (пока лагерь не разбит)
   if (g.flags.seen_bandit || g.flags.seen_banditarcher || g.flags.seen_ataman) {
@@ -510,7 +511,7 @@ export function updateStory(g: Game, dt: number) {
   if (g.flags.banditsDefeated && !g.flags.shrineUnlocked) {
     g.flags.shrineUnlocked = true;
     (g.world.specials.barrier as any).visible = false; g.setShrineBlock(false);
-    g.notify('Завеса вокруг древнего капища пала! Отправьте отряд к алтарю.', 'good');
+    g.notify(_t('Завеса вокруг древнего капища пала! Отправьте отряд к алтарю.'), 'good');
     pushEvent(g, shrineOpenEvent(g));
   }
   // исследование капища

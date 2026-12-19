@@ -5,6 +5,7 @@ import { useGame, CostRow, ResIcon, fmtRate } from './common';
 import { Minimap, SelectionContent, selectionTitle } from './Panels';
 import { Objectives, Notices, EventCard, AttackAlert } from './HUD';
 import { Hammer, Map as MapIcon, MoreHorizontal, Menu, Pause, Play, Users, ChevronDown, ChevronUp, X, Globe2, Handshake, Target, Crosshair, Flower2, Sun, Leaf, Snowflake, Moon, SunMedium, Check, Swords, Home, EyeOff } from 'lucide-react';
+import { _t } from '../i18n';
 
 const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
@@ -65,7 +66,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
       {/* ---------- верх ---------- */}
       <div className="absolute top-0 inset-x-0 p-1.5 flex flex-col gap-1.5" style={{ paddingTop: 'max(6px, env(safe-area-inset-top))', paddingLeft: 'max(6px, env(safe-area-inset-left))', paddingRight: 'max(6px, env(safe-area-inset-right))' }}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={onMenu} aria-label="Меню"><Menu size={22} /></button>
+          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={onMenu} aria-label={_t('Меню')}><Menu size={22} /></button>
           <div className={`${box} h-11 flex items-center gap-1.5 px-2.5`}>
             <SI size={20} color={SEASON_COLOR[g.season]} />
             <div className="leading-none">
@@ -95,18 +96,17 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
             <Users size={19} className="text-amber-200" />
             <div className="leading-none text-left"><div className="text-sm font-bold tabular-nums">{g.pop}<span className="text-[11px] text-slate-400">/{g.housing}</span></div><div className="text-[10px] text-slate-400 flex items-center gap-0.5"><Swords size={9} />{g.military}</div></div>
           </button>
-          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={() => g.input.selectArmy()} aria-label="Все войска"><Swords size={20} className="text-amber-200" /></button>
-          <button className={`${box} h-11 w-11 flex items-center justify-center ${g.paused ? '!border-amber-300 text-amber-200' : ''}`} onClick={() => { g.paused = !g.paused; g.emit(); }} aria-label="Пауза">{g.paused ? <Play size={20} /> : <Pause size={20} />}</button>
+          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={() => g.input.selectArmy()} aria-label={_t('Все войска')}><Swords size={20} className="text-amber-200" /></button>
+          <button className={`${box} h-11 w-11 flex items-center justify-center ${g.paused ? '!border-amber-300 text-amber-200' : ''}`} onClick={() => { g.paused = !g.paused; g.emit(); }} aria-label={_t('Пауза')}>{g.paused ? <Play size={20} /> : <Pause size={20} />}</button>
         </div>
         <div className="self-center"><AttackAlert g={g} compact /></div>
         <div className="w-[min(72vw,300px)] pointer-events-none"><Notices g={g} max={3} /></div>
         {g.input.attackMode && (
-          <div className={`${box} px-3 py-2 text-sm text-red-300 font-semibold flex items-center gap-2 self-start`}>⚔ Тапните по цели
-            <button className="btn !py-1 !px-2" onClick={() => { g.input.attackMode = false; g.emit(); }}>Отмена</button></div>
+          <div className={`${box} px-3 py-2 text-sm text-red-300 font-semibold flex items-center gap-2 self-start`}>{_t('⚔ Тапните по цели')}<button className="btn !py-1 !px-2" onClick={() => { g.input.attackMode = false; g.emit(); }}>{_t('Отмена')}</button></div>
         )}
       </div>
 
-      {g.paused && g.started && !g.over && !ev && <div className="absolute left-1/2 top-[34%] -translate-x-1/2 panel px-5 py-1.5 font-title text-xl text-amber-200 tracking-widest">ПАУЗА</div>}
+      {g.paused && g.started && !g.over && !ev && <div className="absolute left-1/2 top-[34%] -translate-x-1/2 panel px-5 py-1.5 font-title text-xl text-amber-200 tracking-widest">{_t('ПАУЗА')}</div>}
 
       {/* событие */}
       {ev && g.started && (
@@ -133,12 +133,12 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
             </div>
             {g.input.placeMsg
               ? <div className="text-red-300 text-xs font-semibold leading-snug">✖ {g.input.placeMsg}</div>
-              : <div className="text-emerald-300 text-xs font-semibold">✔ Здесь можно строить</div>}
-            <div className="flex items-center gap-2"><div className="flex-1 text-[11px] text-slate-400 leading-snug">Двигайте карту — здание встаёт в центр экрана (круг).</div>
-              <button className="btn !min-h-[38px] !px-3 !text-xs" onClick={() => g.input.rotatePlacing()}>⟳ Повернуть</button></div>
+              : <div className="text-emerald-300 text-xs font-semibold">{_t('✔ Здесь можно строить')}</div>}
+            <div className="flex items-center gap-2"><div className="flex-1 text-[11px] text-slate-400 leading-snug">{_t('Двигайте карту — здание встаёт в центр экрана (круг).')}</div>
+              <button className="btn !min-h-[38px] !px-3 !text-xs" onClick={() => g.input.rotatePlacing()}>{_t('⟳ Повернуть')}</button></div>
             <div className="flex gap-2">
-              <button className="btn red flex-1 !min-h-[48px] !text-sm" onClick={() => g.input.cancelPlacing()}><X size={18} /> Отмена</button>
-              <button className={`btn gold flex-[2] !min-h-[48px] !text-base ${g.input.placeOk ? '' : 'off'}`} onClick={() => g.input.confirmPlace()}><Check size={20} /> Построить</button>
+              <button className="btn red flex-1 !min-h-[48px] !text-sm" onClick={() => g.input.cancelPlacing()}><X size={18} />  {_t('Отмена')}</button>
+              <button className={`btn gold flex-[2] !min-h-[48px] !text-base ${g.input.placeOk ? '' : 'off'}`} onClick={() => g.input.confirmPlace()}><Check size={20} />  {_t('Построить')}</button>
             </div>
           </div>
         ) : (
@@ -146,24 +146,24 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
             <div className="flex items-end justify-between gap-2">
               <div className="flex flex-col items-start gap-1.5">
                 {mapOpen && <Minimap g={g} compact />}
-                <Fab icon={<MapIcon size={22} />} label="Карта" on={mapOpen} onClick={() => setMapOpen(!mapOpen)} />
+                <Fab icon={<MapIcon size={22} />} label={_t('Карта')} on={mapOpen} onClick={() => setMapOpen(!mapOpen)} />
               </div>
               <div className="flex flex-col items-end gap-1.5">
                 {moreOpen && (
                   <div className={`${box} p-1.5 flex flex-col gap-1 w-[210px]`}>
-                    <button className="mrow" onClick={() => { setObjOpen(true); setMoreOpen(false); }}><Target size={18} /> Миссия</button>
-                    <button className={`mrow ${g.tut ? 'opacity-40 pointer-events-none' : ''}`} disabled={!!g.tut} onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} /> Земли</button>
-                    <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} /> Дипломатия <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
-                    <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} /> К поселению</button>
-                    <button className="mrow" onClick={() => { g.toggleUi(); setMoreOpen(false); }}><EyeOff size={18} /> Скрыть интерфейс</button>
+                    <button className="mrow" onClick={() => { setObjOpen(true); setMoreOpen(false); }}><Target size={18} />  {_t('Миссия')}</button>
+                    <button className={`mrow ${g.tut ? 'opacity-40 pointer-events-none' : ''}`} disabled={!!g.tut} onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} />  {_t('Земли')}</button>
+                    <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} />  {_t('Дипломатия')} <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
+                    <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} />  {_t('К поселению')}</button>
+                    <button className="mrow" onClick={() => { g.toggleUi(); setMoreOpen(false); }}><EyeOff size={18} />  {_t('Скрыть интерфейс')}</button>
                     <div className="flex gap-1 pt-1 border-t border-white/10">
                       {[1, 2, 4].map(s => <button key={s} className={`btn flex-1 !min-h-[42px] ${g.speed === s ? 'gold' : ''}`} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
                     </div>
                   </div>
                 )}
                 <div className="flex gap-1.5">
-                  <Fab icon={<MoreHorizontal size={22} />} label="Ещё" on={moreOpen} onClick={() => { setMoreOpen(!moreOpen); setBuildOpen(false); }} />
-                  <Fab gold pulse={g.hasHighlight && !buildOpen} icon={<Hammer size={22} />} label="Строить" on={buildOpen} onClick={() => { setBuildOpen(!buildOpen); setMoreOpen(false); }} />
+                  <Fab icon={<MoreHorizontal size={22} />} label={_t('Ещё')} on={moreOpen} onClick={() => { setMoreOpen(!moreOpen); setBuildOpen(false); }} />
+                  <Fab gold pulse={g.hasHighlight && !buildOpen} icon={<Hammer size={22} />} label={_t('Строить')} on={buildOpen} onClick={() => { setBuildOpen(!buildOpen); setMoreOpen(false); }} />
                 </div>
               </div>
             </div>
@@ -176,7 +176,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                       <div className="text-lg leading-none">{catIcon[c]}</div>{CAT_NAME[c]}
                     </button>
                   ))}
-                  <button className="w-12 h-12 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center" onClick={() => setBuildOpen(false)} aria-label="Свернуть"><ChevronDown size={22} /></button>
+                  <button className="w-12 h-12 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center" onClick={() => setBuildOpen(false)} aria-label={_t('Свернуть')}><ChevronDown size={22} /></button>
                 </div>
                 <div className="overflow-y-auto grid grid-cols-3 min-[480px]:grid-cols-4 min-[640px]:grid-cols-6 min-[860px]:grid-cols-8 gap-1.5">
                   {list.map(id => {
@@ -201,14 +201,14 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                     <span className="font-title text-amber-200 text-base truncate">{sel.title}</span>
                     {sel.sub && <span className="text-xs text-sky-200 truncate">{sel.sub}</span>}
                   </button>
-                  <button className="w-12 h-full flex items-center justify-center text-slate-300" onClick={() => setSelOpen(!selOpen)} aria-label="Свернуть">{selOpen ? <ChevronDown size={22} /> : <ChevronUp size={22} />}</button>
-                  <button className="w-12 h-full flex items-center justify-center text-slate-300 border-l border-white/10" onClick={() => g.input.clearSel()} aria-label="Снять выбор"><X size={20} /></button>
+                  <button className="w-12 h-full flex items-center justify-center text-slate-300" onClick={() => setSelOpen(!selOpen)} aria-label={_t('Свернуть')}>{selOpen ? <ChevronDown size={22} /> : <ChevronUp size={22} />}</button>
+                  <button className="w-12 h-full flex items-center justify-center text-slate-300 border-l border-white/10" onClick={() => g.input.clearSel()} aria-label={_t('Снять выбор')}><X size={20} /></button>
                 </div>
                 {selOpen && <div className="px-2.5 pb-2.5 overflow-y-auto max-h-[min(32vh,300px)] max-[900px]:landscape:max-h-[30vh]"><SelectionContent g={g} /></div>}
               </div>
             )}
             {!sel && !buildOpen && g.started && (
-              <div className="self-center text-[11px] text-slate-300/80 bg-black/35 rounded-full px-3 py-1 pointer-events-none flex items-center gap-1.5"><Home size={11} /> Тап — выбрать · Свайп — камера · Щипок — зум · Долгий тап — рамка</div>
+              <div className="self-center text-[11px] text-slate-300/80 bg-black/35 rounded-full px-3 py-1 pointer-events-none flex items-center gap-1.5"><Home size={11} />  {_t('Тап — выбрать · Свайп — камера · Щипок — зум · Долгий тап — рамка')}</div>
             )}
           </>
         )}

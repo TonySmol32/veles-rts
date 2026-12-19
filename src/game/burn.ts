@@ -4,6 +4,7 @@ import type { Building, Unit } from './entities';
 import { CS } from './world';
 import { dist } from './util';
 import { sfx } from './sfx';
+import { _t } from '../i18n';
 
 /* =====================================================================
    Горение зданий. Мечами и стрелами здания не ломаются — только огонь:
@@ -121,8 +122,8 @@ export class Burn {
     }
     b.flames = new FlameFx(pts, 1.5 + Math.min(2.2, top * 0.22), Math.max(sx, sz) * 1.8);
     b.group.add(b.flames.group);
-    if (b.team === 'enemy') g.notify(`${b.def.name} загорелась!`, 'good', false, { x: b.x, z: b.z });
-    else g.notify(`«${b.def.name}» горит! Потушите огонь, пока оно не сгорело`, 'bad', false, { x: b.x, z: b.z });
+    if (b.team === 'enemy') g.notify(_t('{0} загорелась!', b.def.name), 'good', false, { x: b.x, z: b.z });
+    else g.notify(_t('«{0}» горит! Потушите огонь, пока оно не сгорело', b.def.name), 'bad', false, { x: b.x, z: b.z });
     g.emit();
   }
 
@@ -134,20 +135,20 @@ export class Burn {
     b.dousers = [];
     if (b.flames) { b.flames.dispose(); b.flames = null; }
     this.g.puff(b.x, b.group.position.y + 1.5, b.z, 'smoke', 8);
-    if (!quiet) this.g.notify(`«${b.def.name}»: огонь потушен`, 'good');
+    if (!quiet) this.g.notify(_t('«{0}»: огонь потушен', b.def.name), 'good');
     this.g.emit();
   }
 
   /** заказать тушение: идёт свободный крестьянин с ведром; возвращает текст ошибки или null */
   requestDouse(b: Building): string | null {
     const g = this.g;
-    if (b.dead || !b.burning) return 'Здание не горит';
-    if (b.douseReq) return 'Тушение уже идёт';
+    if (b.dead || !b.burning) return _t('Здание не горит');
+    if (b.douseReq) return _t('Тушение уже идёт');
     const v = g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !g.isCapturer(u)).sort((a, c) => dist(a.x, a.z, b.x, b.z) - dist(c.x, c.z, b.x, b.z))[0];
-    if (!v) return 'Нет свободных крестьян: освободите работника — он придёт тушить';
+    if (!v) return _t('Нет свободных крестьян: освободите работника — он придёт тушить');
     b.douseReq = true;
     v.order = { type: 'douse', target: b }; v.path = []; v.flags.building = false; v.flags.fleeing = false; v.ws = 'seek';
-    g.notify(`${v.name} бежит тушить «${b.def.name}»`, 'info');
+    g.notify(_t('{0} бежит тушить «{1}»', v.name, b.def.name), 'info');
     return null;
   }
 

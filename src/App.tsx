@@ -11,6 +11,8 @@ import { bootDone } from './boot';
 import { imagesReady } from './game/imageWarmup';
 import { fontsReady } from './fonts';
 import { confirmDialog } from './ui/dialog';
+import { Splash, consumeSplashFlag } from './ui/Splash';
+import { _t } from './i18n';
 
 /* Три экрана: главное меню → карта земель Велеса → игра (поселение).
    Меню и карта — лёгкие оболочки: пока они открыты, грузятся только React, меню, карта и её картинка.
@@ -24,13 +26,18 @@ export default function App() {
   // то же — после «Загрузить игру» из партии (сохранение лежит в sessionStorage, его применит GameApp).
   // Возврат из поселения на карту переключает экран без перезагрузки (VIEW_KEY остаётся только аварийным путём —
   // если страница всё-таки перезагрузилась, по нему восстанавливается, что нужно показать карту).
-  const [view, setView] = useState<View>(() => {
+  const [boot] = useState(() => {
+    let v: View = 'menu';
     try {
-      if (sessionStorage.getItem(NEW_KEY) === '1' || sessionStorage.getItem(LOAD_KEY) !== null) return 'game';
-      if (sessionStorage.getItem(VIEW_KEY) === 'map') { sessionStorage.removeItem(VIEW_KEY); if (hasMapProgress()) return 'map'; }
+      if (sessionStorage.getItem(NEW_KEY) === '1' || sessionStorage.getItem(LOAD_KEY) !== null) v = 'game';
+      else if (sessionStorage.getItem(VIEW_KEY) === 'map') { sessionStorage.removeItem(VIEW_KEY); if (hasMapProgress()) v = 'map'; }
     } catch { /* ignore */ }
-    return 'menu';
+    // заставка «The Game In Development» — только при обычном запуске в главное меню (не при «Новой игре» с перезагрузкой и не после смены языка)
+    return { view: v, splash: v === 'menu' && consumeSplashFlag() };
   });
+  const [view, setView] = useState<View>(boot.view);
+  // show — чёрная заставка поверх; reveal — меню уже открыто, заставка гаснет; off — убрана
+  const [splash, setSplash] = useState<'show' | 'reveal' | 'off'>(boot.splash ? 'show' : 'off');
   /* Карта земель звучит главной темой, а не OST поселения. Эффект держим здесь, в App,
      а не в WorldMap: экран меняется снаружи компонента (возврат из поселения и с карты в меню),
      и после смены тему нужно поднять заново — иначе карта открывается в тишине. */
@@ -68,8 +75,8 @@ export default function App() {
     if (!hasMapProgress()) { doNew(); return; }
     // игровое окно вместо системного window.confirm
     void confirmDialog({
-      title: 'Новая игра', danger: true, yes: 'Начать заново',
-      text: 'Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.',
+      title: _t('Новая игра'), danger: true, yes: _t('Начать заново'),
+      text: _t('Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.'),
     }).then(ok => { if (ok) doNew(); });
   };
   const launchLoad = (id: string) => { try { sessionStorage.setItem(LOAD_KEY, id); } catch { /* ignore */ } startGameMusic(); setView('game'); };
@@ -90,7 +97,7 @@ export default function App() {
   if (view === 'game') {
     return (
       <div className="relative w-full h-full overflow-hidden bg-black">
-        <Suspense fallback={<Loading text="Начинаем приключение…" />}><GameApp /></Suspense>
+        <Suspense fallback={<Loading text={_t('Начинаем приключение…')} />}><GameApp /></Suspense>
       </div>
     );
   }
@@ -103,9 +110,12 @@ export default function App() {
   }
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
-      <div className="absolute inset-0 pointer-events-auto">
-        <MainMenu started={false} onContinue={onContinue} onNew={launchNew} onLoad={launchLoad} onSandbox={launchSandbox} />
-      </div>
+      {splash !== 'show' && (
+        <div className="absolute inset-0 pointer-events-auto">
+          <MainMenu started={false} onContinue={onContinue} onNew={launchNew} onLoad={launchLoad} onSandbox={launchSandbox} />
+        </div>
+      )}
+      {splash !== 'off' && <Splash onReveal={() => setSplash('reveal')} onDone={() => setSplash('off')} />}
     </div>
   );
 }

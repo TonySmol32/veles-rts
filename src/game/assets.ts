@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { initSimplifier, prepareShadowProxies } from './lod';
 import { makeMatte } from './look';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { _t } from '../i18n';
 
 /* =====================================================================
    Загрузка собственных GLB-моделей (здания и крестьяне).
@@ -64,7 +65,7 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
       if (done) break;
       chunks.push(value); total += value.length; kick();
     }
-    if (want && !enc && total !== want) throw new Error(`файл получен не полностью: ${total} из ${want} байт`);
+    if (want && !enc && total !== want) throw new Error(_t('файл получен не полностью: {0} из {1} байт', total, want));
     const out = new Uint8Array(total); let o = 0;
     for (const c of chunks) { out.set(c, o); o += c.length; }
     return out.buffer;
@@ -79,10 +80,10 @@ async function fetchModel(name: string): Promise<GLTF> {
     try {
       const buf = await fetchBuffer(modelUrl(name, a));
       // сервер мог вернуть страницу-заглушку (index.html / 404) со статусом 200 — это не GLB
-      if (buf.byteLength < 20 || new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'glTF') throw new Error('ответ сервера — не GLB-файл');
+      if (buf.byteLength < 20 || new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'glTF') throw new Error(_t('ответ сервера — не GLB-файл'));
       const gl = await getLoader().parseAsync(buf, modelsBase());
       let meshes = 0; gl.scene.traverse((o: any) => { if (o.isMesh) meshes++; });
-      if (!meshes) throw new Error('в модели нет мешей');
+      if (!meshes) throw new Error(_t('в модели нет мешей'));
       return gl;
     } catch (e) { last = e; console.warn(`GLB «${name}»: попытка ${a + 1} из ${ATTEMPTS} не удалась`, e); }
   }

@@ -6,6 +6,7 @@ import { seasonOf, yearOf } from '../game/mapState';
 import { SEASONS } from '../game/defs';
 import { ModalShell } from './common';
 import { ForecastTable } from './ForecastTable';
+import { _t } from '../i18n';
 
 /* «Вы хотите вернуться на карту земель?» — перед выходом из деревни показываем, что с ней будет за год:
    приход, расход и итог по каждому ресурсу с учётом сезонов и зимы, на сколько хватит запасов и природных богатств земель. */
@@ -15,15 +16,13 @@ export function ReturnToMapDialog({ g }: { g: Game }) {
   const stock = useMemo(() => ({ ...g.res }) as Record<string, number>, [g]);
   return (
     <div className="absolute inset-0 z-[60] pointer-events-auto">
-      <ModalShell onClose={close} width={720} title="Вы хотите вернуться на карту земель?"
+      <ModalShell onClose={close} width={720} title={_t('Вы хотите вернуться на карту земель?')}
         footer={<div className="flex justify-end gap-3">
-          <button className="btn !px-5 !py-2" onClick={close}>Остаться в деревне</button>
-          <button className="btn gold !px-6 !py-2" onClick={() => { g.mapPrompt = false; returnToMap(g); }}>Вернуться на карту</button>
+          <button className="btn !px-5 !py-2" onClick={close}>{_t('Остаться в деревне')}</button>
+          <button className="btn gold !px-6 !py-2" onClick={() => { g.mapPrompt = false; returnToMap(g); }}>{_t('Вернуться на карту')}</button>
         </div>}>
         <div className="text-xs text-slate-300 mb-3 leading-snug">
-          Сейчас {SEASONS[seasonOf(calendar)].toLowerCase()}, год {yearOf(calendar)}. Пока вы будете в других местах, деревня проживёт свои годы такой, какой вы её оставили:
-          в таблице — прогноз на ближайший год с учётом сезонов (зимой растёт расход еды и нужны дрова, поля почти не дают урожая).
-        </div>
+          {_t('Сейчас')} {SEASONS[seasonOf(calendar)].toLowerCase()}{_t(', год')} {yearOf(calendar)}{_t('. Пока вы будете в других местах, деревня проживёт свои годы такой, какой вы её оставили: в таблице — прогноз на ближайший год с учётом сезонов (зимой растёт расход еды и нужны дрова, поля почти не дают урожая).')}</div>
         <ForecastTable f={forecast} stock={stock} />
       </ModalShell>
     </div>

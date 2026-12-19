@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 /* Портреты — из общего списка (game/portraits.ts): они скачиваются и декодируются заранее (imageWarmup.ts), поэтому в диалоге лицо появляется сразу. */
 import { PORTRAITS } from '../game/portraits';
+import { _t } from '../i18n';
 
 /* =====================================================================
    Диалоговое окно сюжета: портрет, имя говорящего, реплика (печатается по буквам) и варианты ответа.
@@ -17,10 +18,10 @@ import { PORTRAITS } from '../game/portraits';
 
 export type DlgWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv';
 export const DLG_WHO: Record<DlgWho, { title: string; img: string; evil?: boolean }> = {
-  peasant: { title: 'Крестьянин', img: PORTRAITS.woodcutter },
-  bandit: { title: 'Посланец разбойников', img: PORTRAITS.bandit, evil: true },
-  leshy: { title: 'Хозяин Рощи', img: PORTRAITS.leshy },
-  volkhv: { title: 'Волхв', img: PORTRAITS.volkhv },
+  peasant: { title: _t('Крестьянин'), img: PORTRAITS.woodcutter },
+  bandit: { title: _t('Посланец разбойников'), img: PORTRAITS.bandit, evil: true },
+  leshy: { title: _t('Хозяин Рощи'), img: PORTRAITS.leshy },
+  volkhv: { title: _t('Волхв'), img: PORTRAITS.volkhv },
 };
 
 export interface DlgOption { label: string; sub?: string; cost?: ReactNode; disabled?: boolean; onPick: () => void }
@@ -82,7 +83,7 @@ export function DialogueBox({ who, name, kicker, text, options, bottom = 16, z =
             </button>
           ))}
         </div>
-        {!done && <div className="text-right text-[11.5px] text-slate-300/60 mt-1">Нажмите, чтобы пропустить анимацию</div>}
+        {!done && <div className="text-right text-[11.5px] text-slate-300/60 mt-1">{_t('Нажмите, чтобы пропустить анимацию')}</div>}
       </div>
     </div>
   );
