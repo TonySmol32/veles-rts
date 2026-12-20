@@ -17,112 +17,10 @@ import { SandboxPicker } from './SandboxPicker';
 import type { SbMap } from '../game/sandboxInfo';
 import { _t } from '../i18n';
 
-/* ---------- SVG-элементы ---------- */
-export function SvgDefs() {
-  return (
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
-      <defs>
-        {/* «каменная» фактура и трещины для заголовка */}
-        <filter id="vm-stone" x="-6%" y="-6%" width="112%" height="115%" colorInterpolationFilters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" seed="4" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G" result="d" />
-          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="9" result="grain" />
-          <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0.12  0 0 0 0 0.1  0 0 0 0 0.08  0 0 0 -1.7 1.05" result="gm" />
-          <feComposite in="gm" in2="d" operator="in" result="specks" />
-          <feTurbulence type="turbulence" baseFrequency="0.018 0.05" numOctaves="2" seed="21" result="crk" />
-          <feColorMatrix in="crk" type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.04  0 0 0 0 0.03  -14 0 0 0 1.0" result="cm" />
-          <feComposite in="cm" in2="d" operator="in" result="cracks" />
-          <feMerge><feMergeNode in="d" /><feMergeNode in="specks" /><feMergeNode in="cracks" /></feMerge>
-        </filter>
-        <pattern id="vm-rh" width="14" height="14" patternUnits="userSpaceOnUse">
-          <path d="M7 1 L13 7 L7 13 L1 7Z" fill="#b3261e" stroke="#3a0b09" strokeWidth="1" />
-          <path d="M7 4.4 L9.6 7 L7 9.6 L4.4 7Z" fill="#ead9b4" />
-        </pattern>
-        <pattern id="vm-rh2" width="10" height="10" patternUnits="userSpaceOnUse">
-          <path d="M5 0.8 L9.2 5 L5 9.2 L0.8 5Z" fill="none" stroke="#c2352b" strokeWidth="1.3" />
-          <circle cx="5" cy="5" r="1" fill="#ead9b4" />
-        </pattern>
-      </defs>
-    </svg>
-  );
-}
-
-export function OrnBand({ cls, mini }: { cls: string; mini?: boolean }) {
-  return (
-    <svg className={`vm-orn ${cls}`} viewBox="0 0 420 46" style={{ overflow: 'visible' }}>
-      <rect x="6" y="19" width="408" height="2.4" fill="#a8261e" />
-      <rect x="6" y="36" width="408" height="2.4" fill="#a8261e" />
-      <rect x="6" y="22.5" width="408" height="13" fill="url(#vm-rh2)" opacity=".95" />
-      {[0, 1, 2, 3].map(i => <rect key={i} x={12 + i * 24} y="14" width="3" height="3" fill="#c2352b" transform={`rotate(45 ${13.5 + i * 24} 15.5)`} />)}
-      {!mini && (
-        <g transform="translate(210 28)">
-          <path d="M0 -24 L24 0 L0 24 L-24 0Z" fill="#a8261e" stroke="#2e0806" strokeWidth="3" />
-          <path d="M0 -17 L17 0 L0 17 L-17 0Z" fill="#7e1510" stroke="#d9c79a" strokeWidth="1.2" />
-          <path d="M0 -10 L3 -3 L10 0 L3 3 L0 10 L-3 3 L-10 0 L-3 -3Z" fill="#ead9b4" />
-          <path d="M0 -24 l0 -5 M24 0 l5 0 M0 24 l0 5 M-24 0 l-5 0" stroke="#a8261e" strokeWidth="3" />
-          <rect x="-75" y="-1.5" width="42" height="3" fill="#7e1510" /><rect x="33" y="-1.5" width="42" height="3" fill="#7e1510" />
-        </g>
-      )}
-    </svg>
-  );
-}
-
-export function BtnIcon() {
-  return (
-    <svg viewBox="0 0 40 40">
-      <path d="M20 2 L38 20 L20 38 L2 20Z" fill="none" stroke="#ead9b4" strokeWidth="2" />
-      <path d="M20 8 L32 20 L20 32 L8 20Z" fill="none" stroke="#ead9b4" strokeWidth="1.5" />
-      <path d="M20 14 L26 20 L20 26 L14 20Z" fill="#ead9b4" />
-      {[[20, 0], [40, 20], [20, 40], [0, 20]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="2" fill="#ead9b4" />)}
-      <path d="M20 14 V8 M26 20 H32 M20 26 V32 M14 20 H8" stroke="#ead9b4" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
-function Raven() {
-  return (
-    <div className="vm-raven" style={{ left: '90.1%', top: '9.6%', width: '6.8%' }}>
-      <svg viewBox="0 0 120 100">
-        <g className="tail"><path d="M78 62 L117 85 L110 91 L72 75Z" fill="#0e1015" /><path d="M80 60 L112 77 L108 81 L76 68Z" fill="#181b22" /></g>
-        <g stroke="#08090c" strokeWidth="3" strokeLinecap="round" fill="none"><path d="M56 78 L56 95 M51 96 L62 96 M56 95 L53 99" /><path d="M69 76 L69 95 M64 96 L75 96 M69 95 L66 99" /></g>
-        <g className="body">
-          <ellipse cx="62" cy="60" rx="30" ry="19" transform="rotate(-20 62 60)" fill="#13151b" />
-          <path d="M36 56 Q50 44 72 52" stroke="#454e60" strokeWidth="2" fill="none" opacity=".65" />
-          <g className="wing">
-            <path d="M44 52 Q78 40 105 77 Q72 75 46 64Z" fill="#1a1d25" />
-            <path d="M52 57 Q76 52 95 71" stroke="#323947" strokeWidth="1.6" fill="none" />
-            <path d="M60 60 Q80 58 98 74" stroke="#262b36" strokeWidth="1.4" fill="none" />
-          </g>
-        </g>
-        <g className="head">
-          <path d="M30 47 Q25 30 40 28 Q55 28 53 47 Q47 58 36 55Z" fill="#13151b" />
-          <g className="jaw"><path d="M27 44 L6 50 L28 49Z" fill="#20232b" /></g>
-          <path d="M30 37 L3 45 L29 45Z" fill="#2c303a" />
-          <path d="M28 40 L10 44" stroke="#4a5262" strokeWidth="1" opacity=".7" />
-          <circle cx="35" cy="37" r="3.1" fill="#ead58f" /><circle cx="34.2" cy="37" r="1.5" fill="#000" />
-          <ellipse className="lid" cx="35" cy="37" rx="3.6" ry="3.6" fill="#13151b" />
-          <path d="M38 31 Q47 30 51 37" stroke="#454e60" strokeWidth="1.6" fill="none" opacity=".7" />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-function Flag({ x, y, w, delay = 0 }: { x: string; y: string; w: string; delay?: number }) {
-  const a = 'M3 3 Q14 0 25 3 T47 3 L47 22 Q36 25 25 22 T3 22Z';
-  const b = 'M3 3 Q14 6 25 3 T47 3 L47 22 Q36 19 25 22 T3 22Z';
-  return (
-    <div className="vm-flag" style={{ left: x, top: y, width: w }}>
-      <svg viewBox="0 0 50 60">
-        <rect x="1" y="0" width="2.4" height="60" fill="#3a2a1a" />
-        <path d={a} fill="#b3261e" stroke="#4a0d0a" strokeWidth="1">
-          <animate attributeName="d" dur="1.8s" begin={`${delay}s`} repeatCount="indefinite" values={`${a};${b};${a}`} calcMode="spline" keySplines=".4 0 .6 1;.4 0 .6 1" />
-        </path>
-        <path d="M25 8 L30 12.5 L25 17 L20 12.5Z" fill="#ead9b4" />
-      </svg>
-    </div>
-  );
-}
+/* ---------- SVG-элементы (SvgDefs, OrnBand, VelesLogo — в ornaments.tsx: их же использует заставка) ---------- */
+import { SvgDefs, OrnBand, VelesLogo } from './ornaments';
+import { MenuButton, type MenuIcon } from './MenuButton';
+export { SvgDefs, OrnBand };
 
 const BIRDS = [
   { top: '9%', dur: 52, delay: -8, s: 1 }, { top: '12.5%', dur: 52, delay: -7, s: 0.8 }, { top: '11%', dur: 52, delay: -9.5, s: 0.7 },
@@ -261,7 +159,7 @@ function SettingsModal({ onClose, onWipe, onLang }: { onClose: () => void; onWip
       <div className="vm-row"><div>{_t('Качество графики')}<small>{_t('Разрешение отрисовки и размер теней')}</small></div>
         <Seg<Quality> value={settings.quality} opts={[['low', _t('Низкое')], ['medium', _t('Среднее')], ['high', _t('Высокое')]]} onChange={q => updateSettings({ quality: q })} /></div>
       <div className="vm-row"><div>{_t('Тени')}<small>{_t('Отключите, если игра тормозит')}</small></div><Switch on={settings.shadows} onChange={v => updateSettings({ shadows: v })} /></div>
-      <div className="vm-row"><div>{_t('Анимация меню')}<small>{_t('Туман, листья, дым, ворон')}</small></div><Switch on={settings.menuAnim} onChange={v => updateSettings({ menuAnim: v })} /></div>
+      <div className="vm-row"><div>{_t('Анимация меню')}<small>{_t('Туман, листья, дым, птицы')}</small></div><Switch on={settings.menuAnim} onChange={v => updateSettings({ menuAnim: v })} /></div>
       {!touch && <div className="vm-row"><div>{_t('Прокрутка у края экрана')}<small>{_t('Камера движется, когда курсор у границы окна')}</small></div><Switch on={settings.edgeScroll} onChange={v => updateSettings({ edgeScroll: v })} /></div>}
       <div className="vm-row"><div>{_t('Скорость камеры')}<small>{touch ? _t('Чувствительность свайпа') : _t('Тяга и вращение')}</small></div>
         <input className="vm-range" type="range" min="0.5" max="2" step="0.1" value={settings.camSpeed} onChange={e => updateSettings({ camSpeed: +e.target.value })} /></div>
@@ -437,17 +335,17 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
     return () => { window.removeEventListener('mousemove', onMove); cancelAnimationFrame(raf); };
   }, []);
 
-  const items: { label: string; run: () => void; disabled?: boolean }[] = [
-    { label: _t('Продолжить'), run: onContinue, disabled: !canContinue },
-    ...(started && onMap ? [{ label: _t('Вернуться на карту'), run: onMap }] : []),
-    ...(started && onHome ? [{ label: _t('В главное меню'), run: onHome }] : []),
-    ...(started && onSave ? [{ label: _t('Сохранить игру'), run: () => setModal('save') }] : []),
-    { label: _t('Новая игра'), run: () => (started ? setModal('newconf') : onNew()) },
-    ...(!started && onSandbox ? [{ label: _t('Песочница'), run: () => setModal('sandbox') }] : []),
-    { label: _t('Загрузить игру'), run: () => setModal('load') },
-    { label: _t('Настройки'), run: () => setModal('settings') },
-    { label: _t('Авторы'), run: () => setModal('credits') },
-    { label: _t('Выход'), run: () => setModal('exit') },
+  const items: { label: string; icon: MenuIcon; run: () => void; disabled?: boolean }[] = [
+    { label: _t('Продолжить'), icon: 'continue' as const, run: onContinue, disabled: !canContinue },
+    ...(started && onMap ? [{ label: _t('Вернуться на карту'), icon: 'map' as const, run: onMap }] : []),
+    ...(started && onHome ? [{ label: _t('В главное меню'), icon: 'home' as const, run: onHome }] : []),
+    ...(started && onSave ? [{ label: _t('Сохранить игру'), icon: 'save' as const, run: () => setModal('save') }] : []),
+    { label: _t('Новая игра'), icon: 'new' as const, run: () => (started ? setModal('newconf') : onNew()) },
+    ...(!started && onSandbox ? [{ label: _t('Песочница'), icon: 'sandbox' as const, run: () => setModal('sandbox') }] : []),
+    { label: _t('Загрузить игру'), icon: 'load' as const, run: () => setModal('load') },
+    { label: _t('Настройки'), icon: 'settings' as const, run: () => setModal('settings') },
+    { label: _t('Авторы'), icon: 'credits' as const, run: () => setModal('credits') },
+    { label: _t('Выход'), icon: 'exit' as const, run: () => setModal('exit') },
   ];
 
   useEffect(() => {
@@ -502,14 +400,11 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
             <canvas ref={stageCv} className="vm-fx" width={980} height={551} />
             <div className="vm-rune" style={{ left: '77.2%', top: '66%', width: '7%', aspectRatio: '1', animationDelay: '0s' }} />
             <div className="vm-rune" style={{ left: '93.6%', top: '63.5%', width: '7%', aspectRatio: '1', animationDelay: '-2s' }} />
-            <Flag x="53.6%" y="36%" w="2.8%" />
-            <Flag x="26%" y="37.6%" w="2.3%" delay={0.5} />
             {BIRDS.map((b, i) => (
               <div key={i} className="vm-bird" style={{ top: b.top, animationDuration: `${b.dur}s`, animationDelay: `${b.delay}s`, width: `${1.5 * b.s}%` }}>
                 <svg viewBox="0 0 24 10"><path d="M0 6 Q6 -1 12 6 Q18 -1 24 6 Q18 2.5 12 8 Q6 2.5 0 6Z" fill="currentColor" /></svg>
               </div>
             ))}
-            <Raven />
           </div>
         </div>
       </div>
@@ -517,21 +412,12 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
       <div className="vm-shade" />
 
       <div className="vm-col">
-        <div className="vm-title-wrap">
-          <OrnBand cls="top" />
-          <div className="vm-title-glow" />
-          <div className="vm-title-shadow"><span className="vm-title">{_t('Велес')}</span></div>
-          <OrnBand cls="bot" mini />
-          <div className="vm-sub">{_t('Построй новый мир')}</div>
-        </div>
+        <VelesLogo />
         <div className="vm-list">
           {items.map((it, i) => (
-            <button key={it.label} className={`vm-btn ${active === i ? 'on' : ''}`} style={{ ['--i' as any]: i }} disabled={it.disabled}
-              onMouseEnter={() => !it.disabled && setActive(i)} onFocus={() => !it.disabled && setActive(i)} onClick={() => { if (it.disabled) return; setActive(i); it.run(); }}>
-              <span className="vm-btn-body" />
-              <span className="vm-btn-ico"><BtnIcon /></span>
-              <span className="vm-btn-txt">{it.label}</span>
-            </button>
+            <MenuButton key={it.label} label={it.label} icon={it.icon} index={i} on={active === i} disabled={it.disabled}
+              onMouseEnter={() => !it.disabled && setActive(i)} onFocus={() => !it.disabled && setActive(i)}
+              onClick={() => { if (it.disabled) return; setActive(i); it.run(); }} />
           ))}
         </div>
         <div className="vm-foot">

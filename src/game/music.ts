@@ -435,6 +435,18 @@ export function startTitleMusic(at = TITLE_AT) {
   if (wanted()) startChan(m, TITLE_FADE_IN);
 }
 
+/* ---------- подсказка заставке: браузер не пускает звук без жеста ---------- */
+let unlockGesture = false;
+/** Музыка должна играть, но браузер ещё не разрешил звук (нужен первый клик / нажатие клавиши). */
+export function musicNeedsGesture(): boolean {
+  if (!inited || !wanted()) return false;
+  if (ctx && ctx.state !== 'running') return true;
+  const ch = active();
+  return ch.el.paused && !ch.el.error;
+}
+/** true, если жест, который сейчас обрабатывается, только что включил заблокированную музыку (его не считаем «пропуском» заставки) */
+export function consumeUnlockGesture(): boolean { const v = unlockGesture; unlockGesture = false; return v; }
+
 /** вызывается один раз при старте приложения (main.tsx) */
 export function initMusic() {
   if (inited || typeof window === 'undefined') return;
@@ -461,6 +473,8 @@ export function initMusic() {
     if (!settings.music) return;
     const ch = active();
     if (!ch.el.paused && !ch.el.error && (!ctx || ctx.state === 'running')) return;
+    // этот жест «разбудил» заблокированный браузером звук — заставка не должна принимать его за «пропустить»
+    unlockGesture = true; window.setTimeout(() => { unlockGesture = false; }, 0);
     clearFailures(); tryPlay();
   };
   for (const e of GESTURES) window.addEventListener(e, onGesture, { capture: true, passive: true });

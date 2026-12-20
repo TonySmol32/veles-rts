@@ -3,7 +3,7 @@ import { BDEFS } from '../game/defs';
 import { Bar, ModalShell, ResIcon } from './common';
 import { Globe2, Flag, Crosshair } from 'lucide-react';
 import { useState } from 'react';
-import { BtnIcon } from './MainMenu';
+import { MenuButton } from './MenuButton';
 import { requestReturnToMap } from '../game/nav';
 import { _t } from '../i18n';
 
@@ -27,13 +27,9 @@ function ToWorldMap({ g, onClose }: { g: Game; onClose: () => void }) {
   const [on, setOn] = useState(false);
   return (
     <div className="lands-map" style={{ ['--btn-h' as string]: '50px' }}>
-      <button className={`vm-btn ${on ? 'on' : ''}`} style={{ ['--i' as string]: 0 }}
+      <MenuButton label={_t('На карту мира')} icon="map" on={on}
         onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} onFocus={() => setOn(true)} onBlur={() => setOn(false)}
-        onClick={() => { onClose(); requestReturnToMap(g); }}>
-        <span className="vm-btn-body" />
-        <span className="vm-btn-ico"><BtnIcon /></span>
-        <span className="vm-btn-txt">{_t('На карту мира')}</span>
-      </button>
+        onClick={() => { onClose(); requestReturnToMap(g); }} />
       <span className="lands-map-note">{_t('Поселение сохранится — на карте можно отправить обоз или дружину в другой град.')}</span>
     </div>
   );
