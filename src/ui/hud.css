@@ -1,0 +1,307 @@
+/* ==========================================================================================================
+   HUD «Бронза и тёмный лес» — оформление по референсу. Функции и расположение окон не менялись, только вид.
+   Подключается ПОСЛЕ index.css / menu.css (см. GameApp.tsx), поэтому при равной специфичности переопределяет их.
+   Узоры (угловые завитки, листва, лавровая ветвь, зерно) лежат в src/assets/hud/*.svg; иллюстрация поселения — settlement.webp.
+   ========================================================================================================== */
+
+:root {
+  --hf: 'Philosopher', Georgia, 'Times New Roman', serif;
+  --h-cream: #efe6cf; --h-cream-d: #cdc3a9; --h-gold: #e7b965; --h-gold-l: #f6dc9b; --h-mute: #8f9aa2;
+  --h-ink1: #1b2227; --h-ink2: #12171b; --h-ink3: #0c1013;
+  /* бронзовая кайма: светлый верх-лево, тёмная середина, снова светлый низ-право */
+  --bronze: linear-gradient(155deg, #f4d896 0%, #cc9d55 20%, #8b5b29 48%, #c4944d 74%, #efcb86 100%);
+  --bronze-h: linear-gradient(155deg, #fff0bd 0%, #e8bd6d 22%, #b98238 50%, #e2b463 76%, #fff0bd 100%);
+  --h-panel: linear-gradient(180deg, #1b2227 0%, #141a1e 55%, #10151a 100%);
+}
+
+/* ---------- цвета и шрифт внутри игрового интерфейса: тёплые кремовые тона вместо «холодного» серо-голубого ---------- */
+.hud-root, .panel {
+  --color-slate-100: #f0e9d6; --color-slate-200: #e3dac3; --color-slate-300: #cbc2ab; --color-slate-400: #a3a597; --color-slate-500: #858d90; --color-slate-600: #66707a;
+  --color-amber-100: #f7ebc9; --color-amber-200: #f1d595; --color-amber-300: #ecc064;
+  --color-emerald-300: #a5dc92; --color-emerald-400: #86c874; --color-red-300: #f19488; --color-red-400: #e8695f;
+  --color-sky-200: #cde9f7;
+}
+.hud-root, .panel, .hud-cap, .strip, .vm-obj { font-family: var(--hf); }
+.hud-root { color: var(--h-cream); }
+.hud-root .font-sans { font-family: var(--hf); }
+
+/* ---------- окна: тёмный графит, двойная бронзовая окантовка, завитки в углах ---------- */
+.panel, .panel-gold, .hud-root .panel {
+  --cs: 24px;
+  --panel-bg: var(--h-panel);
+  border: 2px solid transparent; border-radius: 12px;
+  background:
+    url(../assets/hud/corner-tl.svg) left top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/corner-tr.svg) right top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/corner-bl.svg) left bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/corner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
+    var(--panel-bg) padding-box,
+    linear-gradient(#0d1114, #0d1114) padding-box,
+    var(--bronze) border-box;
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 10px 26px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 0 0 2px rgba(214, 168, 92, .13), inset 0 0 26px rgba(0, 0, 0, .38);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.panel-slim { --cs: 20px; border-radius: 11px; }
+/* большие окна (миникарта, поселение, строительство, цели): крупные завитки */
+.panel-big, .hud-root .panel-big {
+  --cs: 30px;
+  background:
+    url(../assets/hud/bcorner-tl.svg) left top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-tr.svg) right top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-bl.svg) left bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
+    var(--panel-bg) padding-box,
+    linear-gradient(#0d1114, #0d1114) padding-box,
+    var(--bronze) border-box;
+  border-radius: 14px;
+}
+
+/* ---------- листва по углам окон, как на референсе (нужен position: relative у окна) ---------- */
+.leaves-br::after, .leaves-bl::before, .leaves-tr::after, .leaves-tl::before { content: ''; position: absolute; pointer-events: none; z-index: 4; width: 74px; height: 74px; background: no-repeat center / contain; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)); }
+.leaves-br::after { right: -12px; bottom: -14px; background-image: url(../assets/hud/leaves-br.svg); }
+.leaves-bl::before { left: -12px; bottom: -14px; background-image: url(../assets/hud/leaves-bl.svg); }
+.leaves-tr::after { right: -12px; top: -14px; background-image: url(../assets/hud/leaves-tr.svg); }
+.leaves-tl::before { left: -12px; top: -14px; background-image: url(../assets/hud/leaves-tl.svg); }
+
+/* ---------- кнопки, значки, рамки портретов ---------- */
+.btn {
+  font-family: var(--hf); font-weight: 700; letter-spacing: .01em; color: var(--h-cream); border-radius: 9px; border: 1.5px solid transparent;
+  background: linear-gradient(180deg, #2c2824 0%, #1a1816 100%) padding-box, var(--bronze) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, .1), 0 2px 5px rgba(0, 0, 0, .45);
+}
+.btn:hover:not(:disabled) { background: linear-gradient(180deg, #3a342d 0%, #231f1b 100%) padding-box, var(--bronze-h) border-box; color: #fff3cf; }
+.btn.gold { color: #2a1a06; text-shadow: 0 1px 0 rgba(255, 240, 200, .4); background: linear-gradient(180deg, #f1cf86 0%, #c99443 100%) padding-box, var(--bronze-h) border-box; }
+.btn.gold:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(180deg, #f8dc98 0%, #d6a04c 100%) padding-box, var(--bronze-h) border-box; color: #2a1a06; }
+.btn.green { background: linear-gradient(180deg, #2f5b38 0%, #1c3a24 100%) padding-box, var(--bronze) border-box; color: #e6f5d6; }
+.btn.red { background: linear-gradient(180deg, #7a2423 0%, #4a1212 100%) padding-box, var(--bronze) border-box; color: #ffe2d6; }
+.chip { background: rgba(255, 244, 214, .05); border: 1px solid rgba(231, 185, 101, .22); border-radius: 9px; }
+.wc-frame {
+  border: 2px solid transparent; border-radius: 9px; background: #0d1318 padding-box, var(--bronze) border-box;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .6);
+}
+.wc-frame.gold { background: #0d1318 padding-box, var(--bronze-h) border-box; box-shadow: 0 0 10px rgba(231, 185, 101, .35), 0 2px 8px rgba(0, 0, 0, .55); }
+::-webkit-scrollbar-thumb { background: rgba(201, 154, 82, .5); }
+
+/* шкалы (Bar): тёмное «корыто» с бронзовой окантовкой и глянцевая заливка */
+.hud-bar { position: relative; width: 100%; overflow: hidden; border-radius: 999px; background: #0a0e11; border: 1.5px solid #7b5a2d; box-shadow: inset 0 1px 4px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 0, 0, .55); }
+.hud-bar .bar-fill { background-image: linear-gradient(180deg, rgba(255, 255, 255, .34) 0%, rgba(255, 255, 255, .06) 46%, rgba(0, 0, 0, .28) 100%); background-size: auto; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+.hud-bar .hb-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 700 10.5px var(--hf); color: #f6efdc; text-shadow: 0 1px 2px #000, 0 0 3px #000; letter-spacing: .01em; }
+
+/* ==========================================================================================================
+   ВЕРХНЯЯ ПОЛОСА: медальон сезона · ресурсы · население и земли (три «капсулы» вместо одной сплошной планки)
+   ========================================================================================================== */
+.hud-top { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 8px 0 4px; }
+.hud-cap {
+  position: relative; border: 2px solid transparent; border-radius: 18px;
+  background:
+    url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
+    var(--cap-bg, linear-gradient(180deg, #1c2328 0%, #11161a 100%)) padding-box,
+    linear-gradient(#0d1114, #0d1114) padding-box,
+    var(--bronze) border-box;
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 6px 16px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 1px 0 rgba(255, 236, 190, .07);
+}
+/* боковые «наконечники» капсул */
+.hud-cap.tips::before, .hud-cap.tips::after, .strip::before, .strip::after { content: ''; position: absolute; top: 50%; width: 13px; height: 19px; margin-top: -9.5px; background: no-repeat center / contain; pointer-events: none; }
+.hud-cap.tips::before, .strip::before { left: -11px; background-image: url(../assets/hud/tip-l.svg); }
+.hud-cap.tips::after, .strip::after { right: -11px; background-image: url(../assets/hud/tip-r.svg); }
+
+/* медальон (круглая эмблема в бронзовом кольце) */
+.medal {
+  position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; border-radius: 50%; color: #f0dba8;
+  border: 3px solid transparent;
+  background: radial-gradient(circle at 50% 36%, var(--m-in, #1f4d35) 0%, var(--m-out, #0c2619) 100%) padding-box,
+    conic-gradient(from 215deg, #f6dc9c, #b6853f, #7a4f26, #d6a65a, #f6dc9c, #b6853f, #f6dc9c) border-box;
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .9), 0 5px 12px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .65), inset 0 0 12px rgba(0, 0, 0, .6);
+}
+.medal::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 1px solid rgba(232, 190, 110, .32); pointer-events: none; }
+.medal svg { position: relative; z-index: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+
+/* сезон: цвета медальона и «пилюли» */
+.hud-season { --m-in: #20523a; --m-out: #0b2418; --p1: #17402d; --p2: #0c2217; --sc: #9fe08a; position: relative; display: flex; align-items: center; flex: none; height: 44px; margin-left: 2px; }
+.hud-season[data-s="1"] { --m-in: #5a4a1a; --m-out: #26200a; --p1: #3b3315; --p2: #1c1809; --sc: #ffd25a; }
+.hud-season[data-s="2"] { --m-in: #6b3416; --m-out: #2c1308; --p1: #46250f; --p2: #20100a; --sc: #ff9a4a; }
+.hud-season[data-s="3"] { --m-in: #25506b; --m-out: #0c1f2e; --p1: #1a3a50; --p2: #0c1a26; --sc: #9fd8ff; }
+.hud-season .medal { z-index: 3; margin: -5px 0; width: 56px; height: 56px; }
+.hud-pill { --cap-bg: linear-gradient(180deg, var(--p1) 0%, var(--p2) 100%); position: relative; z-index: 1; height: 44px; min-width: 178px; margin-left: -28px; padding: 1px 24px 7px 36px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-radius: 22px; }
+.hud-pill .s-name { font: 700 19px/1 var(--hf); color: #f6eed7; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.hud-pill .s-sub { display: flex; align-items: center; gap: 7px; font: 400 12.5px/1 var(--hf); color: #b9c1b3; white-space: nowrap; }
+.hud-pill .s-sub b { font-weight: 400; color: #e9dfc4; display: inline-flex; align-items: center; gap: 4px; }
+.hud-pill .s-sub .dot { width: 3.5px; height: 3.5px; border-radius: 50%; background: #c9a15a; }
+.hud-pill .s-bar { position: absolute; left: 36px; right: 22px; bottom: 5px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.hud-pill .s-bar i { display: block; height: 100%; border-radius: 2px; background: var(--sc); box-shadow: 0 0 6px var(--sc); }
+
+/* ресурсы */
+.hud-resbar { flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 16px; }
+.hud-resbar .res-row { width: 100%; justify-content: space-around !important; gap: 2px; }
+.tb-res { height: 36px; padding: 0 9px; gap: 7px; border-radius: 10px; }
+.tb-res:hover { background: rgba(231, 185, 101, .12); }
+.tb-res.open { background: rgba(231, 185, 101, .2); box-shadow: inset 0 0 0 1px rgba(231, 185, 101, .45); }
+.tb-res > span:nth-of-type(1) { font-family: var(--hf); font-size: 15px !important; letter-spacing: .01em; }
+.tb-res > span:nth-of-type(2) { font-family: var(--hf); font-size: 11.5px !important; }
+.tb-res .cap { left: 9px; right: 9px; bottom: 2px; height: 2px; background: rgba(255, 255, 255, .08); }
+.tb-res svg { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
+
+/* население, воины, земли, меню */
+.hud-right { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px 0 14px; border-radius: 16px; }
+.hud-sep { height: 24px; background: linear-gradient(180deg, transparent, rgba(231, 185, 101, .5), transparent); }
+.tb-btn { height: 36px; border-radius: 10px; color: #efdfae; font-family: var(--hf); font-size: 15px; font-weight: 700; }
+.tb-btn:hover { background: rgba(231, 185, 101, .14); color: #fff3cb; }
+.tb-btn.on { background: rgba(231, 185, 101, .2); color: #fff3cb; box-shadow: inset 0 0 0 1px rgba(231, 185, 101, .4); }
+.tb-btn.dim { color: #e6cf98; opacity: .92; min-width: 34px; }
+.tb-btn.dim:hover { opacity: 1; }
+.tb-btn.tb-pop { height: 40px; border: 0; background: transparent; padding: 0 10px 0 6px; gap: 9px; }
+.tb-btn.tb-pop:hover, .tb-btn.tb-pop.on { background: rgba(231, 185, 101, .12); }
+.tb-btn.tb-pop .pop-main { font: 700 17px/1 var(--hf) !important; color: #f6eed7; letter-spacing: .02em; }
+.tb-btn.tb-pop .pop-main b, .tb-btn.tb-pop .pop-main span { font-family: var(--hf); font-size: inherit !important; }
+.tb-btn.tb-pop .pop-sub { font: 400 12px/1 var(--hf) !important; color: #a9b0aa !important; margin-top: 3px; }
+.tb-btn.tb-pop .pop-sub b { color: #f1d595 !important; font-weight: 400; }
+.tb-btn .badge { font-family: var(--hf); background: rgba(0, 0, 0, .5); color: #f0d78e; border: 1px solid rgba(231, 185, 101, .3); }
+
+/* «Земли» — красный вымпел, свисающий с полосы (форма и тонкий золотой кант — как на референсе) */
+.tb-btn.tb-lands {
+  --notch: 14px; position: relative; align-self: flex-start; height: 54px; min-width: 132px; margin: -4px 4px -10px; padding: 0 18px 7px; gap: 9px; border: 0; border-radius: 0; z-index: 3;
+  color: #fff1d6; font-family: var(--hf); font-size: 18px; font-weight: 400; letter-spacing: .01em; text-shadow: 0 1px 3px rgba(40, 0, 0, .8);
+  background: linear-gradient(180deg, #c03a38 0%, #9a2427 52%, #701619 100%); box-shadow: none;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--notch)), 50% 100%, 0 calc(100% - var(--notch)));
+  filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .55));
+}
+.tb-btn.tb-lands::before { content: ''; position: absolute; inset: 4px; z-index: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 11px), 50% 100%, 0 calc(100% - 11px)); background: linear-gradient(180deg, #e9bf6c, #b98a3e); }
+.tb-btn.tb-lands::after { content: ''; position: absolute; inset: 5px; z-index: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 11.5px), 50% 100%, 0 calc(100% - 11.5px)); background: linear-gradient(180deg, #b52f31 0%, #8f2024 55%, #6a1418 100%); }
+.tb-btn.tb-lands > * { position: relative; z-index: 1; }
+.tb-btn.tb-lands svg { filter: drop-shadow(0 1px 1px rgba(60, 0, 0, .7)); }
+.tb-btn.tb-lands .tb-fleur { position: absolute; left: 50%; bottom: 3px; width: 9px; height: 9px; margin-left: -4.5px; z-index: 1; }
+.tb-btn.tb-lands .tb-fleur::before { content: ''; position: absolute; inset: 1px; transform: rotate(45deg); border: 1.2px solid #e9bf6c; }
+.tb-btn.tb-lands:hover { background: linear-gradient(180deg, #cf4744 0%, #a82b2e 52%, #7d1a1e 100%); box-shadow: none; color: #fff7e2; border: 0; filter: drop-shadow(0 4px 7px rgba(0, 0, 0, .6)) brightness(1.08); }
+.tb-btn.tb-lands:hover::after { background: linear-gradient(180deg, #c33a3b 0%, #9c2528 55%, #761a1d 100%); }
+.tb-btn.tb-lands.on { color: #fff7e2; box-shadow: none; filter: drop-shadow(0 0 8px rgba(231, 185, 101, .65)) drop-shadow(0 4px 5px rgba(0, 0, 0, .55)); }
+.tb-btn.tb-lands:disabled, .tb-btn.tb-lands.off { opacity: .45; filter: grayscale(.6) drop-shadow(0 4px 5px rgba(0, 0, 0, .5)); }
+.tb-btn.tb-lands:disabled:hover, .tb-btn.tb-lands.off:hover { background: linear-gradient(180deg, #c03a38 0%, #9a2427 52%, #701619 100%); color: #fff1d6; border: 0; }
+
+/* ==========================================================================================================
+   СКОРОСТЬ ИГРЫ (над миникартой): пилюля с пауза / ▶ / ▶▶ / ▶▶▶
+   ========================================================================================================== */
+.strip {
+  height: 30px; padding: 0 12px; gap: 4px; border: 2px solid transparent; border-radius: 17px;
+  background: url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box, linear-gradient(180deg, #1c2328 0%, #11161a 100%) padding-box, linear-gradient(#0d1114, #0d1114) padding-box, var(--bronze) border-box;
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 5px 14px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(8, 5, 2, .75); backdrop-filter: none;
+}
+.strip button { height: 22px; border-radius: 11px; color: #ecd7a0; transition: background .12s, color .12s, box-shadow .12s; }
+.strip button:hover { background: rgba(231, 185, 101, .14); color: #fff3cb; }
+.strip button.on { background: radial-gradient(ellipse at 50% 30%, rgba(246, 214, 140, .38), rgba(201, 154, 82, .16)); color: #fff6d6; box-shadow: inset 0 0 0 1px rgba(231, 185, 101, .55), 0 0 9px rgba(231, 185, 101, .3); }
+.strip i { height: 14px; background: linear-gradient(180deg, transparent, rgba(231, 185, 101, .45), transparent); }
+
+/* ==========================================================================================================
+   МИНИКАРТА: рамка с тёмной подложкой, «N» сверху и компас в углу
+   ========================================================================================================== */
+.mm-panel { position: relative; }
+.mm-frame {
+  border: 2px solid transparent; border-radius: 9px; background: #0a1218 padding-box, var(--bronze) border-box;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .7), 0 2px 8px rgba(0, 0, 0, .5);
+}
+.mm-frame::after { background: radial-gradient(ellipse at center, transparent 70%, rgba(4, 9, 14, .4) 100%); box-shadow: inset 0 0 8px rgba(0, 0, 0, .5); }
+.mm-north {
+  position: absolute; left: 50%; top: -9px; z-index: 5; width: 24px; height: 21px; margin-left: -12px; display: flex; align-items: flex-start; justify-content: center; padding-top: 2px; pointer-events: none;
+  font: 700 11.5px/1 var(--hf); color: #f6e3b0; background: var(--bronze-h); clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .6));
+}
+.mm-north::before { content: ''; position: absolute; inset: 1.5px; background: linear-gradient(180deg, #2a2118, #14100b); clip-path: polygon(0 0, 100% 0, 100% 58%, 50% 100%, 0 58%); z-index: -1; }
+.mm-compass { position: absolute; right: 5px; top: 5px; z-index: 3; color: rgba(236, 200, 124, .85); pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .8)); }
+
+/* ==========================================================================================================
+   ЦЕЛИ (окно квестов): ель-эмблема, золотые заголовки этапов, ромбики-маркеры, лавровая ветвь-водяной знак
+   ========================================================================================================== */
+.vm-obj, .hud-root .vm-obj {
+  --cs: 30px; width: 256px; border: 2px solid transparent; border-radius: 14px; color: #e9e0c9; backdrop-filter: none;
+  background:
+    url(../assets/hud/bcorner-tl.svg) left top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-tr.svg) right top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-bl.svg) left bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
+    var(--h-panel) padding-box, linear-gradient(#0d1114, #0d1114) padding-box, var(--bronze) border-box;
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 10px 26px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 0 0 2px rgba(214, 168, 92, .13), inset 0 0 26px rgba(0, 0, 0, .38);
+}
+.vm-obj::before { content: none; }
+.vm-obj::after { content: ''; position: absolute; right: 8px; bottom: 10px; width: 92px; height: 184px; opacity: .075; pointer-events: none; background: url(../assets/hud/laurel.svg) right bottom / contain no-repeat; }
+.vm-obj-head { padding: 11px 16px 9px; gap: 9px; font: 400 15.5px/1.15 var(--hf); letter-spacing: .005em; color: #f3ead2; white-space: normal; text-align: left; border-bottom: 1px solid rgba(231, 185, 101, .22); text-shadow: 0 1px 2px #000; position: relative; z-index: 1; }
+.vm-obj-head:hover { color: #fff6dc; }
+.vm-obj-head .oh-ico { flex: none; color: #ecc477; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+.vm-obj-head .oh-cnt { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 400 14px var(--hf); color: #e8b960; }
+.vm-obj-body { position: relative; z-index: 1; padding: 9px 16px 15px; border-top: 0; font-size: 13px; line-height: 1.3; scrollbar-color: #8a6a35 transparent; max-height: min(33vh, 330px); }
+.vm-obj .stage { font: 400 14.5px/1.2 var(--hf); color: #e8b960; margin: 7px 0 4px; letter-spacing: .01em; }
+.vm-obj .stage:first-child { margin-top: 0; }
+.vm-obj .it { gap: 9px; margin: 3px 0; color: #e8dfca; font-size: 13px; }
+.vm-obj .it i { width: 8px; height: 8px; margin: 5px 1px 0 3px; border: 1.5px solid #dba545; border-radius: 1px; }
+.vm-obj .it.done { color: #a8d49c; }
+.vm-obj .it.done i { background: #8bc77f; border-color: #3f7a36; }
+.vm-obj .hint { border-left-color: rgba(231, 185, 101, .55); color: #a9a28f; }
+.vm-obj .sep { border-top: 1px solid rgba(231, 185, 101, .2); }
+.vm-obj .vt { font: 400 11px var(--hf); color: #c4b58b; }
+
+/* ==========================================================================================================
+   СТРОИТЕЛЬСТВО: молоток, «вкладки»-группы, карточки зданий с бронзовой рамкой, поговорка внизу
+   ========================================================================================================== */
+.bp-head { padding: 2px 2px 8px 6px; margin-bottom: 7px; border-bottom: 1px solid rgba(231, 185, 101, .22); position: relative; }
+.bp-head::after { content: ''; position: absolute; left: 50%; bottom: -3.5px; width: 6px; height: 6px; margin-left: -3px; transform: rotate(45deg); background: #c99a52; box-shadow: 0 0 0 2px #151b1f; }
+.bp-title { display: flex; align-items: center; gap: 9px; font: 400 18px/1 var(--hf); color: #f3ead2; letter-spacing: .005em; text-shadow: 0 1px 2px #000; }
+.bp-title svg { color: #ecc477; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+.bp-toggle { color: #d9c58f !important; }
+.build-group {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 6px !important; padding: 5px 10px 4px !important; border-radius: 9px 9px 2px 2px; font: 400 14px/1 var(--hf) !important; letter-spacing: .01em !important; color: #f3ead2 !important;
+  background: linear-gradient(180deg, #342f29 0%, #211f1d 100%) !important; box-shadow: inset 0 1px 0 rgba(255, 232, 180, .1), 0 2px 6px rgba(0, 0, 0, .35); border-bottom: 2px solid #c99a52;
+}
+.build-group svg { color: #ecc477; }
+.build-group i { display: none; }
+.build-scroll { scrollbar-color: rgba(201, 154, 82, .55) transparent; }
+.build-scroll::-webkit-scrollbar-thumb { background: rgba(201, 154, 82, .5); }
+.bcard {
+  position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 9px; border: 2px solid transparent; text-align: left; cursor: pointer;
+  background: #0f1418 padding-box, linear-gradient(160deg, #a67b43 0%, #624321 48%, #94693a 100%) border-box; box-shadow: 0 3px 8px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(0, 0, 0, .55);
+  transition: transform .12s, box-shadow .12s, filter .12s;
+}
+.bcard:hover { background: #0f1418 padding-box, var(--bronze-h) border-box; transform: translateY(-1px); box-shadow: 0 5px 12px rgba(0, 0, 0, .55), 0 0 10px rgba(231, 185, 101, .22), inset 0 0 0 1px rgba(0, 0, 0, .55); }
+.bcard.sel { background: #0f1418 padding-box, linear-gradient(155deg, #fff2c2, #f0c35f 30%, #c8923a 60%, #ffe39a) border-box; box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), 0 0 14px rgba(240, 195, 95, .55), 0 3px 8px rgba(0, 0, 0, .5); }
+.bcard .bc-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 3px 3px; font: 700 11px/1.08 var(--hf); text-align: center; color: #f6eed7; text-shadow: 0 1px 2px #000; background: linear-gradient(0deg, rgba(9, 12, 15, .96) 52%, rgba(9, 12, 15, 0)); }
+.bcard .bc-mark { position: absolute; top: 3px; right: 4px; font-size: 11px; line-height: 1; text-shadow: 0 1px 2px #000; }
+.build-info { border-radius: 10px; border: 1px solid rgba(231, 185, 101, .28); background: linear-gradient(180deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .18)); box-shadow: inset 0 0 12px rgba(0, 0, 0, .35); }
+.build-info .proverb { font-family: var(--hf); font-style: italic; color: #d8cdb0; font-size: 12.5px; }
+
+/* ==========================================================================================================
+   ПАНЕЛЬ ПОСЕЛЕНИЯ (выбор): шапка с медальоном, иллюстрация слева, сводка по жителям справа
+   ========================================================================================================== */
+.sel-wrap { position: relative; }
+.sel-medal { position: absolute; left: -16px; top: -20px; z-index: 6; width: 60px; height: 60px; --m-in: #3a3226; --m-out: #14110c; color: #f1ddaa; pointer-events: none; }
+.sel-ov { padding: 0 !important; overflow: hidden !important; }
+.ov { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ov-head { flex: none; display: flex; align-items: center; height: 42px; padding: 0 18px 0 56px; border-bottom: 1px solid rgba(231, 185, 101, .26); background: linear-gradient(180deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .06)); }
+.ov-head h3 { margin: 0; font: 400 22px/1 var(--hf); color: #f6eed7; letter-spacing: .01em; text-shadow: 0 2px 3px rgba(0, 0, 0, .8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-body { flex: 1; min-height: 0; display: flex; }
+.ov-art { position: relative; flex: 1 1 54%; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; padding: 12px 14px; background: #1b2a1c center 38% / cover no-repeat; border-right: 1px solid rgba(0, 0, 0, .6); }
+.ov-art::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(14, 20, 24, 0) 52%, rgba(16, 21, 25, .96) 100%), linear-gradient(180deg, rgba(0, 0, 0, .28) 0%, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, .18) 100%); pointer-events: none; }
+.ov-art > * { position: relative; z-index: 1; }
+.ov-art .btn { background: linear-gradient(180deg, rgba(40, 36, 32, .94), rgba(22, 20, 18, .96)) padding-box, var(--bronze) border-box; backdrop-filter: blur(2px); font-size: 13px !important; padding: 4px 11px !important; border-radius: 9px; }
+.ov-art .btn b { color: #f0c35f; }
+.ov-info { flex: 0 1 44%; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 10px 20px 12px 8px; }
+.ov-info .ov-row { display: flex; align-items: baseline; justify-content: space-between; }
+.ov-info .ov-row span { font: 400 16px var(--hf); color: #e9e0c9; }
+.ov-info .ov-row b { font: 400 18px var(--hf); color: #f6eed7; letter-spacing: .03em; }
+.ov-info .ov-sub { font: 400 12.5px/1.2 var(--hf); color: #8f9aa2; margin-top: -3px; }
+.ov-info .btn { width: 100%; height: 34px; font-size: 15px !important; border-radius: 10px; }
+
+/* ==========================================================================================================
+   ПРОЧЕЕ: уведомления, тревога, события, подсказки, мобильные кнопки
+   ========================================================================================================== */
+.attack-alert { border: 2px solid transparent; border-radius: 15px; font-family: var(--hf); background: linear-gradient(180deg, rgba(168, 30, 28, .96), rgba(96, 14, 14, .96)) padding-box, var(--bronze) border-box; }
+.attack-alert .aa-go { border-color: rgba(231, 185, 101, .6); }
+.ui-restore { color: #ecc477; border: 2px solid transparent; border-radius: 50%; width: 38px; height: 38px; background: #151b1f padding-box, var(--bronze) border-box; backdrop-filter: none; }
+.ui-restore:hover, .ui-restore:focus-visible { background: #1c2328 padding-box, var(--bronze-h) border-box; }
+.fab { font-family: var(--hf); border: 2px solid transparent; background: linear-gradient(180deg, #232a2f, #12171b) padding-box, var(--bronze) border-box; backdrop-filter: none; }
+.fab.gold { background: linear-gradient(180deg, #e6bf72, #a67a30) padding-box, var(--bronze-h) border-box; color: #24160a; }
+.mrow { font-family: var(--hf); }
+.idol-label .idol-plate { font-family: var(--hf); }
+.tut-pulse { border-color: #ffe08a !important; }
+.hud-root .panel .font-title { font-family: var(--hf); }
+
+/* на узких экранах и в мобильной раскладке: капсулы верхней полосы не должны раздуваться */
+@media (max-width: 1180px) { .hud-top { gap: 10px; } .hud-pill { min-width: 150px; } }

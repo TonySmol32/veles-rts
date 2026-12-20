@@ -8,8 +8,10 @@ import { orderMove } from '../game/ai';
 import { sfx } from '../game/sfx';
 import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
 import { GW, GH, W, H, CS } from '../game/world';
-import { Crosshair, Hammer, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints, Home, Wheat, Sparkles } from 'lucide-react';
+import { Crosshair, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
 import { _t } from '../i18n';
+import settlementArt from '../assets/hud/settlement.webp';
+import { CompassMark, HouseEmblem, IcFirGreen, IcHammer, IcHouse, IcLeaf, IcPeople, IcSwords } from './hudIcons';
 
 /** высота нижних карточек (миникарта, выбор, строительство) — у всех одна */
 export const DOCK_H = 172;
@@ -141,8 +143,10 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
     } else g.centerOn(x, z, true);
   };
   return (
-    <div className={`panel panel-gold panel-slim pointer-events-auto ${compact ? 'p-2' : 'w-full p-2.5'}`} style={compact ? undefined : { height: DOCK_H }} onContextMenu={e => e.preventDefault()}>
+    <div className={`panel panel-big mm-panel pointer-events-auto ${compact ? 'p-2' : 'w-full p-2.5'}`} style={compact ? undefined : { height: DOCK_H }} onContextMenu={e => e.preventDefault()}>
+      <span className="mm-north">N</span>
       <div className="mm-frame" style={{ width: compact ? 200 : '100%', height: compact ? 138 : '100%' }}>
+        <span className="mm-compass"><CompassMark size={24} /></span>
         <canvas ref={ref} width={MM_W} height={MM_H} className="block cursor-crosshair" style={{ width: '100%', height: '100%', touchAction: 'none' }}
           onPointerDown={e => { drag.current = true; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); handle(e as any); }} onPointerMove={e => { if (drag.current && (e.buttons === 1 || e.pointerType === 'touch')) handle(e as any); }}
           onPointerUp={() => (drag.current = false)} onPointerCancel={() => (drag.current = false)} onContextMenu={e => { if ((e.nativeEvent as any).pointerType !== 'touch') handle(e); else e.preventDefault(); }} />
@@ -159,7 +163,7 @@ export const BUILD_SIDE = 'clamp(256px, 31vh, 320px)';
 /** высота нижней строки с описанием — примерно как одна плитка здания */
 export const BUILD_INFO_H = `calc(${BUILD_SIDE} * 0.23)`;
 const BUILD_GROUPS: BCat[] = ['housing', 'economy', 'military', 'magic'];
-const GROUP_ICON: Record<BCat, typeof Home> = { housing: Home, economy: Wheat, military: Swords, magic: Sparkles };
+const GROUP_ICON: Record<BCat, React.ComponentType<{ size?: number }>> = { housing: IcHouse, economy: IcLeaf, military: IcSwords, magic: IcFirGreen };
 
 const PROVERBS = [
   _t('Всякий дом хозяином держится.'),
@@ -177,7 +181,7 @@ const pickProverb = (prev: number) => { let i = Math.floor(Math.random() * PROVE
 function BuildInfo({ id, g, proverb }: { id: string | null; g: Game; proverb: string }) {
   const d = id ? BDEFS[id] : null;
   return (
-    <div className="shrink-0 mt-1.5 rounded-lg border border-[#e8c26a]/20 bg-black/25 px-2 py-1 overflow-y-auto build-scroll" style={{ height: BUILD_INFO_H }}>
+    <div className="shrink-0 mt-2 build-info px-2.5 py-1.5 overflow-y-auto build-scroll" style={{ height: BUILD_INFO_H }}>
       {d ? (
         <div className="text-[10px] leading-[1.25] text-slate-300">
           <div className="flex items-baseline justify-between gap-2">
@@ -193,7 +197,7 @@ function BuildInfo({ id, g, proverb }: { id: string | null; g: Game; proverb: st
           </div>
         </div>
       ) : (
-        <div className="h-full flex items-center justify-center text-center font-title italic text-[11.5px] leading-snug text-amber-100/80 px-1">{proverb}</div>
+        <div className="proverb h-full flex items-center justify-center text-center leading-snug px-1">{proverb}</div>
       )}
     </div>
   );
@@ -215,18 +219,18 @@ export function BuildPanel({ g }: { g: Game }) {
     <div className="shrink-0 flex justify-end items-end" style={{ width: BUILD_SIDE }}>
       {collapsed ? (
         <button onClick={() => setCol(false)} title={_t('Развернуть меню строительства')}
-          className={`${g.hasHighlight ? 'tut-pulse' : ''} panel panel-gold panel-slim pop-in pointer-events-auto flex items-center gap-1.5 pl-3.5 pr-3 py-1.5 font-title text-amber-200 text-sm tracking-wide cursor-pointer hover:brightness-125 transition`}>
-          <Hammer size={14} />  {_t('Строительство')}{g.hasHighlight && <span className="text-[11px] font-sans font-semibold text-amber-100/90">{_t('· новая постройка')}</span>}
+          className={`${g.hasHighlight ? 'tut-pulse' : ''} panel panel-slim pop-in pointer-events-auto flex items-center gap-2 pl-3.5 pr-3 py-1.5 font-title text-amber-100 text-[15px] tracking-wide cursor-pointer hover:brightness-125 transition`}>
+          <IcHammer size={16} />  {_t('Строительство')}{g.hasHighlight && <span className="text-[11px] font-sans font-semibold text-amber-100/90">{_t('· новая постройка')}</span>}
           {placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
           <ChevronUp size={16} className="text-amber-200/80" />
         </button>
       ) : (
-        <div className="panel panel-gold panel-slim pop-in p-2.5 pointer-events-auto w-full flex flex-col" style={{ height: `calc(${BUILD_SIDE} + ${BUILD_INFO_H} + 6px)` }}>
-          <div className="flex items-center justify-between mb-1.5 shrink-0 pl-1">
-            <div className="flex items-center gap-1.5 font-title text-[14px] text-amber-200 tracking-wide"><Hammer size={13} />  {_t('Строительство')}{placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
+        <div className="panel panel-big leaves-br relative pop-in p-3 pointer-events-auto w-full flex flex-col" style={{ height: `calc(${BUILD_SIDE} + ${BUILD_INFO_H} + 6px)` }}>
+          <div className="bp-head flex items-center justify-between shrink-0">
+            <div className="bp-title"><IcHammer size={20} />  {_t('Строительство')}{placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
             </div>
             <button onClick={() => setCol(true)} aria-label={_t('Свернуть меню строительства')}
-              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-slate-300 hover:bg-white/10 hover:text-amber-200 transition cursor-pointer"><ChevronDown size={16} /></button>
+              className="bp-toggle shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10 hover:!text-amber-100 transition cursor-pointer"><ChevronDown size={16} /></button>
           </div>
           <div className="build-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pr-1.5" onWheel={e => e.stopPropagation()} onPointerLeave={() => setHover(null)}>
             {g.tut && g.tut.allowed.size === 0 && <div className="px-2 py-6 text-center text-[12px] text-amber-100/70 font-title">{_t('Здания пока недоступны.')}<br />{_t('Сначала осмотритесь и обживите землю.')}</div>}
@@ -236,7 +240,7 @@ export function BuildPanel({ g }: { g: Game }) {
               return (
                 <section key={cat} className="mb-2 last:mb-0">
                   <h3 className="build-group sticky top-0 z-10 flex items-center gap-1.5 px-1 pt-1 pb-1 mb-1 font-title text-[12.5px] tracking-wide text-amber-200/95">
-                    <GI size={12} /> {CAT_NAME[cat]}<i className="flex-1 h-px ml-1 bg-gradient-to-r from-amber-300/45 to-transparent" />
+                    <GI size={16} /> {CAT_NAME[cat]}<i />
                   </h3>
                   <div className="grid grid-cols-3 gap-1.5">
                     {ids.map(id => {
@@ -246,12 +250,11 @@ export function BuildPanel({ g }: { g: Game }) {
                       return (
                         <button key={id} onPointerEnter={() => { setHover(id); void ensureBuildingModel(id); }} onPointerLeave={() => setHover(h => (h === id ? null : h))}
                           onClick={() => { g.seeBuilding(id); if (locked) g.notify(_t('Эта постройка пока недоступна'), 'warn'); else if (placing === id) g.input.cancelPlacing(); else g.input.startPlacing(id); }}
-                          className={`${g.tut?.highlight === id || g.isHighlighted(id) ? 'tut-pulse' : ''} relative block w-full aspect-[4/3] rounded-lg overflow-hidden border text-left transition ${placing === id ? 'border-emerald-300 ring-1 ring-emerald-300/70' : 'border-[#e8c26a]/25 hover:border-[#e8c26a]/80'} ${locked ? 'opacity-40 grayscale cursor-not-allowed' : afford && !g.uniqueMsg(id) ? '' : 'opacity-55 saturate-50'}`}
-                          style={{ background: '#16231f' }}>
+                          className={`${g.tut?.highlight === id || g.isHighlighted(id) ? 'tut-pulse' : ''} bcard ${placing === id ? 'sel' : ''} ${locked ? 'opacity-40 grayscale cursor-not-allowed' : afford && !g.uniqueMsg(id) ? '' : 'opacity-55 saturate-50'}`}>
                           {g.icons[id] ? <img src={g.icons[id]} className="absolute inset-0 w-full h-full object-cover" draggable={false} /> : <div className="absolute inset-0 flex items-center justify-center text-xl">🏠</div>}
-                          <div className="absolute bottom-0 inset-x-0 px-0.5 pt-3 pb-[2px] text-[9.5px] leading-[1.1] text-center line-clamp-2 font-semibold text-amber-50" style={{ background: 'linear-gradient(0deg, rgba(5,9,12,.92), rgba(5,9,12,0))', textShadow: '0 1px 2px #000' }}>{d.name}</div>
-                          {locked && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none" style={{ textShadow: '0 1px 2px #000' }}>🔒</div>}
-                          {!locked && g.uniqueMsg(id) && <div className="absolute top-0.5 right-0.5 text-[11px] leading-none text-emerald-200" title={_t('Уже построено')} style={{ textShadow: '0 1px 2px #000' }}>✔</div>}
+                          <div className="bc-name line-clamp-2">{d.name}</div>
+                          {locked && <div className="bc-mark">🔒</div>}
+                          {!locked && g.uniqueMsg(id) && <div className="bc-mark text-emerald-200" title={_t('Уже построено')}>✔</div>}
                         </button>
                       );
                     })}
@@ -321,8 +324,16 @@ export function SelectionContent({ g }: { g: Game }) {
   if (inp.selZone !== null) return <ZoneInfo g={g} zi={inp.selZone} />;
   return <Overview g={g} />;
 }
+/** «Обзор поселения» показывается, когда ничего не выбрано (то же условие, что в SelectionContent) */
+const isOverviewSel = (g: Game) => { const inp = g.input; return !((inp.selBuilding && !inp.selBuilding.dead) || inp.selUnits.length || (inp.selOther && !inp.selOther.dead) || inp.selZone !== null); };
 export function SelectionPanel({ g }: { g: Game }) {
-  return <div className="panel panel-gold panel-slim pointer-events-auto flex-1 min-w-0 max-w-[640px] px-4 py-3 overflow-y-auto @container" style={{ height: DOCK_H }}><SelectionContent g={g} /></div>;
+  const ov = isOverviewSel(g);
+  return (
+    <div className={`sel-wrap ${ov ? 'leaves-tr' : ''} flex-1 min-w-0 max-w-[640px] pointer-events-none`} style={{ height: DOCK_H }}>
+      <div className={`panel panel-big pointer-events-auto h-full w-full overflow-y-auto @container ${ov ? 'sel-ov' : 'px-4 py-3'}`}><SelectionContent g={g} /></div>
+      {ov && <div className="medal sel-medal"><HouseEmblem size={36} /></div>}
+    </div>
+  );
 }
 
 function Overview({ g }: { g: Game }) {
@@ -330,24 +341,25 @@ function Overview({ g }: { g: Game }) {
   for (const u of g.units) if (!u.dead && u.team === 'player' && u.kind === 'villager') counts[u.prof] = (counts[u.prof] ?? 0) + 1;
   const sold = g.units.filter(u => !u.dead && u.isSoldier);
   const th = g.townhall;
+  const txtOnly = (t: string) => t.replace(/^[^\p{L}]+/u, '');
   return (
-    <div className="flex flex-col @lg:flex-row gap-x-5 gap-y-2 @lg:h-full">
-      <div className="flex-1 min-w-0">
-        <div className="font-title text-amber-200 text-[17px] leading-none mb-2.5">{_t('Поселение «Новая земля»')}</div>
-        <div className="flex flex-wrap gap-1.5">
+    <div className="ov">
+      <div className="ov-head"><h3>{_t('Поселение «Новая земля»')}</h3></div>
+      <div className="ov-body">
+        <div className="ov-art" style={{ backgroundImage: `url(${settlementArt})` }}>
           {(Object.keys(PROFS) as ProfId[]).filter(p => p !== 'warrior' && counts[p]).map(p => (
-            <button key={p} className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === p))}>
-              {PROF_EMOJI[p]} {PROFS[p].name} <b className="text-amber-300">{counts[p]}</b>
+            <button key={p} className="btn inline-flex items-center gap-1.5" onClick={() => g.input.selectUnits(g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === p))}>
+              {p === 'free' ? <IcPeople size={16} /> : <span>{PROF_EMOJI[p]}</span>} {PROFS[p].name} <b>{counts[p]}</b>
             </button>
           ))}
-          {sold.length > 0 && <button className="btn !py-0.5 !px-2 !text-xs" onClick={() => g.input.selectUnits(sold)}>{_t('⚔️ Дружина')} <b className="text-amber-300">{sold.length}</b></button>}
+          {sold.length > 0 && <button className="btn inline-flex items-center gap-1.5" onClick={() => g.input.selectUnits(sold)}><IcSwords size={16} /> {txtOnly(_t('⚔️ Дружина'))} <b>{sold.length}</b></button>}
         </div>
-      </div>
-      <div className="w-full @lg:w-56 @lg:shrink-0 space-y-1.5 text-xs">
-        <div className="flex justify-between"><span className="text-slate-400">{_t('Жители')}</span><b>{g.pop} / {g.housing}</b></div>
-        <div className="text-[11px] text-slate-500 leading-tight">{_t('Свободных')} {g.free}  {_t('· заняты')} {g.working}  {_t('· воинов')} {g.military}</div>
-        <Bar v={g.pop < g.housing && g.res.food >= 15 ? g.growT / 26 : 0} color="#7ee08a" h={9} label={g.pop >= g.housing ? _t('Нужно жильё!') : g.res.food < 15 ? _t('Нужна еда') : _t('Новый житель')} />
-        <button className="btn w-full !text-xs !py-1" onClick={() => g.centerOn(th.x, th.z)}><Crosshair size={13} />  {_t('К поселению')}</button>
+        <div className="ov-info">
+          <div className="ov-row"><span>{_t('Жители')}</span><b>{g.pop} / {g.housing}</b></div>
+          <div className="ov-sub">{_t('Свободных')} {g.free}  {_t('· заняты')} {g.working}  {_t('· воинов')} {g.military}</div>
+          <Bar v={g.pop < g.housing && g.res.food >= 15 ? g.growT / 26 : 0} color="#4f86c6" h={15} label={g.pop >= g.housing ? _t('Нужно жильё!') : g.res.food < 15 ? _t('Нужна еда') : _t('Новый житель')} />
+          <button className="btn" onClick={() => g.centerOn(th.x, th.z)}><Crosshair size={15} />  {_t('К поселению')}</button>
+        </div>
       </div>
     </div>
   );

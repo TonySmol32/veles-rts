@@ -1,9 +1,9 @@
 import { createElement, memo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Wheat, TreePine, Mountain, Pickaxe, Coins, Hexagon, PawPrint, Sparkles, Hammer } from 'lucide-react';
+import { ResGlyph } from './hudIcons';
 import type { Game } from '../game/game';
 import type { Unit } from '../game/entities';
-import { RES_LIST, type Cost, type Res } from '../game/defs';
+import type { Cost, Res } from '../game/defs';
 /* Портреты лежат в src/assets (общий список — game/portraits.ts): Vite кладёт их в сборку
    и сам подставляет адрес с учётом base ('./' — работает и на GitHub Pages).
    Тот же список читает imageWarmup.ts и скачивает портреты заранее, ещё до первого показа. */
@@ -65,19 +65,7 @@ export function UnitPortrait({ u, size = 64, hp = false }: { u: Unit; size?: num
 }
 
 export function ResIcon({ r, size = 18 }: { r: Res; size?: number }) {
-  const color = RES_LIST.find(x => x.id === r)!.color;
-  const P = { size, color, strokeWidth: 2.2 };
-  switch (r) {
-    case 'food': return <Wheat {...P} />;
-    case 'wood': return <TreePine {...P} />;
-    case 'stone': return <Mountain {...P} />;
-    case 'iron': return <Pickaxe {...P} />;
-    case 'silver': return <Coins {...P} />;
-    case 'honey': return <Hexagon {...P} fill={color} fillOpacity={0.3} />;
-    case 'fur': return <PawPrint {...P} />;
-    case 'spirit': return <Sparkles {...P} />;
-    case 'tools': return <Hammer {...P} />;
-  }
+  return <ResGlyph r={r} size={size} />;
 }
 
 export function CostRow({ cost, g, size = 14 }: { cost: Cost; g: Game; size?: number }) {
@@ -95,9 +83,9 @@ export function CostRow({ cost, g, size = 14 }: { cost: Cost; g: Game; size?: nu
 
 export function Bar({ v, color = '#e8c26a', h = 8, label }: { v: number; color?: string; h?: number; label?: ReactNode }) {
   return (
-    <div className="relative w-full rounded-full overflow-hidden bg-black/60 border border-white/10" style={{ height: h }}>
+    <div className="hud-bar" style={{ height: h }}>
       <div className="h-full bar-fill rounded-full transition-[width] duration-200" style={{ width: `${Math.max(0, Math.min(1, v)) * 100}%`, backgroundColor: color }} />
-      {label && <div className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white drop-shadow">{label}</div>}
+      {label && <div className="hb-label">{label}</div>}
     </div>
   );
 }

@@ -33,6 +33,7 @@ import { IntroCutscene, preloadIntroVideo } from './ui/IntroCutscene';
 import { isDialogOpen } from './ui/dialog';
 import { showMarketIntro, syncGlobalUnlocks } from './game/story';
 import { _t } from './i18n';
+import './ui/hud.css';
 
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';

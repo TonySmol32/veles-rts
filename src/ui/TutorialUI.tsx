@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IcFir } from './hudIcons';
 import { ChevronDown, ChevronUp, FastForward } from 'lucide-react';
 import type { Game } from '../game/game';
 import { WHO_TITLE, type Who } from '../game/tutorial';
@@ -23,7 +24,7 @@ export function TutorialTask({ g }: { g: Game }) {
   return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 340 }}>
       <button className="vm-obj-head" onClick={() => setOpen(!open)}>
-        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Обучение: «Высадка»')}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Обучение: «Высадка»')}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
         <div className="vm-obj-body">

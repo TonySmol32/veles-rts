@@ -4,13 +4,13 @@ import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
 import { requestReturnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate, live, useGameSig } from './common';
-import { Pause, Play, Snowflake, Sun, Leaf, Flower2, Moon, SunMedium, Users, ChevronDown, ChevronUp, Swords, Menu, RotateCw, Globe2, Handshake, EyeOff } from 'lucide-react';
+import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff } from 'lucide-react';
 import { OrnBand, SvgDefs } from './MainMenu';
+import { IcBook, IcFir, IcGear, IcPause, IcPeople, IcPin, IcPlay, IcPlay2, IcPlay3, IcSwords, SeasonEmblem } from './hudIcons';
 import { DialogueBox } from './DialogueBox';
 import { DOCK_H } from './Panels';
 import { _t } from '../i18n';
 
-const SEASON_ICON = [Flower2, Sun, Leaf, Snowflake];
 const SEASON_COLOR = ['#9fe08a', '#ffd25a', '#ff9a4a', '#9fd8ff'];
 
 interface TopBarProps {
@@ -19,9 +19,9 @@ interface TopBarProps {
   openRes: Res | null; popOpen: boolean; landsOpen: boolean; dipOpen: boolean;
 }
 
-/** Одна компактная карточка на всю ширину: время и сезон · ресурсы · население и воины · земли и дипломатия */
+/** Верхняя полоса из трёх «капсул» (как на референсе): медальон сезона и время · ресурсы · население, воины, земли, меню */
 function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes, popOpen, landsOpen, dipOpen }: TopBarProps) {
-  const SI = SEASON_ICON[g.season], col = SEASON_COLOR[g.season];
+  const col = SEASON_COLOR[g.season];
   const h = g.hour, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   const night = h >= 20 || h < 4;
   const seasonProg = g.seasonF % 1;
@@ -29,58 +29,57 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
   const peasants = g.free + g.working; // крестьяне: свободные и работающие (воины не в счёт)
   return (
     <div className="absolute top-2 inset-x-2 pointer-events-none">
-      <div className="panel panel-gold panel-slim pointer-events-auto flex items-center gap-2.5 h-11 px-3.5">
+      <div className="hud-top">
         {/* время и сезон */}
-        <div className="relative flex items-center gap-2 pb-[3px] min-w-[188px]">
-          <SI size={17} color={col} className="shrink-0" />
-          <div className="font-title text-[15px] leading-none whitespace-nowrap" style={{ color: col }}>{SEASONS[g.season]} <span className="text-[11px] text-slate-400 font-sans">{_t('· год')} {g.year}</span></div>
-          <div className="flex items-center gap-1 text-xs text-slate-300 tabular-nums leading-none">{night ? <Moon size={12} /> : <SunMedium size={12} />}{String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</div>
-          {winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">{_t('❄ зима')}</span>}
-          <div className="absolute left-0 right-0 bottom-[-4px] h-[2px] rounded-full bg-white/10 overflow-hidden"><i className="block h-full rounded-full" style={{ width: `${seasonProg * 100}%`, background: col }} /></div>
+        <div className="hud-season leaves-tl pointer-events-auto" data-s={g.season}>
+          <div className="medal"><SeasonEmblem season={g.season} size={34} /></div>
+          <div className="hud-cap hud-pill">
+            <div className="s-name">{SEASONS[g.season]}{winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">{_t('❄ зима')}</span>}</div>
+            <div className="s-sub"><span>{_t('· год').replace(/^[^\p{L}\p{N}]+/u, '')} {g.year}</span><i className="dot" /><b className="tabular-nums">{night ? <Moon size={11} /> : <SunMedium size={11} />}{String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}</b></div>
+            <div className="s-bar"><i style={{ width: `${seasonProg * 100}%`, background: col }} /></div>
+          </div>
         </div>
 
-        <div className="hud-sep" />
-
-        {/* ресурсы — без отдельных карточек: значок, число, прирост и тонкая шкала заполнения склада */}
-        <div className="flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto no-scrollbar justify-center">
-          {RES_LIST.map(r => {
-            const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id], rr = Math.round(rt);
-            const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
-            return (
-              <button key={r.id} onClick={() => onRes(r.id)} className={`tb-res ${openRes === r.id ? 'open' : ''} ${low ? 'pulse-red' : ''}`}
-                title={_t('{0}: {1} / {2} · {3} в минуту — нажмите, чтобы увидеть подробности', r.name, v, cap, fmtRate(rt))}>
-                <ResIcon r={r.id} size={16} />
-                <span className={`text-[13px] font-bold tabular-nums ${full ? 'text-amber-300' : low ? 'text-red-300' : 'text-white'}`}>{v}</span>
-                <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-600'}`}>{fmtRate(rt)}</span>
-                {r.id !== 'silver' && <span className="cap"><i style={{ width: `${Math.min(1, v / Math.max(1, cap)) * 100}%`, background: full ? '#f2c14e' : r.color, opacity: full ? 1 : 0.75 }} /></span>}
-              </button>
-            );
-          })}
+        {/* ресурсы — значок, число, прирост и тонкая шкала заполнения склада */}
+        <div className="hud-cap tips hud-resbar pointer-events-auto">
+          <div className="res-row flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto no-scrollbar justify-center">
+            {RES_LIST.map(r => {
+              const v = Math.floor(g.res[r.id]), cap = Math.floor(g.cap[r.id]), rt = g.rate[r.id], rr = Math.round(rt);
+              const full = v >= cap - 0.5 && r.id !== 'silver', low = r.id === 'food' && (v < 30 || (rt < 0 && v < 80));
+              return (
+                <button key={r.id} onClick={() => onRes(r.id)} className={`tb-res ${openRes === r.id ? 'open' : ''} ${low ? 'pulse-red' : ''}`}
+                  title={_t('{0}: {1} / {2} · {3} в минуту — нажмите, чтобы увидеть подробности', r.name, v, cap, fmtRate(rt))}>
+                  <ResIcon r={r.id} size={21} />
+                  <span className={`text-[13px] font-bold tabular-nums ${full ? 'text-amber-300' : low ? 'text-red-300' : 'text-white'}`}>{v}</span>
+                  <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-600'}`}>{fmtRate(rt)}</span>
+                  {r.id !== 'silver' && <span className="cap"><i style={{ width: `${Math.min(1, v / Math.max(1, cap)) * 100}%`, background: full ? '#f2c14e' : r.color, opacity: full ? 1 : 0.75 }} /></span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="hud-sep" />
+        <div className="hud-cap tips hud-right pointer-events-auto">
+          {/* население и воины: сколько всего людей, сколько из них крестьян и сколько может жить (жилья) */}
+          <button className={`tb-btn tb-pop ${popOpen ? 'on' : ''}`} title={_t('Население: {0} из {1} мест · крестьян {2} (свободных {3}, работают {4}) · воинов {5}. Нажмите, чтобы открыть список жителей', g.pop, g.housing, peasants, g.free, g.working, g.military)} onClick={onPop}>
+            <IcPeople size={25} className="text-amber-100 shrink-0" />
+            <span className="flex flex-col items-start leading-[1.12] text-left">
+              <span className="pop-main whitespace-nowrap"><span className="tabular-nums text-white">{g.pop}</span><span className={`tabular-nums ${g.pop >= g.housing ? 'text-red-300' : 'text-slate-300'}`}> / {g.housing}</span></span>
+              <span className="pop-sub whitespace-nowrap" title={_t('Свободные крестьяне — без работы, готовы строить и занимать земли')}>{_t('свободных:')} <b className="tabular-nums">{g.free}</b></span>
+            </span>
+          </button>
+          <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title={_t('Выделить всех воинов (повторный клик — показать их на карте)')} onClick={() => g.input.selectArmy()}>
+            <IcSwords size={22} className="text-amber-100" /><span className="tabular-nums text-[16px]">{g.military}</span>
+          </button>
 
-        {/* население и воины: сколько всего людей, сколько из них крестьян и сколько может жить (жилья) */}
-        <button className={`tb-btn tb-pop ${popOpen ? 'on' : ''}`} title={_t('Население: {0} из {1} мест · крестьян {2} (свободных {3}, работают {4}) · воинов {5}. Нажмите, чтобы открыть список жителей', g.pop, g.housing, peasants, g.free, g.working, g.military)} onClick={onPop}>
-          <Users size={18} className="text-amber-200 shrink-0" />
-          <span className="flex flex-col items-start leading-[1.12] text-left">
-            <span className="text-[13px] whitespace-nowrap"><span className="tabular-nums text-white">{g.pop}</span><span className={`tabular-nums text-[12px] font-semibold ${g.pop >= g.housing ? 'text-red-300' : 'text-slate-400'}`}> / {g.housing}</span></span>
-            <span className="text-[10.5px] font-semibold text-slate-300 whitespace-nowrap" title={_t('Свободные крестьяне — без работы, готовы строить и занимать земли')}>{_t('свободных:')} <b className="tabular-nums text-amber-200">{g.free}</b></span>
-          </span>
-        </button>
-        <button className={`tb-btn ${g.military ? '' : 'opacity-55'}`} title={_t('Выделить всех воинов (повторный клик — показать их на карте)')} onClick={() => g.input.selectArmy()}>
-          <Swords size={16} className="text-amber-200" /><span className="tabular-nums">{g.military}</span>
-        </button>
+          {/* земли и дипломатия */}
+          <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? _t('Земли станут доступны после обучения') : _t('Земли: что известно об исследованных территориях')} onClick={() => { if (!g.tut) onLands(); }}><IcBook size={25} /><span>{_t('Земли')}</span><i className="tb-fleur" /></button>
+          <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title={_t('Дипломатия: князь, Хозяин Рощи, разбойники')} onClick={onDip}><Handshake size={20} /><span className="badge">{parties}</span></button>
 
-        <div className="hud-sep" />
-
-        {/* земли и дипломатия */}
-        <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? _t('Земли станут доступны после обучения') : _t('Земли: что известно об исследованных территориях')} onClick={() => { if (!g.tut) onLands(); }}><Globe2 size={17} /><span>{_t('Земли')}</span></button>
-        <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title={_t('Дипломатия: князь, Хозяин Рощи, разбойники')} onClick={onDip}><Handshake size={17} /><span className="badge">{parties}</span></button>
-
-        <div className="hud-sep" />
-        <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={16} /></button>
-        <button className="tb-btn dim" title={_t('Меню (Esc)')} onClick={onMenu}><Menu size={16} /></button>
+          <div className="hud-sep" />
+          <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={18} /></button>
+          <button className="tb-btn dim" title={_t('Меню (Esc)')} onClick={onMenu}><IcGear size={23} /></button>
+        </div>
       </div>
     </div>
   );
@@ -102,9 +101,9 @@ export const TopBar = memo(function TopBar(p: TopBarProps) {
 function SpeedStripView({ g }: { g: Game }) {
   return (
     <div className="strip pointer-events-auto">
-      <button className={g.paused ? 'on' : ''} title={_t('Пауза (P)')} onClick={() => { g.paused = !g.paused; g.emit(); }}>{g.paused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}</button>
+      <button className={g.paused ? 'on' : ''} title={_t('Пауза (P)')} onClick={() => { g.paused = !g.paused; g.emit(); }}><IcPause size={15} /></button>
       <i />
-      {[1, 2, 4].map(s => <button key={s} className={g.speed === s ? 'on' : ''} title={_t('Скорость ×{0} ({1})', s, s === 4 ? 3 : s)} onClick={() => { g.speed = s; g.emit(); }}>×{s}</button>)}
+      {[1, 2, 4].map(s => <button key={s} className={g.speed === s ? 'on' : ''} title={_t('Скорость ×{0} ({1})', s, s === 4 ? 3 : s)} onClick={() => { g.speed = s; g.emit(); }}>{s === 1 ? <IcPlay size={15} /> : s === 2 ? <IcPlay2 size={17} /> : <IcPlay3 size={19} />}</button>)}
     </div>
   );
 }
@@ -119,7 +118,7 @@ function ObjectivesView({ g }: { g: Game }) {
   if (MAPCFG.sandbox) return <SandboxObjectives g={g} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
-      <div className="vm-obj-head"><span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
+      <div className="vm-obj-head"><IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
       <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.')}</div></div>
     </div>
   );
@@ -132,8 +131,8 @@ function SandboxObjectives({ g }: { g: Game }) {
   return (
     <div className="vm-obj pointer-events-auto">
       <button className="vm-obj-head" onClick={() => setOpen(!open)}>
-        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Песочница:')} {MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')}</span>
-        <span className="text-[11px] tabular-nums text-amber-200/80">{done}/{total}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Песочница:')} {MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')}</span>
+        <span className="oh-cnt tabular-nums"><IcPin size={15} />{done}/{total}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
       </button>
       {open && (
         <div className="vm-obj-body">
@@ -154,7 +153,7 @@ function MissionObjectives({ g }: { g: Game }) {
   return (
     <div className="vm-obj pointer-events-auto">
       <button className="vm-obj-head" onClick={() => setOpen(!open)}>
-        <span style={{ color: '#f0c050' }}>◆</span><span className="flex-1 text-left">{_t('Миссия: «Новая земля»')}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Миссия: «Новая земля»')}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
       </button>
       {open && (
         <div className="vm-obj-body">
