@@ -116,7 +116,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
       {/* миссия */}
       {objOpen && (
         <div className="absolute inset-0 z-30 flex items-start justify-center pt-16 bg-black/40 pointer-events-auto" onClick={() => setObjOpen(false)}>
-          <div className="relative max-h-[78%] overflow-y-auto" onClick={e => e.stopPropagation()}><Objectives g={g} /><button className="btn !p-2 absolute -top-2 -right-2 !rounded-full" onClick={() => setObjOpen(false)}><X size={16} /></button></div>
+          <div className="relative max-h-[78%] overflow-y-auto" onClick={e => e.stopPropagation()}><Objectives g={g} forceOpen /><button className="btn !p-2 absolute -top-2 -right-2 !rounded-full" onClick={() => setObjOpen(false)}><X size={16} /></button></div>
         </div>
       )}
 

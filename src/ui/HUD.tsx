@@ -3,7 +3,7 @@ import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
 import { requestReturnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
-import { CostRow, ResIcon, fmtRate, live, useGameSig } from './common';
+import { CostRow, ResIcon, fmtRate, live, useGameSig, useObjOpen } from './common';
 import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff } from 'lucide-react';
 import { OrnBand, SvgDefs } from './MainMenu';
 import { IcBook, IcFir, IcGear, IcPause, IcPeople, IcPin, IcPlay, IcPlay2, IcPlay3, IcSwords, SeasonEmblem } from './hudIcons';
@@ -114,23 +114,23 @@ export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
 });
 
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
-function ObjectivesView({ g }: { g: Game }) {
-  if (MAPCFG.sandbox) return <SandboxObjectives g={g} />;
+function ObjectivesView({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
+  if (MAPCFG.sandbox) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
       <div className="vm-obj-head"><IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
       <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.')}</div></div>
     </div>
   );
-  return <MissionObjectives g={g} />;
+  return <MissionObjectives g={g} forceOpen={forceOpen} />;
 }
 /** Песочница: список задач выбранной карты, без сюжета */
-function SandboxObjectives({ g }: { g: Game }) {
-  const [open, setOpen] = useState(true);
+function SandboxObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
+  const [open, toggleOpen] = useObjOpen(forceOpen);
   const total = g.objectives.reduce((a, s) => a + s.items.length, 0), done = g.objectives.reduce((a, s) => a + s.items.filter(i => i.done).length, 0);
   return (
-    <div className="vm-obj pointer-events-auto">
-      <button className="vm-obj-head" onClick={() => setOpen(!open)}>
+    <div className={`vm-obj pointer-events-auto ${open ? '' : 'closed'}`}>
+      <button className="vm-obj-head" onClick={toggleOpen}>
         <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Песочница:')} {MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')}</span>
         <span className="oh-cnt tabular-nums"><IcPin size={15} />{done}/{total}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
       </button>
@@ -147,12 +147,12 @@ function SandboxObjectives({ g }: { g: Game }) {
     </div>
   );
 }
-function MissionObjectives({ g }: { g: Game }) {
-  const [open, setOpen] = useState(true);
+function MissionObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
+  const [open, toggleOpen] = useObjOpen(forceOpen);
   const doneStages = g.objectives.filter((_, i) => i < g.stageIdx);
   return (
-    <div className="vm-obj pointer-events-auto">
-      <button className="vm-obj-head" onClick={() => setOpen(!open)}>
+    <div className={`vm-obj pointer-events-auto ${open ? '' : 'closed'}`}>
+      <button className="vm-obj-head" onClick={toggleOpen}>
         <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Миссия: «Новая земля»')}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
       </button>
       {open && (
@@ -176,14 +176,14 @@ function MissionObjectives({ g }: { g: Game }) {
 }
 
 /** Подпись целей: что выполнено и что видно (задания открывает сюжет), плюс условия победы */
-export const Objectives = memo(function Objectives({ g }: { g: Game }) {
+export const Objectives = memo(function Objectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
   useGameSig(g, () => {
     let k = `${g.stageIdx}|`;
     for (const st of g.objectives) for (const it of st.items) k += `${it.done ? 1 : 0}${it.vis === false ? 0 : 1}${it.gated ? 1 : 0}${it.text.length},`;
     if (!MAPCFG.sandbox && !MAPCFG.tutorial) for (const v of VICTORY) k += v.check(g) ? 'v' : 'x';
     return k;
   });
-  return <ObjectivesView g={g} />;
+  return <ObjectivesView g={g} forceOpen={forceOpen} />;
 });
 
 /** Уведомления живут по собственному таймеру (раз в 500 мс), поэтому от пульса интерфейса не зависят */
@@ -289,7 +289,7 @@ export function StartScreen({ onStart }: { onStart: () => void }) {
   return (
     <div className="vm-intro pointer-events-auto" style={{ zIndex: 60 }} onClick={() => go.current()}>
       <SvgDefs />
-      <div className="vm-intro-in">
+      <div className="vm-intro-in vm-fit">
         <OrnBand cls="top" />
         <div className="vm-title-glow" />
         <div className="vm-title-shadow"><span className="vm-title">{_t('Новая земля')}</span></div>

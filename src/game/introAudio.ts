@@ -59,7 +59,7 @@ function makeNoise(ctx: AudioContext, kind: Noise, seconds = 8): AudioBuffer {
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** уровень звуковых эффектов по настройкам игры (квадратичная кривая, как в sfx) */
-const seaLevel = () => (settings.sfx ? Math.pow(Math.max(0, Math.min(1, settings.sfxVolume)), 2) * (0.5 + 0.5 * Math.max(0, Math.min(1, settings.sfxAmbientVolume))) * 1.3 : 0);
+const seaLevel = () => (settings.sfx ? Math.pow(Math.max(0, Math.min(1, settings.sfxVolume)), 2) * (0.5 + 0.5 * Math.max(0, Math.min(1, settings.sfxAmbientVolume))) * 0.5 : 0);  // 0.5 (было 1.3): море — фон под музыкой, а не поверх неё
 
 export function createIntroAudio(): IntroAudio {
   let ctx: AudioContext | null = null;
@@ -165,11 +165,11 @@ export function createIntroAudio(): IntroAudio {
     begin() {
       if (started) return; started = true;
       ramp(master.gain, seaLevel(), 4);          // море проявляется из тишины
-      stage(0.3, 0.35, 0.5, 0.1);
+      stage(0.3, 0.3, 0.4, 0.1);
       duckMusic(0.35, 3);
       later(slap, 2500); later(creak, 4500); later(() => thunder(0.55), 5200); later(thunderLoop, 16000);
     },
-    toVideo() { stage(1, 1, 1, 4.5); duckMusic(0.85, 4.5); },
+    toVideo() { stage(0.7, 0.6, 0.6, 4.5); duckMusic(0.85, 4.5); },
     toOutro() { stage(0.0, 0.0, 0.0, 2.6); duckMusic(0.25, 3); },
     end(fade = 1.2) {
       if (ended) return; ended = true;

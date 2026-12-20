@@ -11,7 +11,12 @@
   /* бронзовая кайма: светлый верх-лево, тёмная середина, снова светлый низ-право */
   --bronze: linear-gradient(155deg, #f4d896 0%, #cc9d55 20%, #8b5b29 48%, #c4944d 74%, #efcb86 100%);
   --bronze-h: linear-gradient(155deg, #fff0bd 0%, #e8bd6d 22%, #b98238 50%, #e2b463 76%, #fff0bd 100%);
-  --h-panel: linear-gradient(180deg, #1b2227 0%, #141a1e 55%, #10151a 100%);
+  /* лёгкая прозрачность фона всех окон: сквозь панель угадывается сцена. Общая непрозрачность ≈ 87 % (--h-under — подложка под основным фоном) */
+  --h-under: linear-gradient(rgba(13, 17, 20, .3), rgba(13, 17, 20, .3));
+  --h-panel: linear-gradient(180deg, rgba(27, 34, 39, .84) 0%, rgba(20, 26, 30, .84) 55%, rgba(16, 21, 26, .86) 100%);
+  /* бронзовая кайма полупрозрачных окон: сквозь прозрачный фон градиент-подложка просвечивала бы, поэтому кайма — цвета по сторонам (свет сверху-слева, тень снизу-справа), углы сходятся «фаской» */
+  --bz: #ecc67c #a9783a #d2a257 #e3b96e;
+  --h-cap: linear-gradient(180deg, rgba(28, 35, 40, .84) 0%, rgba(17, 22, 26, .86) 100%);
 }
 
 /* ---------- цвета и шрифт внутри игрового интерфейса: тёплые кремовые тона вместо «холодного» серо-голубого ---------- */
@@ -37,8 +42,8 @@
     url(../assets/hud/corner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
     url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
     var(--panel-bg) padding-box,
-    linear-gradient(#0d1114, #0d1114) padding-box,
-    var(--bronze) border-box;
+    var(--h-under) padding-box;
+  border-color: var(--bz);
   box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 10px 26px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 0 0 2px rgba(214, 168, 92, .13), inset 0 0 26px rgba(0, 0, 0, .38);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
@@ -53,8 +58,8 @@
     url(../assets/hud/bcorner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
     url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
     var(--panel-bg) padding-box,
-    linear-gradient(#0d1114, #0d1114) padding-box,
-    var(--bronze) border-box;
+    var(--h-under) padding-box;
+  border-color: var(--bz);
   border-radius: 14px;
 }
 
@@ -97,9 +102,9 @@
   position: relative; border: 2px solid transparent; border-radius: 18px;
   background:
     url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
-    var(--cap-bg, linear-gradient(180deg, #1c2328 0%, #11161a 100%)) padding-box,
-    linear-gradient(#0d1114, #0d1114) padding-box,
-    var(--bronze) border-box;
+    var(--cap-bg, var(--h-cap)) padding-box,
+    var(--h-under) padding-box;
+  border-color: var(--bz);
   box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 6px 16px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 1px 0 rgba(255, 236, 190, .07);
 }
 /* боковые «наконечники» капсул */
@@ -124,7 +129,7 @@
 .hud-season[data-s="2"] { --m-in: #6b3416; --m-out: #2c1308; --p1: #46250f; --p2: #20100a; --sc: #ff9a4a; }
 .hud-season[data-s="3"] { --m-in: #25506b; --m-out: #0c1f2e; --p1: #1a3a50; --p2: #0c1a26; --sc: #9fd8ff; }
 .hud-season .medal { z-index: 3; margin: -5px 0; width: 56px; height: 56px; }
-.hud-pill { --cap-bg: linear-gradient(180deg, var(--p1) 0%, var(--p2) 100%); position: relative; z-index: 1; height: 44px; min-width: 178px; margin-left: -28px; padding: 1px 24px 7px 36px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-radius: 22px; }
+.hud-pill { --cap-bg: linear-gradient(180deg, color-mix(in srgb, var(--p1) 86%, transparent) 0%, color-mix(in srgb, var(--p2) 88%, transparent) 100%); position: relative; z-index: 1; height: 44px; min-width: 178px; margin-left: -28px; padding: 1px 24px 7px 36px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-radius: 22px; }
 .hud-pill .s-name { font: 700 19px/1 var(--hf); color: #f6eed7; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .hud-pill .s-sub { display: flex; align-items: center; gap: 7px; font: 400 12.5px/1 var(--hf); color: #b9c1b3; white-space: nowrap; }
 .hud-pill .s-sub b { font-weight: 400; color: #e9dfc4; display: inline-flex; align-items: center; gap: 4px; }
@@ -184,7 +189,8 @@
    ========================================================================================================== */
 .strip {
   height: 30px; padding: 0 12px; gap: 4px; border: 2px solid transparent; border-radius: 17px;
-  background: url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box, linear-gradient(180deg, #1c2328 0%, #11161a 100%) padding-box, linear-gradient(#0d1114, #0d1114) padding-box, var(--bronze) border-box;
+  background: url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box, var(--h-cap) padding-box, var(--h-under) padding-box;
+  border-color: var(--bz);
   box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 5px 14px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(8, 5, 2, .75); backdrop-filter: none;
 }
 .strip button { height: 22px; border-radius: 11px; color: #ecd7a0; transition: background .12s, color .12s, box-shadow .12s; }
@@ -219,11 +225,15 @@
     url(../assets/hud/bcorner-bl.svg) left bottom / var(--cs) var(--cs) no-repeat border-box,
     url(../assets/hud/bcorner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
     url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
-    var(--h-panel) padding-box, linear-gradient(#0d1114, #0d1114) padding-box, var(--bronze) border-box;
+    var(--h-panel) padding-box, var(--h-under) padding-box;
+  border-color: var(--bz);
   box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 10px 26px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 0 0 2px rgba(214, 168, 92, .13), inset 0 0 26px rgba(0, 0, 0, .38);
 }
 .vm-obj::before { content: none; }
-.vm-obj::after { content: ''; position: absolute; right: 8px; bottom: 10px; width: 92px; height: 184px; opacity: .075; pointer-events: none; background: url(../assets/hud/laurel.svg) right bottom / contain no-repeat; }
+.vm-obj::after { content: ''; position: absolute; right: 8px; bottom: 10px; width: 92px; height: max(0px, min(184px, calc(100% - 66px))); opacity: .075; pointer-events: none; background: url(../assets/hud/laurel.svg) right bottom / contain no-repeat; }
+/* свёрнутое окно: только заголовок — фоновый колосок (лавр) скрыт и не вылезает за верхний край, линия под заголовком не нужна */
+.vm-obj.closed::after { display: none; }
+.vm-obj.closed .vm-obj-head { border-bottom-color: transparent; }
 .vm-obj-head { padding: 11px 16px 9px; gap: 9px; font: 400 15.5px/1.15 var(--hf); letter-spacing: .005em; color: #f3ead2; white-space: normal; text-align: left; border-bottom: 1px solid rgba(231, 185, 101, .22); text-shadow: 0 1px 2px #000; position: relative; z-index: 1; }
 .vm-obj-head:hover { color: #fff6dc; }
 .vm-obj-head .oh-ico { flex: none; color: #ecc477; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }

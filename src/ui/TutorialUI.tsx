@@ -4,8 +4,11 @@ import { ChevronDown, ChevronUp, FastForward } from 'lucide-react';
 import type { Game } from '../game/game';
 import { WHO_TITLE, type Who } from '../game/tutorial';
 import { finishTutorial } from '../game/nav';
-import { OrnBand, SvgDefs } from './MainMenu';
+import { SvgDefs } from './MainMenu';
+import { OrnBandDraw } from './ornaments';
+import { ownFontReady } from '../fonts';
 import { confirmDialog } from './dialog';
+import { useObjOpen } from './common';
 /* Портреты из src/assets (общий список — game/portraits.ts): Vite сам собирает их и ставит верные адреса,
    а imageWarmup.ts скачивает их заранее, поэтому в диалоге обучения портрет появляется сразу. */
 import { PORTRAITS } from '../game/portraits';
@@ -19,11 +22,11 @@ export function leaveTutorial(g: Game | null) { finishTutorial(g); }
 
 /** Список заданий обучения (вместо обычных целей миссии) */
 export function TutorialTask({ g }: { g: Game }) {
-  const [open, setOpen] = useState(true);
+  const [open, toggleOpen] = useObjOpen();
   const t = g.tut?.task;
   return (
-    <div className="vm-obj pointer-events-auto" style={{ maxWidth: 340 }}>
-      <button className="vm-obj-head" onClick={() => setOpen(!open)}>
+    <div className={`vm-obj pointer-events-auto ${open ? '' : 'closed'}`} style={{ maxWidth: 340 }}>
+      <button className="vm-obj-head" onClick={toggleOpen}>
         <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Обучение: «Высадка»')}</span>{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
@@ -82,39 +85,62 @@ function Dialogue({ g }: { g: Game }) {
   );
 }
 
-/** Заставка «ВЕЛЕС»: без затемнения — надпись и узоры проявляются прямо поверх сцены, где осталась камера. Через несколько секунд внизу появляется кнопка. */
+/** Слово за словом: пробелы — снаружи span, чтобы inline-block их не съел */
+function CtaWords({ text, base = 0, step = 260 }: { text: string; base?: number; step?: number }) {
+  const words = text.split(' ');
+  return <>{words.map((w, i) => <span key={i}><span className="vf-w" style={{ animationDelay: `${base + i * step}ms` }}>{w}</span>{i < words.length - 1 ? ' ' : ''}</span>)}</>;
+}
+
+/** Заставка «ВЕЛЕС»: без затемнения — узоры «вышиваются» (как в катсцене), название проявляется, а под нижним узором появляется
+ *  надпись «Начать приключение». Это не кнопка, а резная надпись: слова выплывают из дымки, потом она мягко «дышит».
+ *  Когда надпись проявилась, продолжить можно кликом (по надписи или в любом месте), Пробелом или Enter. */
 function Finale({ g }: { g: Game }) {
-  const [btn, setBtn] = useState(false), [veil, setVeil] = useState(false);
-  useEffect(() => { const v = window.setTimeout(() => setVeil(true), 30), a = window.setTimeout(() => setBtn(true), 6500); return () => { window.clearTimeout(v); window.clearTimeout(a); }; }, []);
+  const [veil, setVeil] = useState(false), [cta, setCta] = useState(false), [live, setLive] = useState(false);
+  const text = _t('Начать приключение');
+  useEffect(() => {
+    // шрифт надписи грузим заранее, чтобы слова не мигнули запасным
+    const font = ownFontReady('Monomakh', text);
+    const v = window.setTimeout(() => setVeil(true), 30);
+    const a = window.setTimeout(() => { void font.then(() => setCta(true)); }, 3600);
+    const b = window.setTimeout(() => setLive(true), 5800);
+    return () => { window.clearTimeout(v); window.clearTimeout(a); window.clearTimeout(b); };
+  }, [text]);
+  const go = () => { if (live) leaveTutorial(g); };
+  const goRef = useRef(go); goRef.current = go;
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) goRef.current(); }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, []);
   return (
-    <div className="vm-intro" style={{ zIndex: 90, animation: 'none', cursor: 'default', pointerEvents: 'none', '--col': 'min(94vw, 1180px)', background: 'none' } as React.CSSProperties}>
+    <div className="vm-intro vm-fin" onClick={go} style={{ zIndex: 90, animation: 'none', cursor: live ? 'pointer' : 'default', pointerEvents: live ? 'auto' : 'none', '--col': 'min(94vw, 1180px, 128vh)', background: 'none' } as React.CSSProperties}>
       <SvgDefs />
       {/* лёгкая подсветка-тень за надписью (читаемость), сцена остаётся видимой */}
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 62% 40% at 50% 50%, rgba(8,5,3,.42), rgba(8,5,3,0) 100%)', opacity: veil ? 1 : 0, transition: 'opacity 2.4s ease' }} />
+      <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(ellipse 62% 40% at 50% 50%, rgba(8,5,3,.42), rgba(8,5,3,0) 100%)', opacity: veil ? 1 : 0, transition: 'opacity 2.4s ease' }} />
       <div className="relative" style={{ width: 'var(--col)' }}>
-        <div className="vm-intro-in" style={{ width: '100%' }}>
-          <OrnBand cls="top" />
+        <div style={{ width: '100%' }}>
+          <OrnBandDraw cls="top" delay={0.2} />
           <div className="vm-title-glow" />
-          <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>{_t('ВЕЛЕС')}</span></div>
-          <div className="flex justify-center" style={{ margin: 'calc(var(--col) * .004) 0 calc(var(--col) * .03)', position: 'relative', zIndex: 2 }}>
-            <button onClick={() => leaveTutorial(g)} className="font-title tracking-widest rounded-lg border border-amber-300/70 text-amber-100 cursor-pointer hover:brightness-125 hover:scale-[1.03] active:scale-95 whitespace-nowrap"
-              style={{ fontSize: 'clamp(15px, calc(var(--col) * .03), 28px)', padding: '.5em 2em', opacity: btn ? 1 : 0, pointerEvents: btn ? 'auto' : 'none', transform: btn ? 'none' : 'translateY(12px)', transition: 'opacity 1.2s, transform 1.2s, filter .15s', background: 'linear-gradient(180deg,#b3302a,#7c1612)', boxShadow: '0 0 22px rgba(220,60,40,.45), inset 0 1px 0 rgba(255,255,255,.25)' }}>
-              {_t('Начать приключение')}</button>
+          <div className="vm-fin-title">
+            <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>{_t('ВЕЛЕС')}</span></div>
           </div>
-          <OrnBand cls="bot" mini />
+          <OrnBandDraw cls="bot" mini delay={1.3} />
+          <div className={`vf-cta ${live ? 'live' : ''}`} role={live ? 'button' : undefined} tabIndex={live ? 0 : -1} aria-label={text} style={{ minHeight: '1.3em' }}>
+            {cta && <span className="vf-t"><CtaWords text={text} /></span>}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-/** Слой обучения: затемнение, чёрные полосы заставок (на время диалога убираются — кадр не сужается), диалог, финальный логотип, кнопка «Пропустить» */
+/** Слой обучения: затемнение, диалог (чёрных полос в заставках нет — кадр не сужается), финальный логотип, кнопка «Пропустить» */
 export function TutorialLayer({ g }: { g: Game }) {
   const t = g.tut; if (!t) return null;
   return (
     <>
-      <div className="absolute inset-x-0 top-0 bg-black pointer-events-none" style={{ height: t.cine && !t.dlg ? '11vh' : 0, transition: 'height .8s ease', zIndex: 70 }} />
-      <div className="absolute inset-x-0 bottom-0 bg-black pointer-events-none" style={{ height: t.cine && !t.dlg ? '11vh' : 0, transition: 'height .8s ease', zIndex: 70 }} />
       {t.dlg && <Dialogue g={g} />}
       {!t.logo && (
         <button className="absolute left-2 top-[58px] pointer-events-auto flex items-center gap-1.5 text-[11.5px] text-slate-300/80 hover:text-amber-200 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 transition cursor-pointer"

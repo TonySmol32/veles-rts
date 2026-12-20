@@ -251,8 +251,6 @@ export function IntroCutscene({ onCovered, onDone }: { onCovered: () => void; on
         </div>
         <div className="ic-vig" />
         <div className="ic-scrim" />
-        <div className="ic-bar t" style={{ height: vidOn ? '9vh' : 0 }} />
-        <div className="ic-bar b" style={{ height: vidOn ? '9vh' : 0 }} />
         <div className="ic-caps">
           {CAPS.map((c, i) => (
             <div key={i} className={`ic-cap ${i === CAPS.length - 1 ? 'big' : ''}`} style={{ opacity: cap === i ? 1 : 0 }}>

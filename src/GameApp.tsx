@@ -121,7 +121,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
           <TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
             openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
           <div className="absolute left-2 top-[92px]"><Notices g={g} /></div>
-          <div className="absolute right-2 top-[62px]">{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</div>
+          <div className="absolute right-2 top-[84px]">{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</div>
           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
             <AttackAlert g={g} />

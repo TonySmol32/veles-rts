@@ -267,3 +267,35 @@
 .sb-task { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #e4d8b4; }
 .sb-task i { width: 6px; height: 6px; transform: rotate(45deg); background: #d9a441; flex: none; }
 .sb-go { margin-top: 8px; font-weight: 700; font-size: 13px; color: #f0c050; }
+
+/* ===== заставка «Новая земля»: ровно по центру на любом языке, узоры — по ширине самой надписи ===== */
+/* Колонка ужимается до ширины названия (русское длиннее английского), а полосы узора тянутся ровно на неё — не шире.
+   width:0 + min-width:100% — чтобы сам узор не раздувал колонку (у svg без своей ширины была бы «запасная» 300px). */
+.vm-intro-in.vm-fit { width: max-content; max-width: 100%; display: flex; flex-direction: column; align-items: stretch; text-align: center; }
+.vm-intro .vm-fit .vm-orn { width: 0; min-width: 100%; }
+.vm-intro .vm-fit .vm-title { text-align: center; padding-left: .03em; /* компенсирует letter-spacing после последней буквы */ }
+.vm-intro .vm-fit .vm-orn.top { margin-bottom: calc(var(--col) * .008); }
+.vm-intro .vm-fit .vm-orn.bot { margin-top: calc(var(--col) * .002); }
+
+/* ===== финальная заставка обучения «ВЕЛЕС»: узоры «вышиваются» (как в катсцене), название проявляется, под узорами — надпись ===== */
+@keyframes oa-draw { to { stroke-dashoffset: 0; } }
+@keyframes oa-pop { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: scale(1); } }
+.oa-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: oa-draw 1.9s cubic-bezier(.45, .05, .25, 1) var(--d, 0s) forwards; }
+.oa-pop { opacity: 0; transform-box: fill-box; transform-origin: center; animation: oa-pop .75s cubic-bezier(.2, .9, .3, 1.2) var(--d, 0s) forwards; }
+.vm-fin .vm-orn.top, .vm-fin .vm-orn.bot { animation: none; }
+.vm-fin .vm-orn.bot { margin-top: calc(var(--col) * -0.055); }
+.vm-fin-title { animation: vm-fin-title 2.2s cubic-bezier(.2, .8, .2, 1) .5s both; }
+@keyframes vm-fin-title { 0% { opacity: 0; transform: scale(.93); filter: blur(12px); } 55% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: none; filter: none; } }
+.vm-fin .vm-title-glow { opacity: 0; animation: vm-fin-glow 3s ease .6s forwards; }
+@keyframes vm-fin-glow { to { opacity: .8; } }
+/* надпись «Начать приключение»: не кнопка, а резная надпись; слова проявляются из дымки по очереди, как в катсцене */
+.vf-cta { position: relative; z-index: 2; margin-top: calc(var(--col) * .026); text-align: center; outline: none;
+  font-family: 'Monomakh', 'Podkova', Georgia, serif; font-weight: 400; font-size: clamp(18px, calc(var(--col) * .036), 44px); line-height: 1.3; letter-spacing: .12em; padding-left: .12em;
+  color: #f4d58e; text-shadow: 0 0 26px rgba(224, 150, 60, .5), 0 3px 14px rgba(0, 0, 0, .95), 0 2px 0 rgba(0, 0, 0, .9); text-wrap: balance; }
+.vf-cta.live { cursor: pointer; }
+.vf-w { display: inline-block; opacity: 0; animation: vf-word 1.3s ease forwards; }
+@keyframes vf-word { from { opacity: 0; transform: translateY(12px); filter: blur(7px); } to { opacity: 1; transform: none; filter: blur(0); } }
+.vf-cta.live .vf-t { display: inline-block; animation: vf-breathe 3.2s ease-in-out infinite; transition: color .2s, text-shadow .2s; }
+@keyframes vf-breathe { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+.vf-cta.live:hover .vf-t, .vf-cta.live:focus-visible .vf-t { color: #fff0c4; text-shadow: 0 0 34px rgba(255, 190, 90, .85), 0 3px 14px rgba(0, 0, 0, .95), 0 2px 0 rgba(0, 0, 0, .9); animation: none; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .vf-cta.live .vf-t { animation: none; } }
