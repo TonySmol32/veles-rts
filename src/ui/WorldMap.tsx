@@ -19,6 +19,7 @@ import { JOURNAL_NOTES, addJournal, closeJournal } from '../game/journal';
 import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState, type RoadId } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
+import { PERSPECTIVE_K, TILT_DEG, TILT_DEG_NARROW, overscan, project, readTilt, unproject, writeTilt } from './worldmap/tilt';
 import { Veil } from './worldmap/Veil';
 import { bootDone } from '../boot';
 import './worldmap.css';
@@ -35,36 +36,116 @@ import { _t } from '../i18n';
 /** Во сколько раз камера карты земель может приблизиться относительно вписанного в экран вида (раньше на больших экранах выходило ≈ ×1.9). */
 const MAX_ZOOM = 1.4;
 
-/* ---------- мелочи интерфейса ---------- */
-function HornGlyph() {
+/* ---------- значки мест ----------
+   Каждое место — это ДВЕ части (так карта выглядит объёмной, когда её наклоняют):
+   • Ground — «печать» на земле: кольцо, руна-орнамент, волны. Лежит внутри карты и наклоняется вместе с ней;
+   • Stand — сам знак: гранёный камень в золотой оправе на тонкой ножке, а под ним — подпись. Он стоит над картой лицом к игроку
+     (положение и размер считаются в кадре камеры по проекции — см. placeStands в эффекте камеры и tilt.ts). */
+type EmbSkin = { rim: string; f: [string, string, string, string]; glyph: string };
+/** грани камня: слева-сверху (самая светлая), справа-сверху, слева-снизу, справа-снизу (самая тёмная) */
+const SKINS: Record<'settled' | 'open' | 'locked', EmbSkin> = {
+  settled: { rim: 'url(#em-gold)', f: ['#ff8272', '#e24c40', '#a3261d', '#6c120e'], glyph: '#ffeec2' },
+  open: { rim: 'url(#em-gold)', f: ['#ffe8a6', '#f7c352', '#c98a22', '#8b5912'], glyph: '#fff7dc' },
+  locked: { rim: 'url(#em-silver)', f: ['#aeadde', '#8584bf', '#5a598f', '#37365f'], glyph: '#f3f1ff' },
+};
+
+/** общие градиенты знаков (один раз на карту): SVG-ссылки url(#…) работают только если defs лежат в документе */
+function EmblemDefs() {
   return (
-    <svg className="wm-glyph" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 31 C11 31 6 24 6 15 C6 11 8 8 10 6 C9.5 11 12 16 17 18.5" />
-      <path d="M20 31 C29 31 34 24 34 15 C34 11 32 8 30 6 C30.5 11 28 16 23 18.5" />
-      <path d="M20 13 V33" />
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
+      <defs>
+        <linearGradient id="em-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff3c4" /><stop offset=".38" stopColor="#e9c46c" /><stop offset=".7" stopColor="#b98a34" /><stop offset="1" stopColor="#7a5316" /></linearGradient>
+        <linearGradient id="em-silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f2f1ff" /><stop offset=".4" stopColor="#bdbbe3" /><stop offset=".75" stopColor="#7f7cae" /><stop offset="1" stopColor="#4a4875" /></linearGradient>
+        <linearGradient id="em-ice" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f0fdff" /><stop offset=".4" stopColor="#a8dcea" /><stop offset=".75" stopColor="#5b98ad" /><stop offset="1" stopColor="#2f5c6f" /></linearGradient>
+        <radialGradient id="em-water" cx=".36" cy=".3" r=".85"><stop offset="0" stopColor="#9be4f5" /><stop offset=".5" stopColor="#367f9b" /><stop offset="1" stopColor="#10303f" /></radialGradient>
+        <linearGradient id="em-stem" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#7a5316" /><stop offset=".5" stopColor="#f1d27e" /><stop offset="1" stopColor="#7a5316" /></linearGradient>
+      </defs>
     </svg>
   );
 }
 
-function Marker({ p, place, fresh, selected, xfer, onClick }: { p: PointDef; place: Place; fresh: boolean; selected: boolean; xfer?: 'from' | 'dst' | 'dim'; onClick: () => void }) {
-  const glyph = place.kind === 'landmark'
-    ? (place.id === 'wf' ? <Waves className="wm-glyph" strokeWidth={2.4} /> : <Mountain className="wm-glyph" strokeWidth={2.4} />)
-    : place.state === 'settled' ? <HornGlyph /> : place.state === 'open' ? <span className="wm-q">✦</span> : <span className="wm-q">?</span>;
+/** Сам знак. viewBox 40×52: камень сверху, ножка вниз; нижняя точка ножки (20, 49.6) — это и есть место на карте. */
+function Emblem({ place }: { place: Place }) {
+  const stem = (
+    <>
+      <path d="M20 34.6V48.6" stroke="#2b0c07" strokeWidth="3" strokeLinecap="round" />
+      <path d="M20 34.6V48.6" stroke="url(#em-stem)" strokeWidth="1.5" strokeLinecap="round" />
+      <ellipse cx="20" cy="49.6" rx="3.6" ry="1.4" fill="url(#em-gold)" stroke="#2b0c07" strokeWidth=".7" />
+    </>
+  );
+  if (place.kind === 'landmark') {
+    const wf = place.id === 'wf';
+    return (
+      <svg className="wm-emb" viewBox="0 0 40 52" width="30" height="39" aria-hidden>
+        {stem}
+        <circle cx="20" cy="18" r="16.4" fill="url(#em-ice)" stroke="#0a1c26" strokeWidth="1" />
+        <circle cx="20" cy="18" r="13.2" fill="#0a1c26" />
+        <circle cx="20" cy="18" r="12.2" fill="url(#em-water)" />
+        <circle cx="20" cy="18" r="9.4" fill="none" stroke="#d4f4ff" strokeOpacity=".22" strokeWidth=".7" strokeDasharray="1.6 2.2" />
+        <path d="M11.6 13.2C13.4 9.8 16.6 7.8 20.4 7.6" stroke="#fff" strokeOpacity=".5" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        {wf ? <Waves x={13} y={11} width={14} height={14} stroke="#e4f9ff" strokeWidth={2.2} /> : <Mountain x={13} y={11} width={14} height={14} stroke="#e4f9ff" strokeWidth={2.2} />}
+        {[[20, 1.6], [36.4, 18], [3.6, 18]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.7" fill="url(#em-ice)" stroke="#0a1c26" strokeWidth=".6" />)}
+      </svg>
+    );
+  }
+  const sk = SKINS[place.state === 'open' ? 'open' : place.state === 'locked' ? 'locked' : 'settled'];
   return (
-    <div className={`wm-pt ${place.state} ${place.kind} ${fresh ? 'fresh' : ''} ${selected ? 'sel' : ''} ${xfer ? `xf-${xfer}` : ''} ${place.leftSide ? 'lab-l' : ''}`} style={{ left: p.x, top: p.y }}>
-      <div className="wm-pt-in">
+    <svg className="wm-emb" viewBox="0 0 40 52" width="30" height="39" aria-hidden>
+      {stem}
+      {/* золотая оправа, бороздка, четыре грани камня */}
+      <path d="M20 .8 37.2 18 20 35.2 2.8 18Z" fill={sk.rim} stroke="#2b0c07" strokeWidth="1" strokeLinejoin="round" />
+      <path d="M20 4.3 33.7 18 20 31.7 6.3 18Z" fill="#2b0c07" />
+      <path d="M20 6.2 8.2 18H20Z" fill={sk.f[0]} />
+      <path d="M20 6.2 31.8 18H20Z" fill={sk.f[1]} />
+      <path d="M20 29.8 8.2 18H20Z" fill={sk.f[2]} />
+      <path d="M20 29.8 31.8 18H20Z" fill={sk.f[3]} />
+      <path d="M12.4 13.4 18.6 8.6V10.9L14.2 14.6Z" fill="#fff" fillOpacity=".34" />
+      <path d="M4.6 16.4 20 2.2" stroke="#fff8d6" strokeOpacity=".85" strokeWidth=".9" strokeLinecap="round" fill="none" />
+      {/* бусины по углам — как в узоре «ромб с точками» */}
+      {[[20, .8], [37.2, 18], [2.8, 18]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="1.9" fill="url(#em-gold)" stroke="#2b0c07" strokeWidth=".7" />)}
+      <circle cx="20" cy="18" r="5.6" fill="#1c0806" fillOpacity=".5" stroke={sk.glyph} strokeOpacity=".55" strokeWidth=".6" />
+      {place.state === 'settled' && (
+        <g transform="translate(14 12.2) scale(.3)" fill="none" stroke={sk.glyph} strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 31C11 31 6 24 6 15C6 11 8 8 10 6C9.5 11 12 16 17 18.5" /><path d="M20 31C29 31 34 24 34 15C34 11 32 8 30 6C30.5 11 28 16 23 18.5" /><path d="M20 13V33" />
+        </g>
+      )}
+      {place.state === 'open' && <path d="M20 12.2 21.5 16.5 25.8 18 21.5 19.5 20 23.8 18.5 19.5 14.2 18 18.5 16.5Z" fill={sk.glyph} />}
+      {place.state === 'locked' && (
+        <>
+          <path d="M17.2 15.4C17.2 13.6 18.4 12.6 20 12.6S22.8 13.6 22.8 15.1C22.8 17.4 20 17.5 20 19.8" fill="none" stroke={sk.glyph} strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="20" cy="22.4" r=".95" fill={sk.glyph} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** «Печать» на земле: лежит внутри карты, поэтому при наклоне становится эллипсом; медленно вращается руна-кольцо, расходятся волны */
+function Ground({ p, place, fresh, xfer }: { p: PointDef; place: Place; fresh: boolean; xfer?: 'from' | 'dst' | 'dim' }) {
+  return (
+    <div className={`wm-ground ${place.state} ${place.kind} ${fresh ? 'fresh' : ''} ${xfer ? `xf-${xfer}` : ''}`} style={{ left: p.x, top: p.y }}>
+      <div className="wm-ground-in">
         <span className="wm-wave" />
-        <button className="wm-hit" onClick={onClick} aria-label={place.name}>
-          <span className="wm-ring" /><span className="wm-ring r2" />
-          <span className="wm-dia"><span className="wm-dia-in">{glyph}</span></span>
-        </button>
-        {place.labeled && (
-          <div className="wm-label" onClick={onClick}>
-            <span className="wm-name">{place.name}</span>
-            <span className="wm-sub">{place.sub}</span>
-          </div>
-        )}
+        <span className="wm-ring" /><span className="wm-ring r2" />
+        <span className="wm-seal" />
       </div>
+    </div>
+  );
+}
+
+/** Знак со своей подписью. Положение (translate) и размер (scale) пишет кадр камеры — через reg() элемент попадает в список. */
+function Stand({ place, fresh, selected, xfer, onClick, reg }: { place: Place; fresh: boolean; selected: boolean; xfer?: 'from' | 'dst' | 'dim'; onClick: () => void; reg: (el: HTMLDivElement | null) => void }) {
+  return (
+    <div ref={reg} className={`wm-stand ${place.state} ${place.kind} ${fresh ? 'fresh' : ''} ${selected ? 'sel' : ''} ${xfer ? `xf-${xfer}` : ''} ${place.leftSide ? 'lab-l' : ''}`} style={{ transform: 'translate3d(-999px,-999px,0)' }}>
+      <button className="wm-hit" onClick={onClick} aria-label={place.name}>
+        <span className="wm-drop"><span className="wm-bob"><span className="wm-glow" /><Emblem place={place} /></span></span>
+      </button>
+      {place.labeled && (
+        <div className="wm-label" onClick={onClick}>
+          <span className="wm-name">{place.name}</span>
+          <span className="wm-sub">{place.sub}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -159,6 +240,10 @@ interface Api {
   flyTo: (wx: number, wy: number, kRel: number, sx?: number, sy?: number, rate?: number) => void;
   zoomBy: (f: number) => void;
   jumpTo: (wx: number, wy: number) => void;
+  /** включить / выключить наклон карты (3D) */
+  set3d: (on: boolean) => void;
+  /** карта нарисована — можно «опрокинуть» её в наклон */
+  arm: () => void;
 }
 interface FxPts { water: [number, number][]; forest: [number, number][]; smokeB: [number, number][]; smokeT: [number, number][] }
 const NO_TILES: string[] = [];
@@ -222,6 +307,12 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const timer = useRef<number | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const horizonRef = useRef<HTMLDivElement>(null);
+  const standEls = useRef(new Map<PlaceId, HTMLDivElement>());
+  const placeRef = useRef<() => void>(() => {});
+  const [tilt3d, setTilt3d] = useState(readTilt);
   const worldRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fallRef = useRef<HTMLCanvasElement>(null);
@@ -326,12 +417,19 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
   /* ---------- камера, ввод и холст эффектов ---------- */
   useEffect(() => {
-    const root = rootRef.current!, world = worldRef.current!, canvas = canvasRef.current!, pts = ptsRef.current;
+    const root = rootRef.current!, view = viewRef.current!, stage = stageRef.current!, horizon = horizonRef.current, world = worldRef.current!, canvas = canvasRef.current!, pts = ptsRef.current;
     /* контекст может не создаться (нет памяти / слишком большой холст). Раньше на этом падал весь кадр:
        карта оставалась чёрной. Теперь эффекты просто отключаются, а карта, камера и точки работают. */
     const ctx = canvas.getContext('2d');
     const c: Cam = { tx: 0, ty: 0, k: 1, kt: 1, vx: 0, vy: 0, ax: 0, ay: 0, wx: 0, wy: 0, zoomActive: false, flight: null, cover: 1, kMin: 1, kMax: 3 };
-    let vw = 1, vh = 1, inited = false, raf = 0, last = performance.now(), lastK = -1;
+    /* vw × vh — размер СЦЕНЫ (камера считает всё в её координатах); rw × rh — размер экрана.
+       Без наклона они равны; с наклоном сцена больше экрана (запас под сжатый дальний край — см. tilt.ts). */
+    let vw = 1, vh = 1, rw = 1, rh = 1, inited = false, raf = 0, last = performance.now(), lastK = -1;
+    /* наклон: cur — текущий угол (плавно едет к цели), maxA — полный угол, P — расстояние перспективы.
+       on3d — выбор игрока; dims3d — сцена пока имеет запас (при выключении сжимается только когда карта легла обратно). */
+    const tilt = { cur: 0, maxA: 0, P: 1000, armed: false };
+    let on3d = readTilt(), dims3d = on3d;
+    const D2R = Math.PI / 180;
     /* Позиция камеры, с которой рисуется кадр: translate слоя карты притянут к физическому пикселю. Дробный сдвиг у масштабированного слоя
        заставляет видеокарту каждый кадр пересэмплировать текстуру карты — мелкие детали и подписи «плывут» и мерцают, пока камера едет.
        Холст эффектов считает от тех же rx/ry, поэтому частицы не «дрожат» относительно карты. */
@@ -364,21 +462,36 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       if (c.ty > 0) { c.ty = 0; c.vy = 0; } else if (c.ty < minY) { c.ty = minY; c.vy = 0; }
     };
     const resize = () => {
-      vw = root.clientWidth; vh = root.clientHeight; dpr = maxDpr();
-      q = (vw * vh >= 1_100_000 ? 1 : 0.6) * (lvl >= 1 ? 0.5 : 1);
+      rw = root.clientWidth; rh = root.clientHeight; dpr = maxDpr();
+      tilt.P = rh * PERSPECTIVE_K; tilt.maxA = (rw <= 760 ? TILT_DEG_NARROW : TILT_DEG) * D2R;
+      if (dims3d) { const o = overscan(tilt.maxA, tilt.P, rw, rh); vw = Math.ceil(rw * o.ox); vh = Math.ceil(rh * o.oy); } else { vw = rw; vh = rh; }
+      view.style.perspective = `${tilt.P.toFixed(0)}px`;
+      stage.style.width = `${vw}px`; stage.style.height = `${vh}px`; stage.style.left = `${(rw - vw) / 2}px`; stage.style.top = `${(rh - vh) / 2}px`;
+      q = (rw * rh >= 1_100_000 ? 1 : 0.6) * (lvl >= 1 ? 0.5 : 1);
       canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
-      c.cover = Math.max(vw / W, vh / H); c.kMin = c.cover;
+      /* cover — «вписанный в экран вид» (от него считаются полёты камеры и размер значков), kMin — самый дальний вид: сцена должна быть закрыта картой целиком */
+      c.cover = Math.max(rw / W, rh / H); c.kMin = Math.max(vw / W, vh / H);
       /* Предел приближения по разрешению картинки: nativeK — масштаб, при котором один пиксель картинки (3358 px на 1400 единиц мира)
          равен одному физическому пикселю экрана. Дальше увеличивать нельзя — карта начнёт «мылиться». Небольшой запас (×1.1) незаметен глазу;
-         на очень плотных экранах оставляем хотя бы ×1.35 от вписанного вида, чтобы карту всё же можно было рассмотреть. */
+         на очень плотных экранах оставляем хотя бы ×1.25 от самого дальнего вида, чтобы карту всё же можно было рассмотреть. */
       const nativeK = (IMG_W / W) / (window.devicePixelRatio || 1);
       /* Второй предел — «не слишком близко»: на больших экранах предел по резкости (nativeK) пускал камеру почти вдвое ближе вписанного вида, и карта
-         превращалась в крупные куски без общей картины. Теперь ближе чем в MAX_ZOOM раза от вписанного вида камера не подъезжает
-         (но не меньше ×1.25 — чтобы карту всё же можно было рассмотреть на маленьких экранах). */
-      c.kMax = Math.max(c.cover * 1.25, Math.min(nativeK * 1.1, c.cover * MAX_ZOOM));
-      for (const L of PAR) { L.el.style.left = `${-L.tile}px`; L.el.style.top = `${-L.tile}px`; L.el.style.width = `${vw + L.tile}px`; L.el.style.height = `${vh + L.tile}px`; }
-      if (!inited) { inited = true; c.k = c.kt = c.cover; c.tx = (vw - W * c.k) / 2; c.ty = (vh - H * c.k) / 2; }
+         превращалась в крупные куски без общей картины. Теперь ближе чем в MAX_ZOOM раза от самого дальнего вида камера не подъезжает. */
+      c.kMax = Math.max(c.kMin * 1.25, Math.min(nativeK * 1.1, c.kMin * MAX_ZOOM));
+      for (const L of PAR) { L.el.style.left = `${-L.tile}px`; L.el.style.top = `${-L.tile}px`; L.el.style.width = `${rw + L.tile}px`; L.el.style.height = `${rh + L.tile}px`; }
+      if (!inited) { inited = true; c.k = c.kt = c.kMin; c.tx = (vw - W * c.k) / 2; c.ty = (vh - H * c.k) / 2; }
       c.k = clampK(c.k); c.kt = clampK(c.kt); clampPos();
+    };
+    /** пересчитать размеры, оставив в центре экрана ту же точку мира (включение / выключение 3D меняет размер сцены) */
+    const reframe = () => {
+      const wcx = (vw / 2 - c.tx) / c.k, wcy = (vh / 2 - c.ty) / c.k;
+      resize();
+      c.tx = vw / 2 - wcx * c.k; c.ty = vh / 2 - wcy * c.k; clampPos();
+    };
+    /** экранная точка → точка сцены (обратная проекция наклона): по ней считаются перетаскивание и зум */
+    const toStage = (cx: number, cy: number) => {
+      const r = root.getBoundingClientRect(), p = unproject(cx - r.left - rw / 2, cy - r.top - rh / 2, tilt.cur, tilt.P);
+      return { x: p.u + vw / 2, y: p.v + vh / 2 };
     };
     const setLvl = () => {
       root.classList.toggle('fx1', lvl >= 1); root.classList.toggle('fx2', lvl >= 2);
@@ -403,6 +516,17 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         c.flight = null; c.zoomActive = false; c.vx = c.vy = 0;
         c.tx = vw / 2 - wx * c.k; c.ty = vh / 2 - wy * c.k; clampPos();
       },
+      set3d(on) {
+        if (on === on3d) return;
+        on3d = on; c.flight = null; c.zoomActive = false; c.vx = c.vy = 0;
+        if (on && !dims3d) { dims3d = true; reframe(); }
+        tilt.armed = true; // при выключении сцена сожмётся в frame(), когда карта уже легла
+      },
+      arm() {
+        tilt.armed = true;
+        // «меньше движения» в системе: без плавного наклона — карта сразу ложится как надо
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { tilt.cur = on3d ? tilt.maxA : 0; applyTilt(); }
+      },
     };
 
     /* --- ввод: перетаскивание, инерция, колесо, щипок, клавиши --- */
@@ -414,9 +538,10 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
     const onDown = (e: PointerEvent) => {
       if ((e.pointerType === 'mouse' && e.button !== 0) || inUi(e.target)) return;
-      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const P0 = toStage(e.clientX, e.clientY);
+      ptrs.set(e.pointerId, P0);
       stopAuto();
-      if (ptrs.size === 1) { drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, lt: performance.now(), moved: false }; c.vx = c.vy = 0; }
+      if (ptrs.size === 1) { drag = { id: e.pointerId, sx: P0.x, sy: P0.y, lx: P0.x, ly: P0.y, lt: performance.now(), moved: false }; c.vx = c.vy = 0; }
       else if (ptrs.size === 2) {
         const [a, b] = [...ptrs.values()]; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, k0: c.k, wx: (mx - c.tx) / c.k, wy: (my - c.ty) / c.k };
@@ -426,7 +551,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     };
     const onMove = (e: PointerEvent) => {
       if (!ptrs.has(e.pointerId)) return;
-      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const P1 = toStage(e.clientX, e.clientY);
+      ptrs.set(e.pointerId, P1);
       if (pinch && ptrs.size >= 2) {
         const [a, b] = [...ptrs.values()]; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         c.k = c.kt = clampK(pinch.k0 * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0));
@@ -434,16 +560,16 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       }
       if (drag && drag.id === e.pointerId) {
         const now = performance.now();
-        if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) {
+        if (!drag.moved && Math.hypot(P1.x - drag.sx, P1.y - drag.sy) > 5) {
           drag.moved = true; root.classList.add('drag'); markTouched();
           try { root.setPointerCapture(e.pointerId); } catch { /* noop */ }
         }
         if (drag.moved) {
-          const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly, dtm = Math.max(0.008, (now - drag.lt) / 1000);
+          const dx = P1.x - drag.lx, dy = P1.y - drag.ly, dtm = Math.max(0.008, (now - drag.lt) / 1000);
           c.tx += dx; c.ty += dy; c.vx = c.vx * 0.55 + (dx / dtm) * 0.45; c.vy = c.vy * 0.55 + (dy / dtm) * 0.45;
           clampPos(); justDragged.current = true;
         }
-        drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = now;
+        drag.lx = P1.x; drag.ly = P1.y; drag.lt = now;
       }
     };
     const onUp = (e: PointerEvent) => {
@@ -462,11 +588,13 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       e.preventDefault(); markTouched();
       const dy = Math.max(-240, Math.min(240, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
       c.flight = null; c.kt = clampK(c.kt * Math.exp(-dy * 0.0017));
-      c.ax = e.clientX; c.ay = e.clientY; c.wx = (c.ax - c.tx) / c.k; c.wy = (c.ay - c.ty) / c.k; c.zoomActive = true;
+      const A = toStage(e.clientX, e.clientY);
+      c.ax = A.x; c.ay = A.y; c.wx = (c.ax - c.tx) / c.k; c.wy = (c.ay - c.ty) / c.k; c.zoomActive = true;
     };
     const onDbl = (e: MouseEvent) => {
       if (inUi(e.target) || (e.target as HTMLElement).closest('button')) return;
-      c.flight = null; c.kt = clampK(c.kt * 1.5); c.ax = e.clientX; c.ay = e.clientY; c.wx = (c.ax - c.tx) / c.k; c.wy = (c.ay - c.ty) / c.k; c.zoomActive = true; markTouched();
+      const A = toStage(e.clientX, e.clientY);
+      c.flight = null; c.kt = clampK(c.kt * 1.5); c.ax = A.x; c.ay = A.y; c.wx = (c.ax - c.tx) / c.k; c.wy = (c.ay - c.ty) / c.k; c.zoomActive = true; markTouched();
     };
     const keys = new Set<string>();
     const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -625,6 +753,40 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       if (fall && X(FALL.x + FALL.w) > 0 && X(FALL.x) < vw && Y(FALL.y + FALL.h) > 0 && Y(FALL.y) < vh) fall(t, dt);
     };
 
+    /* --- наклон: плавно едет к цели; сцена, значки и дымка на горизонте обновляются только пока угол меняется --- */
+    const applyTilt = () => {
+      const deg = (tilt.cur / D2R).toFixed(3), on = tilt.cur > 0.0004;
+      stage.style.transform = on ? `rotateX(${deg}deg)` : 'none';
+      if (horizon) horizon.style.opacity = (tilt.maxA ? Math.min(1, tilt.cur / tilt.maxA) : 0).toFixed(3);
+      root.classList.toggle('tilted', on);
+    };
+    const stepTilt = (dt: number) => {
+      if (!tilt.armed) return;
+      const goal = on3d ? tilt.maxA : 0;
+      if (tilt.cur === goal) return;
+      tilt.cur += (goal - tilt.cur) * (1 - Math.exp(-dt * 3.2));
+      if (Math.abs(goal - tilt.cur) < 0.0006) {
+        tilt.cur = goal;
+        if (!on3d && dims3d) { dims3d = false; reframe(); } // карта легла: сцене больше не нужен запас
+      }
+      applyTilt();
+    };
+
+    /* Знаки мест стоят над картой лицом к игроку: берём точку на сцене, проецируем на экран (как это сделает CSS для самой карты)
+       и ставим знак туда, с масштабом перспективы — дальние чуть меньше, ближние чуть больше. Размер от зума — как раньше: корень от приближения. */
+    const dpr0 = () => window.devicePixelRatio || 1;
+    const placeStands = () => {
+      const zs = Math.sqrt(c.k / c.cover);
+      for (const [id, el] of standEls.current) {
+        const pt = POINTS[id];
+        const p = project(rx + pt.x * c.k - vw / 2, ry + pt.y * c.k - vh / 2, tilt.cur, tilt.P);
+        const x = Math.round((rw / 2 + p.x) * dpr0()) / dpr0(), y = Math.round((rh / 2 + p.y) * dpr0()) / dpr0();
+        el.style.transform = `translate3d(${x}px,${y}px,0) scale(${(zs * p.s).toFixed(3)})`;
+        el.style.zIndex = String(2000 + Math.round(y)); // ближние (ниже на экране) — поверх дальних
+      }
+    };
+    placeRef.current = placeStands;
+
     /* --- главный цикл --- */
     const rect = miniRectRef.current!;
     const frame = (now: number) => {
@@ -656,6 +818,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       } else if (!drag?.moved && !pinch && (Math.abs(c.vx) > 2 || Math.abs(c.vy) > 2)) {
         c.tx += c.vx * dt; c.ty += c.vy * dt; const damp = Math.exp(-dt * 3.6); c.vx *= damp; c.vy *= damp;
       }
+      stepTilt(dt);
       clampPos();
 
       const dprS = window.devicePixelRatio || 1;
@@ -672,16 +835,25 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
       world.style.transform = `translate3d(${rx.toFixed(2)}px,${ry.toFixed(2)}px,0) scale(${c.k.toFixed(4)})`;
       if (c.k !== lastK) { lastK = c.k; pts?.style.setProperty('--ms', (Math.pow(c.k / c.cover, 0.5) / c.k).toFixed(4)); }
-      // рамка на миникарте: пишем только когда она реально сдвинулась (раньше — четыре стиля каждый кадр, даже когда камера стоит)
-      const mk = `${rx.toFixed(1)}|${ry.toFixed(1)}|${c.k.toFixed(4)}|${vw}|${vh}`;
+      placeStands();
+      // рамка на миникарте: пишем только когда она реально сдвинулась (раньше — четыре стиля каждый кадр, даже когда камера стоит).
+      // Под наклоном видимая область — трапеция: рисуем её габарит (четыре угла экрана → точки мира)
+      const mk = `${rx.toFixed(1)}|${ry.toFixed(1)}|${c.k.toFixed(4)}|${rw}|${rh}|${tilt.cur.toFixed(4)}`;
       if (mk !== miniKey) {
         miniKey = mk;
-        rect.style.left = `${(-rx / (W * c.k)) * 100}%`; rect.style.top = `${(-ry / (H * c.k)) * 100}%`;
-        rect.style.width = `${(vw / (W * c.k)) * 100}%`; rect.style.height = `${(vh / (H * c.k)) * 100}%`;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const [ax, ay] of [[-rw / 2, -rh / 2], [rw / 2, -rh / 2], [-rw / 2, rh / 2], [rw / 2, rh / 2]]) {
+          const p = unproject(ax, ay, tilt.cur, tilt.P), wx = (p.u + vw / 2 - rx) / c.k, wy = (p.v + vh / 2 - ry) / c.k;
+          x0 = Math.min(x0, wx); x1 = Math.max(x1, wx); y0 = Math.min(y0, wy); y1 = Math.max(y1, wy);
+        }
+        x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1);
+        rect.style.left = `${(x0 / W) * 100}%`; rect.style.top = `${(y0 / H) * 100}%`;
+        rect.style.width = `${((x1 - x0) / W) * 100}%`; rect.style.height = `${((y1 - y0) / H) * 100}%`;
       }
       for (const L of PAR) L.el.style.transform = `translate3d(${mod(rx * L.par + t * L.sx, L.tile).toFixed(1)}px,${mod(ry * L.par + t * L.sy, L.tile).toFixed(1)}px,0)`;
       if (!pausedRef.current) drawFx(t, dt); // пока поверх карты открыто окно, эффекты под ним не рисуем
     };
+    applyTilt();
     raf = requestAnimationFrame(frame);
 
     let dead = false;
@@ -719,7 +891,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     if (!loaded) return;
     const f = introFocus(readMap());
     const id = window.setTimeout(() => api.current?.flyTo(f.x, f.y, f.k, 0.5, 0.5, 0.9), 250);
-    return () => window.clearTimeout(id);
+    const id2 = window.setTimeout(() => api.current?.arm(), 500); // вместе с подлётом камеры карта плавно «ложится» в наклон
+    return () => { window.clearTimeout(id); window.clearTimeout(id2); };
   }, [loaded]);
 
   /* Esc: закрыть карточку, иначе назад */
@@ -759,6 +932,11 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     setSel(null); setDlg(null); setXfer({ step: 'from' });
     api.current?.flyTo(520, 420, 1.45, 0.5, 0.5, 1.6); // обзор сразу обоих градов
   };
+  /** ref знака места: элемент попадает в список, который ведёт кадр камеры, и сразу встаёт на своё место */
+  const regStand = (id: PlaceId) => (el: HTMLDivElement | null) => {
+    if (el) { standEls.current.set(id, el); placeRef.current(); } else standEls.current.delete(id);
+  };
+  const toggle3d = () => { const v = !tilt3d; setTilt3d(v); writeTilt(v); api.current?.set3d(v); };
   const select = (id: PlaceId) => {
     if (naming) return;
     if (xfer) { pickTransfer(id); return; }
@@ -846,6 +1024,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       onClick={e => { if (justDragged.current) return; if ((e.target as HTMLElement).closest('button,[data-ui],.wm-label')) return; setSel(null); }}
     >
       <SvgDefs />
+      {/* сцена: карта + холст эффектов лежат на одной плоскости, и она наклоняется целиком (перспектива — на .wm-view; см. worldmap/tilt.ts) */}
+      <div ref={viewRef} className="wm-view"><div ref={stageRef} className="wm-stage">
       <div ref={worldRef} className="wm-world" style={{ backgroundImage: `url(${URLS.mini})` }}>
         {/* три ступени: HD → средняя → мини; если HD не декодировалась (слабый телефон/старый браузер), карта всё равно будет */}
         <img ref={imgRef} className={`wm-img ${imgReady ? 'on' : ''}`} src={imgSrc} alt={_t('Карта земель Велеса')} draggable={false} decoding="async"
@@ -892,18 +1072,26 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
             а не всего мира с дымкой, завесой и масками — именно это давало рывки при приближении */}
         <div ref={ptsRef} className="wm-pts">
           {visible.map(pl => <div key={pl.id} className={`wm-pool ${pl.state}`} style={{ left: POINTS[pl.id].x, top: POINTS[pl.id].y }} />)}
-          {visible.map(pl => <Marker key={pl.id} p={POINTS[pl.id]} place={pl} fresh={fresh(pl.id)} selected={sel === pl.id} xfer={xferOf(pl)} onClick={() => select(pl.id)} />)}
+          {visible.map(pl => <Ground key={pl.id} p={POINTS[pl.id]} place={pl} fresh={fresh(pl.id)} xfer={xferOf(pl)} />)}
         </div>
       </div>
+      <canvas ref={canvasRef} className="wm-fx" />
+      </div></div>
 
       {/* экранные слои */}
-      <canvas ref={canvasRef} className="wm-fx" />
       {/* маска-виньетка — на неподвижной обёртке: раньше она лежала на самом движущемся слое и на каждом обороте плитки (mod) «перепрыгивала» на 900–1500 px */}
       <div className="wm-parbox n1"><div ref={par1} className="wm-par" style={{ backgroundImage: tex?.top[1] ? `url(${tex.top[1]})` : undefined, backgroundSize: '900px 900px', opacity: 0.11 }} /></div>
       <div className="wm-parbox n1"><div ref={par2} className="wm-par" style={{ backgroundImage: tex?.bottom[2] ? `url(${tex.bottom[2]})` : undefined, backgroundSize: '1500px 1500px', opacity: 0.08 }} /></div>
       <div className="wm-sun" />
       <div className="wm-rays" />
       <div className="wm-grade" />
+      {/* дымка у горизонта: дальний край наклонённой карты тонет в тумане (виден только в 3D) */}
+      <div ref={horizonRef} className="wm-horizon" />
+      {/* знаки и подписи мест: стоят над картой (не наклоняются), положение пишет кадр камеры */}
+      <div className="wm-stands">
+        <EmblemDefs />
+        {visible.map(pl => <Stand key={pl.id} place={pl} fresh={fresh(pl.id)} selected={sel === pl.id} xfer={xferOf(pl)} onClick={() => select(pl.id)} reg={regStand(pl.id)} />)}
+      </div>
 
       {/* интерфейс */}
       <button data-ui className="wm-ui wm-btn wm-back" onClick={onBack}><kbd>Esc</kbd>  {_t('Назад')}</button>
@@ -917,6 +1105,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         <button className="wm-btn" title={_t('Отдалить (−)')} onClick={() => api.current?.zoomBy(1 / 1.4)}>−</button>
         <button className="wm-btn" title={_t('К землям')} onClick={() => { setSel(null); const f = introFocus(map); api.current?.flyTo(f.x, f.y, f.k); }}>⌂</button>
       </div>
+
+      <button data-ui className={`wm-ui wm-btn wm-3d ${tilt3d ? 'on' : ''} ${card ? 'hide' : ''}`} title={tilt3d ? _t('Плоская карта') : _t('Объёмная карта (3D)')} aria-pressed={tilt3d} onClick={toggle3d}>3D</button>
 
       <div data-ui className="wm-ui wm-nav">
         {visible.map(p => <button key={p.id} className={`wm-btn ${p.state}`} onClick={() => select(p.id)}><i />{p.name}</button>)}

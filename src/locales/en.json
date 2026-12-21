@@ -1434,6 +1434,8 @@
  "Приблизить (+)": "Zoom in (+)",
  "Отдалить (−)": "Zoom out (−)",
  "К землям": "To the lands",
+ "Плоская карта": "Flat map",
+ "Объёмная карта (3D)": "Tilted 3D map",
  "Зажмите кнопку мыши и тяните карту · Колесо — масштаб · WASD — движение": "Hold the mouse button and drag the map · Wheel — zoom · WASD — move",
  "⏳ Дорога займёт год: перед входом пройдёт «Конец года», и вы увидите, как изменились грады.": "⏳ The trip will take a year: before you enter, “End of Year” will pass, and you will see how the towns have changed.",
  "Путь закрыт": "Path closed",

@@ -253,7 +253,7 @@ function EventCardView({ g, ev }: { g: Game; ev: GameEvent }) {
           const can = !o.need || g.canAfford(o.need);
           return (
             <button key={i} className={`btn !justify-between !items-start text-left !py-2 ${can ? '' : 'off'}`} onClick={() => resolveEvent(g, ev, i)}>
-              <span><b className="text-sm">{o.label}</b>{o.sub && <span className="block text-[11px] font-normal text-slate-300 leading-snug">{o.sub}</span>}</span>
+              <span className="font-title"><b className="text-[18px] leading-tight font-normal tracking-wide">{o.label}</b>{o.sub && <span className="block text-[13.5px] font-normal text-slate-300 leading-snug">{o.sub}</span>}</span>
               {o.need && <CostRow cost={o.need} g={g} />}
             </button>
           );

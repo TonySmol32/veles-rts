@@ -92,64 +92,95 @@
 @keyframes wm-pool { from { opacity: .55; transform: scale(.88); } to { opacity: 1; transform: scale(1.1); } }
 @keyframes wm-pool-in { from { opacity: 0; } }
 
-/* --- точки --- */
-.wm-pts { position: absolute; inset: 0; pointer-events: none; }
-.wm-pt { --m: 46px; position: absolute; width: 0; height: 0; z-index: 5; pointer-events: auto; }
-.wm-pt.landmark { --m: 37px; } /* значки городов и вех — на ≈ 18% меньше прежних (56 / 44 px) */
-.wm-pt-in { position: absolute; left: 0; top: 0; transform: scale(var(--ms)); transform-origin: 0 0; }
-.wm-hit { position: absolute; left: calc(var(--m) * -.5); top: calc(var(--m) * -.5); width: var(--m); height: var(--m); padding: 0; border: 0; background: none; cursor: pointer; transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
-.wm-hit:hover, .wm-pt.sel .wm-hit { transform: scale(1.16); }
-.wm-hit:focus-visible { outline: 2px solid #f0c050; outline-offset: 4px; border-radius: 6px; }
-.wm-dia { position: absolute; inset: 14%; transform: rotate(45deg); border-radius: 12%; border: 2.5px solid #f1cf86;
-  box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 4px 12px rgba(0, 0, 0, .7), inset 0 0 8px rgba(0, 0, 0, .5); display: grid; place-items: center; transition: box-shadow .3s, filter .3s; }
-.wm-dia-in { transform: rotate(-45deg); display: grid; place-items: center; width: 100%; height: 100%; }
-.wm-glyph { width: 72%; height: 72%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .7)); }
-.wm-q { font-family: 'Podkova', Georgia, serif; font-size: 22px; font-weight: 800; line-height: 1; }
-.wm-pt.settled .wm-dia { background: linear-gradient(145deg, #cc3f33, #6a0f0c); color: #ffe7b0; animation: wm-settled 3s ease-in-out infinite alternate; }
-.wm-pt.open .wm-dia { background: linear-gradient(145deg, #4a3a22, #1a1209); color: #f6d985; border-color: #e8c26a; animation: wm-open 2.4s ease-in-out infinite; }
-.wm-pt.locked .wm-dia { background: linear-gradient(145deg, #3a3a52, #14141f); color: #d6d2f0; border-color: #a7a3c8; animation: wm-locked 4s ease-in-out infinite alternate; }
-.wm-pt.known .wm-dia { transform: none; border-radius: 50%; inset: 10%; background: linear-gradient(145deg, #315468, #0f1e29); color: #d4f0fa; border-color: #a5d4e4; animation: wm-known 4s ease-in-out infinite alternate; }
-.wm-pt.known .wm-dia-in { transform: none; }
-.wm-hit:hover .wm-dia, .wm-pt.sel .wm-dia { filter: brightness(1.25); }
-@keyframes wm-open { 0%, 100% { box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 0 8px 0 rgba(255, 200, 90, .35), 0 4px 12px rgba(0, 0, 0, .7); } 50% { box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 0 26px 7px rgba(255, 200, 90, .85), 0 4px 12px rgba(0, 0, 0, .7); } }
-@keyframes wm-settled { from { box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 0 10px 1px rgba(255, 110, 70, .4), 0 4px 12px rgba(0, 0, 0, .7); } to { box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 0 24px 6px rgba(255, 120, 70, .75), 0 4px 12px rgba(0, 0, 0, .7); } }
-@keyframes wm-locked { from { box-shadow: 0 0 0 2px rgba(10, 10, 20, .9), 0 0 8px 0 rgba(170, 150, 255, .3), 0 4px 12px rgba(0, 0, 0, .7); } to { box-shadow: 0 0 0 2px rgba(10, 10, 20, .9), 0 0 22px 5px rgba(170, 150, 255, .65), 0 4px 12px rgba(0, 0, 0, .7); } }
-@keyframes wm-known { from { box-shadow: 0 0 0 2px rgba(6, 14, 20, .9), 0 0 8px 0 rgba(130, 220, 240, .3), 0 4px 12px rgba(0, 0, 0, .7); } to { box-shadow: 0 0 0 2px rgba(6, 14, 20, .9), 0 0 20px 5px rgba(130, 220, 240, .6), 0 4px 12px rgba(0, 0, 0, .7); } }
-.wm-ring { position: absolute; inset: 8%; border-radius: 50%; border: 2px solid rgba(255, 210, 120, .75); opacity: 0; pointer-events: none; animation: wm-ring 3.6s ease-out infinite; }
-.wm-ring.r2 { animation-delay: 1.8s; }
-.wm-pt.settled .wm-ring { border-color: rgba(255, 120, 90, .65); animation-duration: 5s; }
-.wm-pt.settled .wm-ring.r2 { animation-delay: 2.5s; }
-.wm-pt.locked .wm-ring { border-color: rgba(180, 176, 235, .55); animation-duration: 5.5s; }
-.wm-pt.known .wm-ring { border-color: rgba(150, 225, 240, .55); animation-duration: 5.5s; }
-@keyframes wm-ring { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(2.9); opacity: 0; } }
+/* --- 3D: сцена и перспектива ---
+   .wm-view держит перспективу (точное расстояние пишет JS), .wm-stage — плоскость карты; наклоняется целиком (rotateX), вместе с холстом эффектов.
+   Размер сцены больше экрана: дальний край после наклона сжимается, запас прячет пустоту (см. worldmap/tilt.ts). */
+.wm-view { position: absolute; inset: 0; overflow: hidden; perspective: 1600px; }
+.wm-stage { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; }
+/* дымка у горизонта: дальний край карты растворяется в тумане — глубина и скрытые швы; проявляется по мере наклона (прозрачность пишет JS) */
+.wm-horizon { position: absolute; left: 0; right: 0; top: 0; height: 34%; pointer-events: none; opacity: 0;
+  background: linear-gradient(180deg, rgba(8, 18, 30, .9) 0%, rgba(20, 40, 62, .62) 24%, rgba(52, 82, 110, .3) 56%, rgba(86, 116, 144, .1) 82%, rgba(86, 116, 144, 0) 100%); }
 
-.wm-label { position: absolute; left: 0; top: calc(var(--m) * .68); transform: translateX(var(--lx, -50%)); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
-  padding: 5px 20px 6px; white-space: nowrap; font-size: 17px; letter-spacing: .06em; color: #f8e9c4;
+/* --- места ---
+   Каждое место — две части: «печать» на земле (.wm-ground, внутри карты — наклоняется вместе с ней и становится эллипсом)
+   и знак над ней (.wm-stand, в слое .wm-stands поверх карты — стоит лицом к игроку; позицию и масштаб пишет кадр камеры). */
+.wm-pts { position: absolute; inset: 0; pointer-events: none; }
+.wm-ground { --m: 46px; --c1: #f1cf86; --c2: rgba(255, 120, 70, .75); position: absolute; width: 0; height: 0; z-index: 5; pointer-events: none; }
+.wm-ground.landmark { --m: 38px; }
+.wm-ground.open { --c2: rgba(255, 200, 90, .8); }
+.wm-ground.locked { --c1: #c3bfe9; --c2: rgba(170, 150, 255, .65); }
+.wm-ground.known { --c1: #b4e4f0; --c2: rgba(130, 220, 240, .65); }
+.wm-ground-in { position: absolute; left: 0; top: 0; transform: scale(var(--ms)); transform-origin: 0 0; }
+/* печать: тёмное пятно, золотое кольцо, медленно вращающийся пунктир и огонёк в центре */
+.wm-seal { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--c1);
+  background: radial-gradient(circle, rgba(8, 3, 2, .72) 0%, rgba(8, 3, 2, .44) 55%, rgba(8, 3, 2, .06) 100%); box-shadow: 0 0 0 1px rgba(10, 4, 2, .7), 0 0 12px 1px var(--c2); }
+.wm-seal::before { content: ''; position: absolute; inset: 3.5px; border-radius: 50%; border: 1px dashed var(--c1); opacity: .75; animation: wm-spin 22s linear infinite; }
+.wm-seal::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--c1); box-shadow: 0 0 6px 1px var(--c2); }
+@keyframes wm-spin { to { transform: rotate(360deg); } }
+.wm-ground.fresh .wm-seal { animation: wm-seal-in 1.4s cubic-bezier(.2, .9, .25, 1) .35s both; }
+@keyframes wm-seal-in { 0% { transform: scale(2.8); opacity: 0; } 55% { transform: scale(.85); opacity: 1; } 78% { transform: scale(1.08); } 100% { transform: scale(1); } }
+/* круги по земле: расходятся от места и гаснут */
+.wm-ring { position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--c2); opacity: 0; pointer-events: none; animation: wm-ring 3.6s ease-out infinite; }
+.wm-ring.r2 { animation-delay: 1.8s; }
+.wm-ground.settled .wm-ring { animation-duration: 5s; }
+.wm-ground.settled .wm-ring.r2 { animation-delay: 2.5s; }
+.wm-ground.locked .wm-ring, .wm-ground.known .wm-ring { animation-duration: 5.5s; }
+@keyframes wm-ring { 0% { transform: scale(.42); opacity: .9; } 100% { transform: scale(2.7); opacity: 0; } }
+/* появление нового места: золотая волна по земле */
+.wm-wave { display: none; position: absolute; left: calc(var(--m) * -3); top: calc(var(--m) * -3); width: calc(var(--m) * 6); height: calc(var(--m) * 6); border-radius: 50%; pointer-events: none;
+  border: 2px solid rgba(255, 214, 130, .9); box-shadow: 0 0 30px 6px rgba(255, 190, 80, .5), inset 0 0 30px 6px rgba(255, 190, 80, .35); }
+.wm-ground.fresh .wm-wave { display: block; animation: wm-wave 2.1s ease-out .45s both; }
+@keyframes wm-wave { 0% { transform: scale(.08); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+.wm-ground.fresh.locked .wm-wave, .wm-ground.fresh.known .wm-wave { border-color: rgba(190, 220, 245, .85); box-shadow: 0 0 30px 6px rgba(150, 190, 240, .45), inset 0 0 30px 6px rgba(150, 190, 240, .3); }
+
+/* знак над землёй: тонкая ножка, гранёный камень в оправе (SVG, см. Emblem в WorldMap.tsx). Начало координат — основание ножки = место на карте */
+.wm-stands { position: absolute; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+.wm-stand { --glow: 255, 110, 70; position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.wm-stand.open { --glow: 255, 196, 84; }
+.wm-stand.locked { --glow: 170, 150, 255; }
+.wm-stand.known { --glow: 130, 220, 240; }
+.wm-stand::before { content: ''; position: absolute; left: -9px; top: -3px; width: 18px; height: 6px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(0, 0, 0, .6), rgba(0, 0, 0, 0) 72%); }
+.wm-hit { position: absolute; left: -18px; top: -46px; width: 36px; height: 50px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; transform-origin: 50% 92%; transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
+.wm-hit:hover, .wm-stand.sel .wm-hit { transform: scale(1.16); }
+.wm-hit:focus-visible { outline: 2px solid #f0c050; outline-offset: 2px; border-radius: 6px; }
+.wm-drop, .wm-bob { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.wm-drop { transform-origin: 50% 90%; }
+.wm-bob { animation: wm-bob 3.6s ease-in-out infinite; }
+.wm-stand.open .wm-bob { animation-duration: 2.8s; }
+@keyframes wm-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+.wm-emb { position: absolute; left: 3px; top: 8.8px; display: block; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)); transition: filter .3s; }
+.wm-hit:hover .wm-emb, .wm-stand.sel .wm-emb { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)) brightness(1.18); }
+/* сияние вокруг камня: мягкое пятно, «дышит» прозрачностью (её считает видеокарта) */
+.wm-glow { position: absolute; left: 18px; top: 22px; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(var(--glow), .5) 0%, rgba(var(--glow), .2) 34%, rgba(var(--glow), 0) 68%); animation: wm-gl 3s ease-in-out infinite alternate; }
+.wm-stand.open .wm-glow { animation-duration: 2.2s; }
+@keyframes wm-gl { from { opacity: .35; } to { opacity: 1; } }
+/* новое место: знак «падает» на карту и пружинит */
+.wm-stand.fresh .wm-drop { animation: wm-drop 1.35s cubic-bezier(.3, .9, .3, 1) .15s both; }
+@keyframes wm-drop {
+  0% { transform: translateY(-150px) scale(1.5); opacity: 0; } 40% { opacity: 1; }
+  62% { transform: translateY(0) scale(.88); } 78% { transform: translateY(-9px) scale(1.05); } 90% { transform: translateY(0) scale(.98); } 100% { transform: none; opacity: 1; }
+}
+
+/* подпись: табличка с золотыми ромбами по бокам; название — древнерусским шрифтом (Monomakh; в «Классическом» режиме — Podkova) */
+.wm-label { position: absolute; left: 0; top: 17px; transform: translateX(var(--lx, -50%)); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; pointer-events: auto;
+  padding: 5px 20px 6px; white-space: nowrap; font-size: 16px; letter-spacing: .04em; color: #f8e9c4;
   background: linear-gradient(180deg, rgba(60, 14, 11, .94), rgba(22, 8, 7, .94)); border: 1px solid rgba(232, 194, 106, .7); border-radius: 3px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 220, 150, .2); text-shadow: 0 1px 2px #000;
   animation: wm-label-in .9s cubic-bezier(.2, .8, .2, 1) both; }
 .wm-label::before, .wm-label::after { content: ''; position: absolute; top: 50%; width: 9px; height: 9px; background: #e8c26a; transform: translateY(-50%) rotate(45deg); box-shadow: 0 0 0 1px #3a0d0a; }
 .wm-label::before { left: -5px; } .wm-label::after { right: -5px; }
-.wm-name { font-weight: 700; }
+.wm-name { font-family: var(--ff-display); font-weight: 400; }
 .wm-sub { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #cdb88a; }
-.wm-pt.locked .wm-label { background: linear-gradient(180deg, rgba(36, 36, 56, .94), rgba(14, 14, 24, .94)); border-color: rgba(176, 172, 222, .65); color: #e2def8; }
-.wm-pt.locked .wm-label::before, .wm-pt.locked .wm-label::after { background: #a7a3c8; }
-.wm-pt.open .wm-label { background: linear-gradient(180deg, rgba(48, 36, 18, .94), rgba(20, 14, 7, .94)); }
-.wm-pt.known .wm-label { font-size: 15px; padding: 4px 16px 5px; background: linear-gradient(180deg, rgba(24, 46, 60, .94), rgba(9, 18, 25, .94)); border-color: rgba(160, 212, 228, .65); color: #e0f4fb; }
-.wm-pt.known .wm-label::before, .wm-pt.known .wm-label::after { background: #a5d4e4; box-shadow: 0 0 0 1px #0a1a24; }
-.wm-pt.known .wm-sub { color: #9cc3d2; }
+.wm-stand.locked .wm-label { background: linear-gradient(180deg, rgba(36, 36, 56, .94), rgba(14, 14, 24, .94)); border-color: rgba(176, 172, 222, .65); color: #e2def8; }
+.wm-stand.locked .wm-label::before, .wm-stand.locked .wm-label::after { background: #a7a3c8; }
+.wm-stand.open .wm-label { background: linear-gradient(180deg, rgba(48, 36, 18, .94), rgba(20, 14, 7, .94)); }
+.wm-stand.known .wm-label { font-size: 15px; padding: 4px 16px 5px; background: linear-gradient(180deg, rgba(24, 46, 60, .94), rgba(9, 18, 25, .94)); border-color: rgba(160, 212, 228, .65); color: #e0f4fb; }
+.wm-stand.known .wm-label::before, .wm-stand.known .wm-label::after { background: #a5d4e4; box-shadow: 0 0 0 1px #0a1a24; }
+.wm-stand.known .wm-sub { color: #9cc3d2; }
 @keyframes wm-label-in { from { opacity: 0; transform: translate(var(--lx, -50%), -8px) scale(.94); } to { opacity: 1; transform: translate(var(--lx, -50%), 0); } }
-.wm-pt.lab-l { --lx: -88%; }
-.wm-pt.fresh .wm-label { animation-delay: 1.1s; }
-
-/* появление новой точки: печать «вдавливается» в карту, расходится золотая волна */
-.wm-pt.fresh .wm-hit { animation: wm-stamp 1.5s cubic-bezier(.2, .9, .25, 1) both; }
-@keyframes wm-stamp { 0% { transform: scale(3.2); opacity: 0; } 55% { transform: scale(.88); opacity: 1; } 75% { transform: scale(1.08); } 100% { transform: scale(1); } }
-.wm-wave { display: none; position: absolute; left: calc(var(--m) * -3); top: calc(var(--m) * -3); width: calc(var(--m) * 6); height: calc(var(--m) * 6); border-radius: 50%; pointer-events: none;
-  border: 2px solid rgba(255, 214, 130, .9); box-shadow: 0 0 30px 6px rgba(255, 190, 80, .5), inset 0 0 30px 6px rgba(255, 190, 80, .35); }
-.wm-pt.fresh .wm-wave { display: block; animation: wm-wave 2.1s ease-out .45s both; }
-@keyframes wm-wave { 0% { transform: scale(.08); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
-.wm-pt.fresh.locked .wm-wave, .wm-pt.fresh.known .wm-wave { border-color: rgba(190, 220, 245, .85); box-shadow: 0 0 30px 6px rgba(150, 190, 240, .45), inset 0 0 30px 6px rgba(150, 190, 240, .3); }
+.wm-stand.lab-l { --lx: -88%; }
+.wm-stand.fresh .wm-label { animation-delay: 1.3s; }
 
 /* --- экранные слои: холст эффектов, параллакс-облака, свет --- */
 .wm-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity 2s ease 1s; }
@@ -360,22 +391,15 @@
    • то, что раньше перерисовывалось на CPU каждый кадр (box-shadow в @keyframes, drop-shadow у бегущих штрихов тропы, размытие под окнами),
      заменено анимацией прозрачности — её считает видеокарта, без перерисовки.
    =================================================================== */
-.wm-root.frozen .wm-world, .wm-root.frozen .wm-world *, .wm-root.frozen .wm-par, .wm-root.frozen .wm-sun, .wm-root.frozen .wm-rays { animation-play-state: paused !important; }
+.wm-root.frozen .wm-world, .wm-root.frozen .wm-world *, .wm-root.frozen .wm-bob, .wm-root.frozen .wm-glow, .wm-root.frozen .wm-par, .wm-root.frozen .wm-sun, .wm-root.frozen .wm-rays { animation-play-state: paused !important; }
 .wm-modal-bg, .wm-modal-bg .vm-modal { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .wm-tre-head { backdrop-filter: none; }
 .wm-road-line { filter: none; animation: wm-march 1.4s steps(14) infinite; }
-.wm-pt .wm-dia { animation: none !important; }
-.wm-dia::after { content: ''; position: absolute; inset: -3px; border-radius: inherit; pointer-events: none; opacity: .25; animation: wm-glow 3s ease-in-out infinite alternate; }
-.wm-pt.settled .wm-dia::after { box-shadow: 0 0 24px 6px rgba(255, 120, 70, .8); }
-.wm-pt.open .wm-dia::after { box-shadow: 0 0 26px 7px rgba(255, 200, 90, .9); animation-duration: 2.4s; }
-.wm-pt.locked .wm-dia::after { box-shadow: 0 0 22px 5px rgba(170, 150, 255, .7); animation-duration: 4s; }
-.wm-pt.known .wm-dia::after { box-shadow: 0 0 20px 5px rgba(130, 220, 240, .65); animation-duration: 4s; }
-@keyframes wm-glow { from { opacity: .2; } to { opacity: 1; } }
 .fx1 .wm-sun, .fx1 .wm-rays, .fx1 .wm-shadows, .fx1 .wm-parbox, .fx1 .wm-water.breath { display: none; }
 .fx1 .wm-pool { animation: none; }
 .fx2 .wm-mist, .fx2 .wm-veil-haze, .fx2 .wm-water.ripA, .fx2 .wm-water.ripB { display: none; }
 .fx2 .wm-pool { mix-blend-mode: normal; opacity: .5; }
-.fx2 .wm-road-glow2, .fx2 .wm-ring, .fx2 .wm-dia::after { animation: none; }
+.fx2 .wm-road-glow2, .fx2 .wm-ring, .fx2 .wm-bob, .fx2 .wm-glow, .fx2 .wm-seal::before { animation: none; }
 
 /* ===================================================================
    ОКНО ГРАДА (вместо карточки + отдельных «Дел града»)
@@ -438,12 +462,12 @@
 .wm-xb-txt b { font-size: 16px; color: #f8e9c4; }
 .wm-xb-txt em { font-style: normal; color: #ffd49a; }
 .wm-xbanner kbd { font: 11px 'Philosopher', serif; margin-left: 4px; padding: 1px 5px; border: 1px solid rgba(232, 194, 106, .5); border-radius: 3px; }
-.xfer-on .wm-pt.xf-dim { opacity: .35; filter: grayscale(.6); }
-.xfer-on .wm-pt.xf-dst .wm-dia { border-color: #a8e8b0; }
-.xfer-on .wm-pt.xf-dst .wm-dia::after { box-shadow: 0 0 26px 8px rgba(140, 230, 150, .9); animation-duration: 1s; }
-.xfer-on .wm-pt.xf-dst .wm-ring { border-color: rgba(140, 230, 150, .95); animation-duration: 1.7s; }
-.xfer-on .wm-pt.xf-from .wm-dia { border-color: #ffe7a8; }
-.xfer-on .wm-pt.xf-from .wm-label { border-color: #ffe7a8; }
+.xfer-on .wm-stand.xf-dim, .xfer-on .wm-ground.xf-dim { opacity: .35; filter: grayscale(.6); }
+.xfer-on .wm-stand.xf-dst .wm-glow { background: radial-gradient(circle, rgba(140, 230, 150, .85) 0%, rgba(140, 230, 150, .3) 36%, rgba(140, 230, 150, 0) 68%); animation-duration: 1s; }
+.xfer-on .wm-ground.xf-dst { --c1: #a8e8b0; --c2: rgba(140, 230, 150, .95); }
+.xfer-on .wm-ground.xf-dst .wm-ring { animation-duration: 1.7s; }
+.xfer-on .wm-ground.xf-from { --c1: #ffe7a8; }
+.xfer-on .wm-stand.xf-from .wm-label { border-color: #ffe7a8; }
 @media (max-width: 760px) { .wm-xbanner { top: 62px; gap: 8px; padding: 8px 10px; } .wm-xb-ico { display: none; } .wm-xb-txt { font-size: 12.5px; } .wm-send-route { grid-template-columns: 1fr; } .wm-swap { justify-self: center; transform: rotate(90deg); } }
 
 /* пока открывается новое место (камера летит, туман расступается), фоновые слои стоят: дымка, рябь, тени облаков и бегущие штрихи троп — их кадры не нужны, а сил хватает на главное */
@@ -549,3 +573,26 @@
   opacity: 0 !important; visibility: hidden; transition: opacity .22s ease, visibility 0s linear .22s;
 }
 .wm-root.cam .wm-road-line, .wm-root.cam .wm-road-glow2 { animation-play-state: paused; }
+
+/* ===================================================================
+   ДРЕВНЕРУССКИЕ ШРИФТЫ на карте
+   Названия градов и кнопки действий набраны «по роли», а не по имени гарнитуры (см. src/fonts.ts):
+     --ff-display — Monomakh (устав): названия градов и мест;
+     --ff-head    — Ponomar (полуустав): кнопки действий, заголовки окон.
+   В «Стандартном» и «Старинном» режимах это древнерусские начертания, в «Классическом» — Podkova / Philosopher.
+   =================================================================== */
+.wm-name, .wm-nav .wm-btn, .wm-tre-table td.nm, .wm-xroute-end b { font-family: var(--ff-display); font-weight: 400; }
+.wm-nav .wm-btn { font-size: 14.5px; letter-spacing: .03em; }
+.wm-tre-table td.nm { font-size: 15.5px; letter-spacing: .02em; }
+/* «Основать град», «Вернуться в град», «Закрыть» и прочие кнопки карточки места */
+.wm-card .wm-btn { font-family: var(--ff-head); font-weight: 400; font-size: 20px; letter-spacing: .04em; }
+.wm-card .wm-btn.primary { padding: 10px 18px 11px; }
+.wm-card .wm-x { font-family: var(--ff-text); font-size: 20px; }
+
+/* ===================================================================
+   3D-КНОПКА и наклон карты
+   =================================================================== */
+.wm-btn.wm-3d { right: 74px; top: 22px; width: 44px; height: 44px; padding: 0; justify-content: center; font-family: var(--ff-display); font-size: 15px; font-weight: 400; letter-spacing: .02em; color: #cdb88a; transition: opacity .3s, filter .2s, transform .2s, border-color .2s; }
+.wm-btn.wm-3d.hide { opacity: 0; pointer-events: none; }
+.wm-btn.wm-3d.on { color: #1b1306; border-color: #f3d98c; background: linear-gradient(180deg, rgba(236, 200, 112, .96), rgba(176, 132, 48, .96)); }
+@media (max-width: 760px) { .wm-btn.wm-3d { top: 226px; right: 10px; } }

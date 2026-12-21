@@ -77,8 +77,9 @@ export function DialogueBox({ who, name, kicker, text, options, bottom = 16, z =
         <div className="mt-2 flex flex-col gap-1.5" style={{ visibility: done ? 'visible' : 'hidden' }}>
           {options.map((o, i) => (
             <button key={i} disabled={o.disabled} onClick={e => { e.stopPropagation(); if (!o.disabled && done) o.onPick(); }}
-              className={`btn !justify-between !items-start text-left !py-1.5 ${o.disabled ? 'off' : ''}`}>
-              <span><b className="text-[14px]">{choice && <span className="text-amber-300/80 mr-1.5">{i + 1}.</span>}{o.label}</b>{choice && o.sub && <span className="block text-[11px] font-normal text-slate-300 leading-snug">{o.sub}</span>}</span>
+              className={`btn dlg-opt !justify-between !items-start text-left !py-1.5 ${o.disabled ? 'off' : ''}`}>
+              {/* ответы — древнерусским шрифтом (роль --ff-head: в «Стандартном» и «Старинном» режимах Ponomar, в «Классическом» — Philosopher) */}
+              <span className="font-title"><b className="text-[20px] leading-tight font-normal tracking-wide">{choice && <span className="text-amber-300/80 mr-1.5">{i + 1}.</span>}{o.label}</b>{choice && o.sub && <span className="block text-[14px] font-normal text-slate-300 leading-snug">{o.sub}</span>}</span>
               {o.cost}
             </button>
           ))}
