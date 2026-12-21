@@ -19,6 +19,8 @@ import { noiseTex, NOISE_CELLS } from './noiseTex';
    ===================================================================== */
 /** «материк» на востоке (только картинка): где начинается подъём суши и насколько далеко за краем карты рисуется лес */
 export const EAST_X1 = 104, EAST_X2 = 132, EXT_X = 140, EXT_Z = 80;
+/** Большая карта (Град у рощи): лес без конца и на севере, и на западе; сколько единиц за западным краем рисуется картинный мир (кратно 16 — границы чанков леса те же) */
+export const EXT_W = 96;
 const open = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
 open.needsUpdate = true;
 export const fogU = {
@@ -30,6 +32,8 @@ export const fogU = {
   fogLum: { value: 1 },
   /** сила облачных теней и тёплого «солнечного» света (0 ночью, 1 днём) */
   cloud: { value: 0 },
+  /** 1 — «материк» со всех сторон (большая карта): край карты не обрамляется тёмной кромкой, а лес/озеро вдали растворяются в дымке; 0 — обучающая карта (море на западе) */
+  mainland: { value: 0 },
 };
 
 /** Патч шейдеров всех материалов сцены (не шейдеров постобработки). */
@@ -41,6 +45,7 @@ export function installFogPatch() {
     shader.uniforms.fogTime = fogU.fogTime;
     shader.uniforms.fogLum = fogU.fogLum;
     shader.uniforms.uCloud = fogU.cloud;
+    shader.uniforms.uMainland = fogU.mainland;
     shader.uniforms.uNoiseT = { value: noiseTex };
     shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace('#include <project_vertex>',
       `#include <project_vertex>
@@ -49,7 +54,7 @@ export function installFogPatch() {
        _wp = instanceMatrix * _wp;
        #endif
        vWPos = (modelMatrix * _wp).xyz;`);
-    shader.fragmentShader = `uniform sampler2D fogTex; uniform vec2 fogSize; uniform float fogTime; uniform float fogLum; uniform float uCloud; uniform sampler2D uNoiseT; varying vec3 vWPos;
+    shader.fragmentShader = `uniform sampler2D fogTex; uniform vec2 fogSize; uniform float fogTime; uniform float fogLum; uniform float uCloud; uniform float uMainland; uniform sampler2D uNoiseT; varying vec3 vWPos;
       float fgH_(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float fgN_(vec2 x){ vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(fgH_(i), fgH_(i + vec2(1.0, 0.0)), f.x), mix(fgH_(i + vec2(0.0, 1.0)), fgH_(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -82,6 +87,13 @@ export function installFogPatch() {
          float eZc_ = smoothstep(${(EXT_Z * 0.42).toFixed(1)}, ${(EXT_Z * 0.97).toFixed(1)}, -zIn_);
          float eE_ = smoothstep(fogSize.x + ${(EXT_X * 0.38).toFixed(1)}, fogSize.x + ${(EXT_X * 0.97).toFixed(1)}, vWPos.x);
          float eK_ = max(eW_, max(mix(eZ_, eZc_, wL_), eE_));
+         if (uMainland > 0.5) {
+           // большая карта: кромки нет ни на севере, ни на юге, ни на западе — картинный мир (лес без конца, озеро) тает в дымке на расстоянии за краем, как на востоке
+           float eN_ = smoothstep(${(EXT_Z * 0.42).toFixed(1)}, ${(EXT_Z * 0.97).toFixed(1)}, -vWPos.z);
+           float eS_ = smoothstep(${(EXT_Z * 0.42).toFixed(1)}, ${(EXT_Z * 0.97).toFixed(1)}, vWPos.z - fogSize.y);
+           float eV_ = smoothstep(${(EXT_W * 0.42).toFixed(1)}, ${(EXT_W * 0.97).toFixed(1)}, -vWPos.x);
+           eK_ = max(max(eN_, eS_), max(eV_, eE_));
+         }
          fs_.b = max(fs_.b, eK_); fs_.g = max(fs_.g, eK_);
          vec3 sc_ = gl_FragColor.rgb * fs_.r;
          if (fs_.b > 0.004) {

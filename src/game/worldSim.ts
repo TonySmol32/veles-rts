@@ -15,7 +15,7 @@
      4. pickHelpSid() — сейчас «Вашей деревне требуется помощь» выбирает деревню по самому короткому запасу еды;
      5. leaveSettlement(): обозы в пути во время долгого пребывания игрока в поселении стоят на месте — двигаются только по «Концу года».
    ===================================================================== */
-import { RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
+import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
 import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { key, readMeta, readSave, type SaveMeta } from './saveStore';
 import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
@@ -40,26 +40,48 @@ export function stateFromMeta(sid: Sid, m: SaveMeta): VState {
 export function readVState(sid: Sid): VState | null { const m = readMeta(sid); return m ? stateFromMeta(sid, m) : null; }
 const armyTotal = (a: Record<string, number>) => Object.values(a).reduce((x, y) => x + y, 0);
 const snapOf = (v: VState): VillageSnap => ({ res: cloneBag(v.res), cap: cloneBag(v.cap), pop: v.pop, army: armyTotal(v.army), housing: v.housing });
-const cloneState = (v: VState): VState => ({ ...v, res: cloneBag(v.res), cap: cloneBag(v.cap), army: { ...v.army }, eco: v.eco ? { ...v.eco, reserve: { ...v.eco.reserve } } : null });
+const cloneState = (v: VState): VState => ({ ...v, res: cloneBag(v.res), cap: cloneBag(v.cap), army: { ...v.army }, eco: v.eco ? { ...v.eco, reserve: { ...v.eco.reserve } } : null, carry: v.carry ? { ...v.carry } : undefined });
 
 /* =====================================================================
    РАСЧЁТ ОДНОГО ОТРЕЗКА ВРЕМЕНИ
+
+   Время идёт короткими шагами (STEP = сутки, не длиннее сезона), в каждом шаге — всё, что в живой игре делает econTick:
+   приход по видам добычи × сезон, еда жителям (зимой ×1.5), серебро дружине, дрова зимой, потолок складов, голод, рост населения.
+   Раньше считался целый сезон одним куском: приход и расход «слипались», склад не мог ни переполниться, ни опустеть посреди сезона,
+   а один плохой сезон давал сразу кучу смертей. Шаг в сутки ближе к игре: еда кончается тогда, когда кончается.
    ===================================================================== */
 export interface SimOut {
   gain: ResBag; spend: ResBag; wasted: ResBag;
   births: number; deaths: number;
   /** сколько природного ресурса взято с земель */
   taken: Record<NatRes, number>;
-  /** валовая добыча (до ограничения запасом земель) — для «на сколько хватит» */
   starved: boolean; cold: boolean;
 }
 const newOut = (): SimOut => ({ gain: zeroBag(), spend: zeroBag(), wasted: zeroBag(), births: 0, deaths: 0, taken: { wood: 0, stone: 0, iron: 0 }, starved: false, cold: false });
+/** шаг расчёта, с: одни игровые сутки */
+export const SIM_STEP = DAY_LEN;
+/** в игре голодающий умирает раз в 14 секунд (game.econTick: starveT) */
+const STARVE_SECS = 14;
+/** в игре новый житель рождается раз в 26 секунд (при множителе роста 1) */
+const GROW_SECS = 26;
 
-/** Один сезон (или его часть): secs секунд в сезоне season (0 весна … 3 зима). Меняет v. */
-function seasonStep(v: VState, season: number, secs: number, out: SimOut): void {
+/** Переживёт ли деревня ближайший год, если в ней станет на extra жителей больше (рост выключен, чтобы не уйти в рекурсию).
+ *  Это и есть условие рождения: летом родился — зимой умер никто не должен. Учитывает потолок складов, зиму, дрова и серебро для дружины. */
+function survivesYear(v: VState, t: number, extra: number): boolean {
+  const w = cloneState(v); w.pop += extra; w.housing = Math.max(w.housing, w.pop);
+  if (w.eco) { w.eco.growth = false; w.eco.eatHead *= 1.06; } // запас прочности 6 %: не растём «впритык» к нулю еды
+  const o = simulate(w, t, t + YEAR_LEN);
+  return !o.starved && o.deaths === 0;
+}
+
+/** Один шаг: secs секунд, начиная с момента календаря t (сезон 0 весна … 3 зима — по нему). Меняет v. */
+function step(v: VState, t: number, secs: number, out: SimOut): void {
   const eco = v.eco; if (!eco || secs <= 0) return;
-  const heads = v.pop, soldiers = armyTotal(v.army), villagers = Math.max(0, heads - soldiers);
-  const eatSeason = eco.eatHead * seasonMulOf('eat', season) * secs; // еды на одного жителя за этот отрезок
+  const season = ((Math.floor(t / SEASON_LEN + 1e-9) % 4) + 4) % 4;
+  const heads = v.pop, soldiers = Math.min(heads, armyTotal(v.army)), villagers = Math.max(0, heads - soldiers);
+  const carry = (v.carry ??= { starve: 0, grow: 0 });
+  const eatRate = eco.eatHead * seasonMulOf('eat', season);   // еды на одного жителя в секунду
+  const eatChunk = eatRate * secs;                              // … за этот шаг
   const pos = zeroBag(), neg = zeroBag();
   for (const r of RES_LIST) {
     for (const k of KINDS) {
@@ -74,7 +96,7 @@ function seasonStep(v: VState, season: number, secs: number, out: SimOut): void 
     if (pos[n] > left) pos[n] = left;
     eco.reserve[n] = left - pos[n]; out.taken[n] += pos[n];
   }
-  neg.food += eatSeason * heads;
+  neg.food += eatChunk * heads;
   neg.silver += eco.silverSoldier * soldiers * secs;
   if (season === 3) neg.wood += eco.fireHead * heads * secs;
   let foodShort = 0;
@@ -87,30 +109,37 @@ function seasonStep(v: VState, season: number, secs: number, out: SimOut): void 
     v.res[id] = end;
     out.gain[id] += pos[id]; out.spend[id] += Math.min(neg[id], before + pos[id]);
   }
-  // голод: тех, кого нечем кормить, больше нет
-  if (foodShort > 0 && eatSeason > 0) {
-    const max = Math.min(Math.max(0, villagers - 1), Math.ceil(villagers * 0.4));
-    const dead = Math.min(max, Math.ceil(foodShort / (eatSeason * 0.5)));
-    if (dead > 0) { v.pop -= dead; out.deaths += dead; out.starved = true; }
-    else out.starved = true;
-  }
-  // рост населения: только пока есть жильё и излишек еды (новый житель должен быть чем-то сыт хотя бы сезон-другой)
-  if (eco.growth && v.pop < v.housing && v.res.food >= 15) {
-    const byTime = Math.floor(secs * seasonMulOf('grow', season) / 26);
-    const surplus = Math.max(0, pos.food - neg.food) + Math.max(0, v.res.food - 60) * 0.5;
-    const byFood = Math.floor(surplus / Math.max(1e-6, eatSeason * 1.3));
-    const born = Math.max(0, Math.min(byTime, v.housing - v.pop, byFood));
-    if (born > 0) { v.pop += born; out.births += born; v.res.food = Math.max(0, v.res.food - born * eatSeason * 0.5); }
+  // голод: в игре при нуле еды раз в 14 с умирает один житель; здесь — столько, сколько нужно, чтобы остальным хватило (каждый ушедший
+  // «экономит» половину шага еды), но не больше, чем успело бы умереть за этот шаг, и не больше 40 % работников
+  let starving = false;
+  if (foodShort > eatChunk * heads * 0.02 && eatChunk > 0) { // нехватка меньше 2 % суточной нормы — это округление, а не голод
+    starving = true; out.starved = true;
+    carry.starve += foodShort / (eatChunk * 0.5);
+    const max = Math.min(Math.max(0, villagers - 1), Math.ceil(villagers * 0.4), Math.ceil(secs / STARVE_SECS));
+    const want = Math.floor(carry.starve + 1e-9), dead = Math.min(max, want);
+    if (dead > 0) { v.pop -= dead; out.deaths += dead; }
+    carry.starve = Math.min(1, carry.starve - dead);
+  } else carry.starve = 0;
+  // рост населения: пока есть жильё, еда на складе и деревня кормит людей и в среднем за год
+  if (eco.growth && !starving && v.pop < v.housing && v.res.food >= 15) {
+    carry.grow = Math.min(carry.grow + secs * seasonMulOf('grow', season) / GROW_SECS, 12);
+    const byTime = Math.min(Math.floor(carry.grow), v.housing - v.pop);
+    if (byTime > 0) {
+      let born = 0;
+      while (born < byTime && survivesYear(v, t + secs, born + 1)) born++;
+      if (born > 0) { v.pop += born; out.births += born; carry.grow -= born; }
+      else carry.grow = Math.min(carry.grow, 1);
+    }
   }
 }
 
-/** Прожить отрезок календаря [from, to) секунд: по сезонам. Меняет v. */
+/** Прожить отрезок календаря [from, to) секунд: по суткам, не пересекая границу сезона. Меняет v. */
 export function simulate(v: VState, from: number, to: number): SimOut {
   const out = newOut();
   let t = from, guard = 0;
-  while (t < to - 1e-6 && guard++ < 400) {
-    const idx = Math.floor(t / SEASON_LEN + 1e-9), end = Math.min(to, (idx + 1) * SEASON_LEN);
-    seasonStep(v, ((idx % 4) + 4) % 4, end - t, out);
+  while (t < to - 1e-6 && guard++ < 200000) {
+    const end = Math.min(to, (Math.floor(t / SIM_STEP + 1e-9) + 1) * SIM_STEP); // шаги привязаны к сетке календаря: расчёт кусками = расчёт одним куском
+    step(v, t, end - t, out);
     t = end;
   }
   return out;
@@ -119,17 +148,27 @@ export function simulate(v: VState, from: number, to: number): SimOut {
 /** Прогноз на ближайший год от момента fromClock (для окна выхода из деревни и окна деревни на карте) */
 export function forecast(v0: VState, fromClock: number): Forecast {
   const known = !!v0.eco;
-  const empty: Forecast = { gain: zeroBag(), spend: zeroBag(), delta: zeroBag(), wasted: zeroBag(), dpop: 0, lasts: {}, reserveYears: {}, reserve: { wood: 0, stone: 0, iron: 0 }, win: v0.eco?.win ?? 0, known };
+  const empty: Forecast = { gain: zeroBag(), spend: zeroBag(), delta: zeroBag(), wasted: zeroBag(), dpop: 0, lasts: {}, reserveYears: {}, reserve: { wood: 0, stone: 0, iron: 0 }, win: v0.eco?.win ?? 0, known, risks: [] };
   if (!v0.eco) return empty;
+  // ровно тот же год, что проживёт «Конец года» на карте (endYear): те же шаги, тот же календарь — цифры сойдутся
   const v = cloneState(v0), before = cloneBag(v.res), pop0 = v.pop;
-  const out = simulate(v, fromClock, fromClock + YEAR_LEN);
+  const gain = zeroBag(), spend = zeroBag(), wasted = zeroBag(), risks: Forecast['risks'] = [];
+  const to = fromClock + YEAR_LEN;
+  for (let t = fromClock, guard = 0; t < to - 1e-6 && guard++ < 8;) {
+    const idx = Math.floor(t / SEASON_LEN + 1e-9), end = Math.min(to, (idx + 1) * SEASON_LEN), season = ((idx % 4) + 4) % 4;
+    const o = simulate(v, t, end);
+    for (const r of RES_LIST) { gain[r.id] += o.gain[r.id]; spend[r.id] += o.spend[r.id]; wasted[r.id] += o.wasted[r.id]; }
+    if (o.starved) risks.push({ kind: 'food', season, deaths: o.deaths });
+    if (o.cold) risks.push({ kind: 'cold', season, deaths: 0 });
+    t = end;
+  }
   const delta = zeroBag(); for (const r of RES_LIST) delta[r.id] = v.res[r.id] - before[r.id];
-  // на сколько хватит: идём сезон за сезоном до 40 лет
+  // на сколько хватит: идём сезон за сезоном до 40 лет; считаем и «провалы» внутри года (зимой еда кончилась, летом снова набралась)
   const lasts: Partial<Record<Res, number>> = {};
   const w = cloneState(v0), t0 = fromClock;
   for (let i = 0; i < 160; i++) {
     simulate(w, t0 + i * SEASON_LEN, t0 + (i + 1) * SEASON_LEN);
-    for (const r of RES_LIST) if (lasts[r.id] === undefined && v0.res[r.id] > 1 && w.res[r.id] <= 0.5 && delta[r.id] < 0) lasts[r.id] = (i + 1) / 4;
+    for (const r of RES_LIST) if (lasts[r.id] === undefined && v0.res[r.id] > 1 && w.res[r.id] <= 0.5 && (spend[r.id] > 0.5 || delta[r.id] < 0)) lasts[r.id] = (i + 1) / 4;
   }
   // природные запасы земель при текущей добыче (без ограничения запасом, иначе всегда «бесконечно»)
   const reserveYears: Partial<Record<NatRes, number>> = {};
@@ -138,7 +177,7 @@ export function forecast(v0: VState, fromClock: number): Forecast {
     for (let s = 0; s < 4; s++) for (const k of KINDS) { const x = v0.eco.inc[n]?.[k] ?? 0; if (x > 0) yearly += x * kindMul(k, s) * SEASON_LEN; }
     if (yearly > 0.5) reserveYears[n] = (v0.eco.reserve[n] ?? 0) / yearly;
   }
-  return { gain: out.gain, spend: out.spend, delta, wasted: out.wasted, dpop: v.pop - pop0, lasts, reserveYears, reserve: { ...v0.eco.reserve }, win: v0.eco.win, known };
+  return { gain, spend, delta, wasted, dpop: v.pop - pop0, lasts, reserveYears, reserve: { ...v0.eco.reserve }, win: v0.eco.win, known, risks };
 }
 
 /* =====================================================================
@@ -356,7 +395,9 @@ const notesOf = (sim: SimOut, d: VState): string[] => {
 export function endYear(): { ok: true; report: WorldReport } | { ok: false; help: Sid } {
   const map = readMap();
   if (map.idle >= IDLE_LIMIT) { const help = pickHelpSid(map); writeMap({ help }); return { ok: false, help }; }
-  const from = map.clock, to = (Math.floor(from / YEAR_LEN + 1e-9) + 1) * YEAR_LEN;
+  /* Ровно год от нынешнего момента — столько же, сколько показывает прогноз в окне «Вернуться на карту?» (forecast). Раньше год обрывался на границе
+     календарного года, то есть всегда посреди зимы: прогноз «за год +» (с летним урожаем) и итог «осень + зима» расходились, и град «внезапно» голодал. */
+  const from = map.clock, to = from + YEAR_LEN;
   const docs = SETTLEMENTS.map(openDoc).filter((d): d is Doc => !!d);
   const byId = new Map(docs.map(d => [d.sid, d] as const));
   const deplete: MapState['deplete'] = JSON.parse(JSON.stringify(map.deplete ?? {}));

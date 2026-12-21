@@ -773,10 +773,10 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     markTouched();
   };
   const enterNow = (sid: Sid) => { setLeaving(true); window.setTimeout(() => onEnter(sid), 650); };
-  /** В град, из которого мы только что вышли, возвращаемся сразу. В другой град дорога занимает год: сначала проходит «Конец года»
-   *  (грады живут, обозы идут — смотрим отчёт об изменениях), и только потом входим. Если лет без игры уже предел (IDLE_LIMIT) — вход без года:
-   *  именно этого от нас и просят. */
-  const needsYear = (sid: Sid): boolean => { const m = readMap(); return !!m.current && m.current !== sid && m.idle < IDLE_LIMIT; };
+  /** В любой град можно войти сразу: время на карте стоит, пока вы сами не пустите год. Исключение — поставки: если в очереди есть обоз или дружина,
+   *  перед входом сначала проходит анимация поставки и «год» (грады живут, обозы доезжают, смотрим отчёт), и только потом входим.
+   *  Если лет без игры уже предел (IDLE_LIMIT) — вход без года: именно этого от нас и просят. */
+  const needsYear = (_sid: Sid): boolean => { const m = readMap(); return m.convoys.length > 0 && m.idle < IDLE_LIMIT; };
   const go = (sid: Sid) => {
     if (busy || playing) return;
     if (needsYear(sid)) { runYear(sid); return; }
@@ -932,7 +932,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
           <h2>{card.name}</h2>
           <p>{card.text}</p>
           {card.hint && <div className="wm-hintline">{card.hint}</div>}
-          {card.sid && needsYear(card.sid) && <div className="wm-hintline">{_t('⏳ Дорога займёт год: перед входом пройдёт «Конец года», и вы увидите, как изменились грады.')}</div>}
+          {card.sid && needsYear(card.sid) && <div className="wm-hintline">{_t('📦 В очереди есть поставки: перед входом они доедут — пройдёт год, и вы увидите, как изменились грады.')}</div>}
           <div className="wm-card-actions">
             {card.sid ? <button className="wm-btn primary" onClick={() => go(card.sid!)}>{card.action}</button> : <button className="wm-btn" disabled={card.state === 'locked'} onClick={() => setSel(null)}>{card.state === 'locked' ? _t('Путь закрыт') : _t('Закрыть')}</button>}
           </div>

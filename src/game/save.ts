@@ -7,7 +7,7 @@ import { spawnCamp, clearCamp } from './camp';
 import { releaseName, reserveName } from './names';
 import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
 import { calendarOffset } from './worldSim';
-import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, type SaveMeta } from './saveStore';
+import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, readMeta, type SaveMeta } from './saveStore';
 import { _t } from '../i18n';
 export * from './saveStore';
 
@@ -167,6 +167,7 @@ export function applySave(g: Game, d: SaveData): void {
   // 2. общее состояние
   g.time = d.time; g.speed = d.speed || 1;
   g.calOff = g.tut ? 0 : calendarOffset(d.time, d.clock); // общий календарь мира: год в поселении = год на карте
+  g.ecoPrior = g.tut || !d.sid ? null : readMeta(d.sid)?.eco ?? null; // прошлый снимок экономики: пока игрока в городе мало, ecoOf опирается и на него
   g.res = { ...START_RES, ...d.res } as Record<Res, number>;
   g.techs = new Set(d.techs);
   for (const k of NUM_KEYS) if (typeof d.nums?.[k] === 'number') (g as any)[k] = d.nums[k];

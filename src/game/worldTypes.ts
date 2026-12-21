@@ -44,6 +44,8 @@ export interface VState {
   res: ResBag; cap: ResBag;
   pop: number; army: Record<string, number>; housing: number;
   eco: Eco | null;
+  /** дробные доли между шагами расчёта (голод, рождаемость) — не сохраняются; нужны, чтобы небольшой недобор не округлялся в ноль на каждом шаге */
+  carry?: { starve: number; grow: number };
 }
 
 /** Обоз (ресурсы) и/или дружина (воины), идущие из деревни в деревню */
@@ -106,4 +108,6 @@ export interface Forecast {
   /** по какому времени наблюдений посчитано, с */
   win: number;
   known: boolean;
+  /** беды, которые случатся в ближайший год, даже если итог за год в плюсе (зимой кончилась еда, нет дров): сезон 0–3, сколько жителей умрёт */
+  risks: { kind: 'food' | 'cold'; season: number; deaths: number }[];
 }

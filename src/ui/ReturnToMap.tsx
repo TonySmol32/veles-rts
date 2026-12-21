@@ -22,7 +22,7 @@ export function ReturnToMapDialog({ g }: { g: Game }) {
           <button className="btn gold !px-6 !py-2" onClick={() => { g.mapPrompt = false; returnToMap(g); }}>{_t('Вернуться на карту')}</button>
         </div>}>
         <div className="text-xs text-slate-300 mb-3 leading-snug">
-          {_t('Сейчас')} {SEASONS[seasonOf(calendar)].toLowerCase()}{_t(', год')} {yearOf(calendar)}{_t('. Пока вы будете в других местах, деревня проживёт свои годы такой, какой вы её оставили: в таблице — прогноз на ближайший год с учётом сезонов (зимой растёт расход еды и нужны дрова, поля почти не дают урожая).')}</div>
+          {_t('Сейчас')} {SEASONS[seasonOf(calendar)].toLowerCase()}{_t(', год')} {yearOf(calendar)}{_t('. Пока вы в других местах, деревня живёт без вас такой, какой вы её оставили. В таблице — прогноз ровно на год вперёд с учётом сезонов (зимой расход еды выше, нужны дрова, поля почти не дают урожая). Эти же цифры вы увидите на карте, когда год пройдёт.')}</div>
         <ForecastTable f={forecast} stock={stock} />
       </ModalShell>
     </div>

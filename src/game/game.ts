@@ -124,7 +124,12 @@ export class Game {
   walls!: WallGrid; wallSlots = new Map<string, Building>(); offModels?: () => void;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
   /** МИР-ПОДСЧЁТ: длинное окно (~5 мин) поресурсного прихода/расхода по источникам — по нему карта земель считает доход за год (ecoSnapshot.ts) */
-  ecoHist: { s: number; f: Record<Res, Record<string, number>> }[] = [];
+  /** история потоков по секундам для снимка экономики (ecoSnapshot.ts): f — что реально легло на склад, l — что добыли, но не поместилось (склад полон) */
+  ecoHist: { s: number; f: Record<Res, Record<string, number>>; l: Record<Res, Record<string, number>> }[] = [];
+  /** потеря прихода из-за заполненного склада за текущую секунду (в доход поселения она всё равно входит: деревня добыла это на самом деле) */
+  lostFlow = {} as Record<Res, Record<string, number>>;
+  /** снимок экономики с прошлого сеанса в этом поселении: пока игрок наблюдает деревню мало, цифры опираются и на него (ecoSnapshot.ecoOf) */
+  ecoPrior: import('./worldTypes').Eco | null = null;
   /** окно «Вернуться на карту?» с прогнозом на год (HUD.tsx) */
   mapPrompt = false;
   srcFlow = {} as Record<Res, Record<string, number>>; srcHist: Record<Res, Record<string, number>>[] = [];
@@ -644,6 +649,7 @@ export class Game {
     const real = this.res[r] - before;
     this.flow[r] += real;
     if (Math.abs(real) > 1e-9) { const m = (this.srcFlow[r] ??= {}); m[tag] = (m[tag] ?? 0) + real; }
+    if (amt > real + 1e-9) { const m = (this.lostFlow[r] ??= {}); m[tag] = (m[tag] ?? 0) + (amt - real); } // не поместилось на склад — для расчёта «сколько деревня добывает на самом деле»
     if (amt > 0) this.stats.produced[r] = (this.stats.produced[r] ?? 0) + real;
     // впервые упёрлись в потолок запасов — сюжет (story.checkWarehouse) откроет склад. Духи и серебро склад не расширяет — они не в счёт
     if (amt > 0.01 && real < amt - 0.01 && this.res[r] >= this.cap[r] - 0.01 && !this.flags.capHit && !this.tut && r !== 'spirit' && r !== 'silver') this.flags.capHit = r;
@@ -1418,8 +1424,9 @@ export class Game {
     for (const r of RES_LIST) tot[r.id] = this.hist.reduce((a, h) => a + h[r.id], 0) / this.hist.length * 60;
     for (const r of RES_LIST) this.rate[r.id] = tot[r.id];
     this.srcHist.push(this.srcFlow); if (this.srcHist.length > 60) this.srcHist.shift();
-    this.ecoHist.push({ s: this.season, f: this.srcFlow }); if (this.ecoHist.length > 300) this.ecoHist.shift();
+    this.ecoHist.push({ s: this.season, f: this.srcFlow, l: this.lostFlow }); if (this.ecoHist.length > 300) this.ecoHist.shift();
     this.srcFlow = {} as Record<Res, Record<string, number>>;
+    this.lostFlow = {} as Record<Res, Record<string, number>>;
     for (const r of RES_LIST) this.flow[r.id] = 0;
     for (const r of RES_LIST) this.hist[this.hist.length - 1][r.id] = this.hist[this.hist.length - 1][r.id];
   }

@@ -1,4 +1,4 @@
-import { RES_LIST } from '../game/defs';
+import { RES_LIST, SEASONS } from '../game/defs';
 import { NAT_RES, type Forecast, type NatRes } from '../game/worldTypes';
 import { _t, plural } from '../i18n';
 
@@ -42,6 +42,15 @@ export function ForecastTable({ f, stock, compact }: { f: Forecast; stock?: Reco
       </div>
       {RES_LIST.some(r => f.wasted[r.id] > 1) && (
         <div className="mt-2 text-amber-200/90">{_t('Не помещается на складах и пропадает:')} {RES_LIST.filter(r => f.wasted[r.id] > 1).map(r => `${r.name} ${Math.round(f.wasted[r.id])}`).join(', ')}.</div>
+      )}
+      {f.risks.length > 0 && (
+        <div className="mt-2 rounded border border-red-400/35 bg-red-950/35 px-2 py-1.5 text-red-200 leading-snug">
+          {f.risks.map((x, i) => (
+            <div key={i}>⚠ {x.kind === 'food'
+              ? <>{SEASONS[x.season]}: {_t('не хватит еды — жители будут голодать')}{x.deaths > 0 ? _t(', умрёт: {0}', x.deaths) : ''}.</>
+              : <>{SEASONS[x.season]}: {_t('не хватит дров — люди будут мёрзнуть, добыча упадёт')}.</>}</div>
+          ))}
+        </div>
       )}
       <div className="mt-1.5 text-slate-300">{_t('Жители за год:')} <b className={f.dpop > 0 ? 'text-emerald-300' : f.dpop < 0 ? 'text-red-300' : ''}>{signed(f.dpop)}</b></div>
       <div className="mt-1.5 text-slate-400 leading-snug">

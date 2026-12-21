@@ -22,7 +22,7 @@ export function leaveTutorial(g: Game | null) { finishTutorial(g); }
 
 /** Список заданий обучения (вместо обычных целей миссии) */
 export function TutorialTask({ g }: { g: Game }) {
-  const [open, toggleOpen] = useObjOpen();
+  const [open, toggleOpen] = useObjOpen(false, 'tutorial'); // задания обучения раскрыты по умолчанию
   const t = g.tut?.task;
   return (
     <div className={`vm-obj pointer-events-auto ${open ? '' : 'closed'}`} style={{ maxWidth: 340 }}>

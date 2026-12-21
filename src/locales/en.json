@@ -1606,5 +1606,16 @@
  "Esc — пропустить": "Esc — skip",
  "Классический шрифт": "Classic font",
  "Для тех, кому сложно читать древнерусский шрифт": "For those who find the Old Russian font hard to read",
- "Недоступен для древнерусского языка": "Not available for the Old Russian language"
+ "Недоступен для древнерусского языка": "Not available for the Old Russian language",
+  "Промотать год {0} → {1}": "Skip a year {0} → {1}",
+  "Прошёл год: {0} → {1}": "A year has passed: {0} → {1}",
+  "📦 В очереди есть поставки: перед входом они доедут — пройдёт год, и вы увидите, как изменились грады.": "📦 Deliveries are queued: they will arrive before you enter — a year passes, and you will see how the cities changed.",
+  "📦 Сначала доедут поставки: пройдёт год": "📦 Deliveries arrive first: a year passes",
+  "В очереди есть поставки: сначала они доедут — пройдёт год, все грады проживут его, обозы придут, и только потом вы войдёте": "Deliveries are queued: they arrive first — a year passes, every city lives through it, the convoys get there, and only then do you enter",
+  "Так вы оставили град. Запасы и люди меняются, пока вы играете в другом граде и когда на карте проматывается год — на ту же цифру в таблице ниже.": "This is how you left the city. Stocks and people change while you play in another city and when a year is skipped on the map — by the figures in the table below.",
+  "Календарь мира: идёт, пока вы играете в градах, и когда на карте проматывается год": "World calendar: it runs while you play in the cities and when a year is skipped on the map",
+  ". Пока вы в других местах, деревня живёт без вас такой, какой вы её оставили. В таблице — прогноз ровно на год вперёд с учётом сезонов (зимой расход еды выше, нужны дрова, поля почти не дают урожая). Эти же цифры вы увидите на карте, когда год пройдёт.": ". While you are elsewhere, the village lives on without you, just as you left it. The table is a forecast for exactly one year ahead, seasons included (in winter food use is higher, firewood is needed, fields yield almost nothing). You will see the same figures on the map when the year passes.",
+  "не хватит еды — жители будут голодать": "not enough food — people will go hungry",
+  ", умрёт: {0}": ", deaths: {0}",
+  "не хватит дров — люди будут мёрзнуть, добыча упадёт": "not enough firewood — people will freeze and output will drop"
 }

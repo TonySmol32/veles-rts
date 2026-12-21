@@ -24,10 +24,12 @@ export function useGameSig(g: Game, sig: () => string) {
 }
 /** Открыто ли окно заданий. По умолчанию закрыто; выбор игрока помним на всю сессию — окно (и его тексты) пересоздаётся
  *  при каждой заставке, но не должно «захлопываться» заново. forceOpen — окно показано отдельно (мобильное «Миссия»), там оно всегда раскрыто. */
-let objOpenMem = false;
-export function useObjOpen(forceOpen = false): [boolean, () => void] {
-  const [open, setOpen] = useState(objOpenMem);
-  return [forceOpen || open, () => { objOpenMem = !open; setOpen(!open); }];
+const objOpenMem: Record<'mission' | 'tutorial', boolean> = { mission: false, tutorial: true };
+/** kind: 'mission' — обычные задания (по умолчанию свёрнуты), 'tutorial' — задания обучения: список раскрыт сразу, иначе новичок его не заметит.
+ *  Память у каждого вида своя: свернул задания обучения — они остаются свёрнутыми до конца сессии, на миссии это не влияет. */
+export function useObjOpen(forceOpen = false, kind: 'mission' | 'tutorial' = 'mission'): [boolean, () => void] {
+  const [open, setOpen] = useState(objOpenMem[kind]);
+  return [forceOpen || open, () => { objOpenMem[kind] = !open; setOpen(!open); }];
 }
 /** Оболочка «живого» компонента: он подписан сам (на каждый пульс) и не перерисовывается из-за перерисовки родителя. Для панелей, которые показывают много меняющихся данных. */
 export function live<P extends { g: Game }>(C: ComponentType<P>) {

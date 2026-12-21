@@ -15,7 +15,7 @@ import { SEASON_TINT, WATER_SEASON, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTo
 import { makeKits, softPlant, attachShadowProxy, groveOak, NVAR, type Species, type TreeKit } from './trees';
 import { settings } from './settings';
 import { opt } from './perf';
-import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z } from './fog';
+import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z, EXT_W } from './fog';
 import { setHeightField } from './look';
 import { RAIN_U } from './rain';
 import { Flora } from './flora';
@@ -165,6 +165,7 @@ export class World {
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    fogU.mainland.value = this.mainland ? 1 : 0;
     this.genHeights();
     setHeightField(this.hv, W, H);
     this.genExt();
@@ -205,9 +206,21 @@ export class World {
       const coast = 25 + 4 * Math.sin(z * 0.06 + 1) + (fbm(x * 0.04, z * 0.04, 11) - 0.5) * 6;
       L = Math.min(L + 22, (x - coast) * 1.15);
     }
+    if (vis && this.mainland) L = Math.max(L, -this.lakeMetric(x, z)); // картинный «материк»: вокруг острова суша, водой остаётся только озеро
     if (x >= 0 && x <= W && z >= 0 && z <= H) for (const p of this.ponds) L = Math.min(L, dist(x, z, p.x, p.z) - p.r + (fbm(x * 0.2, z * 0.2, 4) - 0.5) * 1.5);
     return L;
   }
+  /** Большая карта: суша со всех сторон (на севере и западе лес без конца, как на востоке), а у Каменистого берега — огромное озеро, почти море:
+   *  оно омывает юго-западный берег острова и уходит за западный и южный края карты. Только картинка (игровая карта hv не меняется).
+   *  >0 внутри озера, примерно в единицах длины от берега. */
+  lakeMetric(x: number, z: number) {
+    const ex = (x + 55) / 150, ez = (z - 135) / 105;
+    const r = Math.sqrt(ex * ex + ez * ez) + (fbm(x * 0.03, z * 0.03, 17) - 0.5) * 0.16 + (fbm(x * 0.09, z * 0.09, 23) - 0.5) * 0.05;
+    return (1 - r) * 105;
+  }
+  /** на большой карте картинный мир окружает остров со всех сторон (EXT_W на запад, EXT_Z на север и юг, EXT_X на восток) */
+  mainland = !MAPCFG.tutorial;
+  extW = MAPCFG.tutorial ? 0 : EXT_W;
   rawHeight(x: number, z: number, vis = false) {
     const far = x < 0 || x > W || z < 0 || z > H; // за краем карты горы, поляны и холмы зон не нужны — только общий рельеф
     let h = 0.6 + fbm(x * 0.035, z * 0.035, this.hSeed) * 2.4 + fbm(x * 0.12, z * 0.12, 8) * 0.5;
@@ -226,7 +239,7 @@ export class World {
 
   /* ---------- «материк» за восточным краем (только картинка) ---------- */
   /** сетка картинных высот: узел = 1 ед.; x от egX0 до W + EXT_X, z от −EXT_Z до H + EXT_Z */
-  eg!: Float32Array; egX0 = 96; egNX = 0; egNZ = 0;
+  eg!: Float32Array; egX0 = MAPCFG.tutorial ? 96 : -EXT_W; egNX = 0; egNZ = 0;
   genExt() {
     const x0 = this.egX0, nx = W + EXT_X - x0 + 1, nz = H + 2 * EXT_Z + 1;
     this.egNX = nx; this.egNZ = nz; this.eg = new Float32Array(nx * nz);
@@ -234,11 +247,11 @@ export class World {
   }
   /** картинная высота в узле целочисленной сетки */
   visAt(i: number, j: number) {
-    if (i < this.egX0) return this.hv[clamp(j, 0, H) * (W + 1) + Math.max(0, i)];
-    return this.eg[(clamp(j, -EXT_Z, H + EXT_Z) + EXT_Z) * this.egNX + (Math.min(i, W + EXT_X) - this.egX0)];
+    if (this.egX0 > 0 && i < this.egX0) return this.hv[clamp(j, 0, H) * (W + 1) + Math.max(0, i)];
+    return this.eg[(clamp(j, -EXT_Z, H + EXT_Z) + EXT_Z) * this.egNX + (clamp(i, this.egX0, W + EXT_X) - this.egX0)];
   }
   visHeightAt(x: number, z: number) {
-    if (x < this.egX0) return this.heightAt(x, z);
+    if (this.egX0 > 0 && x < this.egX0) return this.heightAt(x, z);
     const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j;
     return lerp(lerp(this.visAt(i, j), this.visAt(i + 1, j), fx), lerp(this.visAt(i, j + 1), this.visAt(i + 1, j + 1), fx), fz);
   }
@@ -249,14 +262,15 @@ export class World {
   private patchEdgeNormals(g: THREE.BufferGeometry) {
     const nor = g.attributes.normal as THREE.BufferAttribute, v = new THREE.Vector3(), S1 = W + 1;
     const set = (i: number, j: number) => { this.visNormal(i, j, v); nor.setXYZ(j * S1 + i, v.x, v.y, v.z); };
-    for (let j = 0; j <= H; j++) set(W, j);
-    for (let i = EAST_X1 - 4; i < W; i++) { set(i, 0); set(i, H); }
+    for (let j = 0; j <= H; j++) { set(W, j); if (this.mainland) set(0, j); }
+    for (let i = this.mainland ? 0 : EAST_X1 - 4; i < W; i++) { set(i, 0); set(i, H); }
   }
   farChunks: THREE.Mesh[] = []; private farBase: Float32Array[] = [];
   /** Земля за краем карты: восток и продолжения севера / юга. Тот же материал и шейдер, что у земли карты, чанки 40×40 с отсечением по камере. */
   private buildFarLand(mat: THREE.Material) {
-    const CKF = 40, X1 = EAST_X1 - 4;
+    const CKF = 40, X1 = this.mainland ? -this.extW : EAST_X1 - 4;
     const parts: [number, number, number, number][] = [[W, W + EXT_X, -EXT_Z, H + EXT_Z], [X1, W, -EXT_Z, 0], [X1, W, H, H + EXT_Z]];
+    if (this.mainland) parts.push([-this.extW, 0, 0, H]); // запад: полоса между краем карты и озером / лесом
     const m: number[] = [], nrm = new THREE.Vector3();
     for (const [px0, px1, pz0, pz1] of parts) for (let z0 = pz0; z0 < pz1; z0 += CKF) for (let x0 = px0; x0 < px1; x0 += CKF) {
       const x1 = Math.min(px1, x0 + CKF), z1 = Math.min(pz1, z0 + CKF), nx = x1 - x0 + 1, nz = z1 - z0 + 1, n = nx * nz;
@@ -748,18 +762,18 @@ export class World {
     /* Прибой: плоскость воды лежит чуть выше среднего уровня (на амплитуду волны), а видимая часть определяется в шейдере — уровень воды качается
        «вперёд-назад» (медленный накат + мелкая зыбь), и по карте высот дна урез то наползает на берег, то отступает; на кромке — пена и прозрачная мелкая вода.
        Карта высот дна: 1 текселя на единицу, весь картинный мир (вместе с материком за краем). */
-    const sx = W + EXT_X + 1, sz = H + 2 * EXT_Z + 1, sd = new Uint16Array(sx * sz);
+    const ew = this.extW, sx = W + EXT_X + ew + 1, sz = H + 2 * EXT_Z + 1, sd = new Uint16Array(sx * sz);
     const wetCells = new Map<number, [number, number, number, number]>();
     for (let j = 0; j < sz; j++) for (let i = 0; i < sx; i++) {
       const zz = j - EXT_Z;
-      const hv = i < this.egX0 ? (zz >= 0 && zz <= H ? this.hv[zz * (W + 1) + i] : -1.5) : this.eg[j * this.egNX + (i - this.egX0)];
+      const hv = this.egX0 > 0 && i < this.egX0 ? (zz >= 0 && zz <= H ? this.hv[zz * (W + 1) + i] : -1.5) : this.eg[j * this.egNX + (i - ew - this.egX0)];
       sd[j * sx + i] = THREE.DataUtils.toHalfFloat(hv);
-      if (hv < this.waterU.uLevel.value + 0.25) { const ci = Math.floor(i / 8), cj = Math.floor(j / 8), key = cj * 4096 + ci; if (!wetCells.has(key)) wetCells.set(key, [ci * 8, cj * 8 - EXT_Z, ci * 8 + 8, cj * 8 + 8 - EXT_Z]); }
+      if (hv < this.waterU.uLevel.value + 0.25) { const ci = Math.floor(i / 8), cj = Math.floor(j / 8), key = cj * 4096 + ci; if (!wetCells.has(key)) wetCells.set(key, [ci * 8 - ew, cj * 8 - EXT_Z, ci * 8 + 8 - ew, cj * 8 + 8 - EXT_Z]); }
     }
     this.waterRefl.setWet([...wetCells.values()]);
     const seaTex = new THREE.DataTexture(sd, sx, sz, THREE.RedFormat, THREE.HalfFloatType);
     seaTex.magFilter = seaTex.minFilter = THREE.LinearFilter; seaTex.wrapS = seaTex.wrapT = THREE.ClampToEdgeWrapping; seaTex.generateMipmaps = false; seaTex.unpackAlignment = 1; seaTex.needsUpdate = true;
-    this.waterU.uSea.value = seaTex; this.waterU.uSeaDom.value.set(0, -EXT_Z, sx, sz);
+    this.waterU.uSea.value = seaTex; this.waterU.uSeaDom.value.set(-ew, -EXT_Z, sx, sz);
     const U = this.waterU, prevC = this.waterMat.onBeforeCompile, key = this.waterMat.customProgramCacheKey();
     this.waterMat.onBeforeCompile = function (this: THREE.Material, shader: any, renderer: any) {
       prevC.call(this, shader, renderer);
@@ -882,8 +896,8 @@ export class World {
        (не в treeBuckets: рубить и считать их нельзя). Растут там, где настоящего леса не было: за восточным краем и в «морских» углах карты. */
     {
       for (const t of this.trees) if (t.x > EAST_X1) t.y = this.visHeightAt(t.x, t.z) - 0.05; // берег на востоке поднят в картинке — деревья стоят на новой земле
-      const rs = rng(4242), ST = 1.35, k2 = (ST * ST) / (1.7 * 1.7), MAXN = 14000;
-      const x0 = EAST_X1 - 6, x1 = W + EXT_X - 4, z0 = -EXT_Z + 3, z1 = H + EXT_Z - 3;
+      const rs = rng(4242), ST = 1.35, k2 = (ST * ST) / (1.7 * 1.7), MAXN = this.mainland ? 34000 : 14000;
+      const x0 = this.mainland ? -this.extW + 3 : EAST_X1 - 6, x1 = W + EXT_X - 4, z0 = -EXT_Z + 3, z1 = H + EXT_Z - 3;
       let made = 0;
       for (let gz = z0; gz < z1 && made < MAXN; gz += ST) for (let gx = x0; gx < x1 && made < MAXN; gx += ST) {
         const x = gx + (rs() - 0.5) * ST * 0.9, z = gz + (rs() - 0.5) * ST * 0.9;
@@ -891,7 +905,7 @@ export class World {
         if (inMap && this.heightAt(x, z) > 0.4) continue;
         const h = this.visHeightAt(x, z);
         if (h < 0.5) continue;
-        const out = Math.max(x - W, -z, z - H, 0), g = this.groveAt(x, z);
+        const out = Math.max(x - W, -x, -z, z - H, 0), g = this.groveAt(x, z);
         const p = 0.85 * FOREST_K * (0.1 + 2.4 * g * g) * (out > 40 ? 0.6 : 1) * k2;
         if (rs() > p) continue;
         const pine = rs() < 0.62, u = rs();
@@ -1092,9 +1106,9 @@ export class World {
   private chunkIdx: Int32Array[] = []; private chunkX: number[] = []; private chunkZ: number[] = [];
   private buildChunks() {
     // сетка чанков покрывает и картинный лес за краем: по x от 0 до W + EXT_X, по z от −EXT_Z до H + EXT_Z (EXT_Z кратно 16 — границы чанков настоящего леса те же)
-    const CK = 16, cols = Math.ceil((W + EXT_X) / CK), rows = Math.ceil((H + 2 * EXT_Z) / CK), lists: number[][] = Array.from({ length: cols * rows }, () => []);
-    this.trees.forEach((t, i) => lists[clamp(Math.floor((t.z + EXT_Z) / CK), 0, rows - 1) * cols + clamp(Math.floor(t.x / CK), 0, cols - 1)].push(i));
-    lists.forEach((l, c) => { if (!l.length) return; this.chunkIdx.push(Int32Array.from(l)); this.chunkX.push(((c % cols) + 0.5) * CK); this.chunkZ.push((Math.floor(c / cols) + 0.5) * CK - EXT_Z); });
+    const CK = 16, ew = this.extW, cols = Math.ceil((W + EXT_X + ew) / CK), rows = Math.ceil((H + 2 * EXT_Z) / CK), lists: number[][] = Array.from({ length: cols * rows }, () => []);
+    this.trees.forEach((t, i) => lists[clamp(Math.floor((t.z + EXT_Z) / CK), 0, rows - 1) * cols + clamp(Math.floor((t.x + ew) / CK), 0, cols - 1)].push(i));
+    lists.forEach((l, c) => { if (!l.length) return; this.chunkIdx.push(Int32Array.from(l)); this.chunkX.push(((c % cols) + 0.5) * CK - ew); this.chunkZ.push((Math.floor(c / cols) + 0.5) * CK - EXT_Z); });
   }
   /** true — набор видимых деревьев перестроен (тогда и карту теней надо обновить) */
   updateForestView(cam: THREE.PerspectiveCamera): boolean {

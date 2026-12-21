@@ -41,7 +41,7 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, trans
         {_t('Без вас:')} {map.idle}  {_t('из')} {IDLE_LIMIT}  {_t('лет')}{planned > 0 ? _t(' · поставок в очереди: {0}', planned) : ''}
       </div>
       <button className={`wm-btn wm-end ${blocked ? 'warn' : ''}`} disabled={busy} onClick={blocked ? onHelp : onEnd}>
-        {blocked ? _t('Деревня просит помощи') : _t('Конец года {0}', y)}
+        {blocked ? _t('Деревня просит помощи') : _t('Промотать год {0} → {1}', y, y + 1)}
       </button>
       <button className={`wm-btn wm-xfer ${transferOn ? 'on' : ''}`} disabled={busy || !canTransfer()} onClick={onTransfer}
         title={canTransfer() ? _t('Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов') : _t('Появится, когда на карте будет два соединённых града')}>
@@ -161,7 +161,7 @@ export function DeliveryQueue({ map, hide, onCancel }: { map: MapState; hide?: b
 /** Одно большое окно града: описание места, состояние, прогноз на год, обозы — и все действия (обоз, дружина, вход в град). */
 export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, refresh, travel }: {
   sid: Sid; place: Place; map: MapState; onClose: () => void; onTransfer: (tab: 'cart' | 'squad') => void; onEnter: () => void; refresh: () => void;
-  /** в этот град идти из другого: перед входом пройдёт год */
+  /** в очереди есть поставки: перед входом они доедут — пройдёт год */
   travel?: boolean;
 }) {
   const view = useMemo<VillageView | null>(() => viewVillage(sid, map), [sid, map]);
@@ -180,7 +180,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
             <span className="wv-kicker">{place.kicker}</span>
             <h2>{place.name}</h2>
           </div>
-          <span className="wv-cal" title={_t('Календарь мира: меняется по кнопке «Конец года»')}>{SEASON_ICON[s]}  {_t('Год')} {yearOf(map.clock)} · {SEASONS[s]}</span>
+          <span className="wv-cal" title={_t('Календарь мира: идёт, пока вы играете в градах, и когда на карте проматывается год')}>{SEASON_ICON[s]}  {_t('Год')} {yearOf(map.clock)} · {SEASONS[s]}</span>
           <button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button>
         </div>
 
@@ -204,7 +204,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
 
           <div className="wv-right">
             <h3 className="wm-h3" style={{ marginTop: 0 }}>{_t('Что будет за год')}</h3>
-            <p className="wm-namehint" style={{ marginTop: 0 }}>{_t('Так вы оставили град. Запасы и люди меняются раз в год — когда на карте нажата «Конец года».')}</p>
+            <p className="wm-namehint" style={{ marginTop: 0 }}>{_t('Так вы оставили град. Запасы и люди меняются, пока вы играете в другом граде и когда на карте проматывается год — на ту же цифру в таблице ниже.')}</p>
             {view && <ForecastTable f={view.forecast} stock={view.v.res} compact />}
           </div>
         </div>
@@ -213,7 +213,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
           <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title={_t('Отправить припасы в другой град — выедут в конце года')}><CartIcon size={24} />  {_t('Отправить обоз')}</button>
           <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title={_t('Отправить воинов в другой град — выступят в конце года')}><SquadIcon size={24} />  {_t('Отправить дружину')}</button>
           <span className="wv-grow" />
-          {travel && <span className="wv-travel" title={_t('Вы пришли из другого града: пока вы добираетесь, проходит год — все грады живут, обозы идут, потом вы входите')}>{_t('⏳ В дороге пройдёт год')}</span>}
+          {travel && <span className="wv-travel" title={_t('В очереди есть поставки: сначала они доедут — пройдёт год, все грады проживут его, обозы придут, и только потом вы войдёте')}>{_t('📦 Сначала доедут поставки: пройдёт год')}</span>}
           <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? _t('Войти в град')}</button>
         </div>
       </div>
@@ -362,7 +362,7 @@ function Num({ vals, plain }: { vals: number[]; plain?: boolean }) { const v = u
 export function ReportModal({ report, onClose, nextLabel }: { report: WorldReport; onClose: () => void; nextLabel?: string }) {
   const away = report.kind === 'away';
   const y0 = yearOf(report.fromClock), y1 = yearOf(report.toClock - 1);
-  const title = away ? _t('Пока вас не было: {0}', fmtSpan(report.years).replace('≈ ', '')) : _t('Год {0} завершён — наступает год {1}', y0, yearOf(report.toClock));
+  const title = away ? _t('Пока вас не было: {0}', fmtSpan(report.years).replace('≈ ', '')) : _t('Прошёл год: {0} → {1}', y0, yearOf(report.toClock));
   return (
     <Shell title={title} onClose={onClose} width={820} foot={<div className="wm-foot-row"><button className="vm-cbtn wm-ok" onClick={onClose}>{nextLabel ?? _t('Дальше')}</button></div>}>
       {away && <p className="wm-namehint" style={{ marginTop: 0 }}>{_t('Прошли годы')} {y0 === y1 ? y0 : `${y0}–${y1}`}{_t('. Другие грады жили сами по себе — вот что в них изменилось.')}</p>}

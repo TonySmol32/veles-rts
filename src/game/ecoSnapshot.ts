@@ -13,21 +13,30 @@ const IGNORE = new Set(['build', 'refund', 'kill', 'event', 'trade', 'capture', 
 const KIND_OF_TAG: Record<string, Kind> = { farm: 'farm', sawmill: 'wood', lodge: 'hunt', pier: 'fish' };
 const MUL_KIND = { farm: 'farm', wood: 'wood', hunt: 'hunt', fish: 'fish' } as const;
 
-/** Окно наблюдений не короче минуты: иначе одна случайная доставка за пару секунд выглядела бы как огромный доход */
+/** Окно наблюдений не короче минуты: иначе одна случайная доставка за пару секунд выглядела бы как огромный доход.
+ *  Недостающие до минуты секунды берутся из прошлого снимка этого поселения (g.ecoPrior) — а не считаются нулями,
+ *  иначе короткий заход в город занижал бы доход втрое и карта «морила голодом» град, который на самом деле кормит себя. */
 const MIN_WINDOW = 60;
 
 export function ecoOf(g: Game): Eco {
   const acc = Object.fromEntries(RES_LIST.map(r => [r.id, Object.fromEntries(KINDS.map(k => [k, 0])) as Record<Kind, number>])) as Record<Res, Record<Kind, number>>;
   const hist = g.ecoHist, n = Math.max(hist.length, MIN_WINDOW);
+  // что добыто: легло на склад (f) + не поместилось, потому что склад полон (l). Деревня добыла и то и другое — склады при подсчёте лет заполняются сами (worldSim)
+  const add = (r: string, tag: string, amount: number, season: number) => {
+    if (IGNORE.has(tag)) return;
+    const kind = KIND_OF_TAG[tag] ?? 'flat';
+    const mul = kind === 'flat' ? 1 : seasonMulOf(MUL_KIND[kind], season);
+    acc[r as Res][kind] += amount / Math.max(0.05, mul);
+  };
   for (const e of hist) {
-    for (const r in e.f) for (const tag in e.f[r as Res]) {
-      if (IGNORE.has(tag)) continue;
-      const kind = KIND_OF_TAG[tag] ?? 'flat';
-      const mul = kind === 'flat' ? 1 : seasonMulOf(MUL_KIND[kind], e.s);
-      acc[r as Res][kind] += e.f[r as Res][tag] / Math.max(0.05, mul);
-    }
+    for (const r in e.f) for (const tag in e.f[r as Res]) add(r, tag, e.f[r as Res][tag], e.s);
+    for (const r in e.l) for (const tag in e.l[r as Res]) add(r, tag, e.l[r as Res][tag], e.s);
   }
-  for (const r of RES_LIST) for (const k of KINDS) acc[r.id][k] = +(acc[r.id][k] / n).toFixed(5);
+  const gap = n - hist.length, prior = g.ecoPrior;
+  for (const r of RES_LIST) for (const k of KINDS) {
+    const old = prior?.inc?.[r.id]?.[k] ?? 0;
+    acc[r.id][k] = +((acc[r.id][k] + old * gap) / n).toFixed(5);
+  }
 
   const mine = g.units.filter(u => !u.dead && u.team === 'player');
   const heads = Math.max(1, mine.length), soldiers = mine.filter(u => u.isSoldier);
