@@ -37,7 +37,8 @@ export interface FloraHost {
   heightAt(x: number, z: number): number;
   zoneAt(x: number, z: number): number;
   groveAt(x: number, z: number): number;
-  landMetric(x: number, z: number): number;
+  /** vis = true — картинный берег (с озером и материком за краем): рогоз растёт только у воды, которую игрок действительно видит */
+  landMetric(x: number, z: number, vis?: boolean): number;
   /** тон земли в точке (линейный RGB) — от него зависит оттенок травы */
   groundColor(x: number, z: number): [number, number, number];
   groundVar(x: number, z: number): { yel: number; bright: number; dry: number; bald: number; tramp: number; shore: number; gravel: number };
@@ -579,7 +580,7 @@ export class Flora {
       for (let tries = 0; tries < 60000 && made < (tut ? 40 : 120); tries++) {
         const x = 1 + r() * 158, z = 1 + r() * 108, h = host.heightAt(x, z);
         if (h < 0.17 || h > 0.5) continue;
-        const wd = host.landMetric(x, z); if (wd > 4.2) continue;
+        const wd = host.landMetric(x, z, true); if (wd > 4.2) continue;
         const zn = host.zoneAt(x, z);
         if (r() > (zn === 5 ? 0.9 : 0.5) * patch(x, z, 304, 0.08, 0.3, 0.55)) continue;
         if (!P.free(x, z)) continue; // постройки, ресурсы, стволы, тропы — не здесь

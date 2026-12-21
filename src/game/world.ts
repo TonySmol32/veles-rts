@@ -15,7 +15,7 @@ import { SEASON_TINT, WATER_SEASON, TREE_TINT, ROCK_DECOR, GRASS_PROP, terrainTo
 import { makeKits, softPlant, attachShadowProxy, groveOak, NVAR, type Species, type TreeKit } from './trees';
 import { settings } from './settings';
 import { opt } from './perf';
-import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z, EXT_W } from './fog';
+import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z, EXT_W, OUT_B } from './fog';
 import { setHeightField } from './look';
 import { RAIN_U } from './rain';
 import { Flora } from './flora';
@@ -32,7 +32,7 @@ const FOREST_K = 1.05;
 /** Запас древесины Соснового бора (район 2 основной карты) в «деревьях по 42 ед.»: ≈5000 деревьев */
 const PINE_WOOD_TREES = 5000;
 /** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2.
- *  Камера держится в пределах 14–95 ед. (CAM_MIN_DIST / CAM_MAX_DIST). LOD0 — всё, что мы видим в центре кадра даже на самом дальнем зуме (≈118 ед.),
+ *  Камера держится в пределах CAM_MIN_DIST–95 ед. (scale.ts). LOD0 — всё, что мы видим в центре кадра даже на самом дальнем зуме (≈118 ед.),
  *  LOD1 (тот же силуэт, меньше полигонов, с тенями) — до ≈195, LOD2 — только у самого горизонта, уже в дымке. Смена уровня в зоне, где игрок рассматривает карту, не происходит. */
 const LOD_NEAR = 118, LOD_MID = 195;
 /** Число слотов инстанс-мешей: порода × вариант формы × уровень детализации */
@@ -197,7 +197,7 @@ export class World {
   }
 
   /** «Картинная» суша востока: на игровую карту (hv) не влияет, только на вид. За восточным краем остров продолжается материком
-   *  (лес без конца), а берег в северо-восточном и юго-восточном углах плавно уходит в сушу. */
+   *  (лес — но лишь узкой полосой: дальше край мира скрыт дымкой, см. OUT_A / OUT_B в fog.ts), а берег в северо-восточном и юго-восточном углах плавно уходит в сушу. */
   landMetric(x: number, z: number, vis = false) {
     const ex = (x - 80) / 82, ez = (z - 55) / 57;
     const r = Math.sqrt(ex * ex + ez * ez) + (fbm(x * 0.05, z * 0.05, 11) - 0.5) * 0.2;
@@ -210,13 +210,14 @@ export class World {
     if (x >= 0 && x <= W && z >= 0 && z <= H) for (const p of this.ponds) L = Math.min(L, dist(x, z, p.x, p.z) - p.r + (fbm(x * 0.2, z * 0.2, 4) - 0.5) * 1.5);
     return L;
   }
-  /** Большая карта: суша со всех сторон (на севере и западе лес без конца, как на востоке), а у Каменистого берега — огромное озеро, почти море:
-   *  оно омывает юго-западный берег острова и уходит за западный и южный края карты. Только картинка (игровая карта hv не меняется).
-   *  >0 внутри озера, примерно в единицах длины от берега. */
+  /** Большая карта: вокруг острова со всех сторон лес (картинный мир за краем карты), а водой остаётся одно огромное озеро — только у Каменистого берега,
+   *  в юго-западном углу: оно омывает юго-западный берег острова и выходит за западный и южный края карты, но не тянется вдоль всего запада, как раньше
+   *  (там, где прежде было «море», теперь лес — берег озера упирается в западную границу примерно на уровне z ≈ 70, а на юге — в район x ≈ 60).
+   *  Только картинка (игровая карта hv не меняется). >0 внутри озера, примерно в единицах длины от берега. */
   lakeMetric(x: number, z: number) {
-    const ex = (x + 55) / 150, ez = (z - 135) / 105;
+    const ex = (x + 60) / 135, ez = (z - 150) / 90;
     const r = Math.sqrt(ex * ex + ez * ez) + (fbm(x * 0.03, z * 0.03, 17) - 0.5) * 0.16 + (fbm(x * 0.09, z * 0.09, 23) - 0.5) * 0.05;
-    return (1 - r) * 105;
+    return (1 - r) * 100;
   }
   /** на большой карте картинный мир окружает остров со всех сторон (EXT_W на запад, EXT_Z на север и юг, EXT_X на восток) */
   mainland = !MAPCFG.tutorial;
@@ -903,15 +904,17 @@ export class World {
         const x = gx + (rs() - 0.5) * ST * 0.9, z = gz + (rs() - 0.5) * ST * 0.9;
         const inMap = x >= 0 && x <= W && z >= 0 && z <= H;
         if (inMap && this.heightAt(x, z) > 0.4) continue;
+        const out = Math.max(x - W, -x, -z, z - H, 0);
+        if (out > OUT_B + 2) continue; // дальше за краем всё скрыто сплошной дымкой (fog.ts) — деревья там никто не увидит
         const h = this.visHeightAt(x, z);
         if (h < 0.5) continue;
-        const out = Math.max(x - W, -x, -z, z - H, 0), g = this.groveAt(x, z);
-        const p = 0.85 * FOREST_K * (0.1 + 2.4 * g * g) * (out > 40 ? 0.6 : 1) * k2;
+        const g = this.groveAt(x, z);
+        const p = 0.85 * FOREST_K * (0.1 + 2.4 * g * g) * k2;
         if (rs() > p) continue;
         const pine = rs() < 0.62, u = rs();
         const sp: Species = pine ? 'elka' : u < 0.5 ? 'bereza' : 'dub';
         if (!free(x, z, sp)) continue;
-        const s = (sp === 'bereza' ? 0.95 + rs() * 0.5 : (0.78 + rs() * 0.45) * (0.8 + 0.45 * g)) * (out > 40 ? 1.1 : 1);
+        const s = (sp === 'bereza' ? 0.95 + rs() * 0.5 : (0.78 + rs() * 0.45) * (0.8 + 0.45 * g));
         const clump = fbm(x * 0.13 + 40, z * 0.13 + 7, 31);
         const hue = clamp((clump - 0.5) * 2.4 + (rs() - 0.5) * 0.9, -1, 1), val = clamp((rs() - 0.5) * 1.7 + (g - 0.5) * 0.3, -1, 1);
         const tr: Tree = { x, z, y: h - 0.05, s, rot: rs() * 6.28, kind: pine ? 'pine' : 'broad', sp, amt: 1, max: 1, zone: -1, idx: 0, gi: 0, variant: Math.floor(rs() * 3), hue, val, lod: 0, prot: true, scn: true };
@@ -1312,7 +1315,7 @@ export class World {
     // тростник у воды
     for (let i = 0; i < 160; i++) {
       const x = r() * W, z = r() * H; const h = this.heightAt(x, z);
-      if (h < 0.05 || h > 0.4 || this.landMetric(x, z) > 2.5) continue;
+      if (h < 0.05 || h > 0.4 || this.landMetric(x, z, true) > 2.5) continue; // тростник — только у настоящей воды (картинный берег: учитывает озеро, а не весь «морской» край карты)
       const m = new THREE.Group();
       for (let q = 0; q < 3; q++) add(m, coneG(0.04, 1.0, 3), cm(GRASS_PROP.reed), (q - 1) * 0.12, 0.5, r() * 0.1, (r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.3);
       m.position.set(x, h, z); m.userData.noShadow = true; this.props.add(m); this.deco.push(m);

@@ -94,17 +94,17 @@
 
 /* --- точки --- */
 .wm-pts { position: absolute; inset: 0; pointer-events: none; }
-.wm-pt { --m: 56px; position: absolute; width: 0; height: 0; z-index: 5; pointer-events: auto; }
-.wm-pt.landmark { --m: 44px; }
+.wm-pt { --m: 46px; position: absolute; width: 0; height: 0; z-index: 5; pointer-events: auto; }
+.wm-pt.landmark { --m: 37px; } /* значки городов и вех — на ≈ 18% меньше прежних (56 / 44 px) */
 .wm-pt-in { position: absolute; left: 0; top: 0; transform: scale(var(--ms)); transform-origin: 0 0; }
 .wm-hit { position: absolute; left: calc(var(--m) * -.5); top: calc(var(--m) * -.5); width: var(--m); height: var(--m); padding: 0; border: 0; background: none; cursor: pointer; transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
 .wm-hit:hover, .wm-pt.sel .wm-hit { transform: scale(1.16); }
 .wm-hit:focus-visible { outline: 2px solid #f0c050; outline-offset: 4px; border-radius: 6px; }
-.wm-dia { position: absolute; inset: 14%; transform: rotate(45deg); border-radius: 12%; border: 3px solid #f1cf86;
+.wm-dia { position: absolute; inset: 14%; transform: rotate(45deg); border-radius: 12%; border: 2.5px solid #f1cf86;
   box-shadow: 0 0 0 2px rgba(20, 8, 4, .9), 0 4px 12px rgba(0, 0, 0, .7), inset 0 0 8px rgba(0, 0, 0, .5); display: grid; place-items: center; transition: box-shadow .3s, filter .3s; }
 .wm-dia-in { transform: rotate(-45deg); display: grid; place-items: center; width: 100%; height: 100%; }
 .wm-glyph { width: 72%; height: 72%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .7)); }
-.wm-q { font-family: 'Podkova', Georgia, serif; font-size: 26px; font-weight: 800; line-height: 1; }
+.wm-q { font-family: 'Podkova', Georgia, serif; font-size: 22px; font-weight: 800; line-height: 1; }
 .wm-pt.settled .wm-dia { background: linear-gradient(145deg, #cc3f33, #6a0f0c); color: #ffe7b0; animation: wm-settled 3s ease-in-out infinite alternate; }
 .wm-pt.open .wm-dia { background: linear-gradient(145deg, #4a3a22, #1a1209); color: #f6d985; border-color: #e8c26a; animation: wm-open 2.4s ease-in-out infinite; }
 .wm-pt.locked .wm-dia { background: linear-gradient(145deg, #3a3a52, #14141f); color: #d6d2f0; border-color: #a7a3c8; animation: wm-locked 4s ease-in-out infinite alternate; }
