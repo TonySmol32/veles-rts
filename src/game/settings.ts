@@ -5,7 +5,8 @@ export type Quality = 'low' | 'medium' | 'high';
 export interface Settings {
   /** язык интерфейса: применяется при загрузке страницы (см. i18n.ts) */
   lang: Lang;
-  /** древнерусский шрифт (Monomakh + Ponomar) вместо Podkova + Philosopher + Inter; для языка «orv» включён всегда (см. fonts.ts) */
+  /** древнерусский шрифт (Monomakh + Ponomar) вместо Podkova + Philosopher + Inter; ПО УМОЛЧАНИЮ ВКЛЮЧЁН.
+   *  В настройках это переключатель «Классический шрифт» (наоборот: включил классический — oldFont = false). Для языка «orv» древний шрифт всегда (см. fonts.ts) */
   oldFont: boolean;
   quality: Quality;
   shadows: boolean;
@@ -50,7 +51,7 @@ const ALWAYS_ON = { sfxVoices: true, sfxSpatial: true, sfxHrtf: true } as const;
 const KEY = 'veles-settings-v1';
 const defaults = (): Settings => ({
   lang: currentLang,
-  oldFont: false,
+  oldFont: true,
   quality: isTouchDevice() ? 'medium' : 'high',
   shadows: true,
   edgeScroll: !isTouchDevice(),
@@ -75,7 +76,13 @@ const defaults = (): Settings => ({
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaults(), ...JSON.parse(raw), ...ALWAYS_ON };
+    if (raw) {
+      const saved = JSON.parse(raw);
+      // однократная миграция: раньше древнерусский шрифт был выключен по умолчанию и это значение сохранялось в настройках —
+      // теперь по умолчанию он включён, поэтому старое сохранённое «выключено» один раз сбрасываем (дальше выбор игрока уважается)
+      if (saved.fontDefault !== 2) { saved.oldFont = true; saved.fontDefault = 2; }
+      return { ...defaults(), ...saved, ...ALWAYS_ON };
+    }
   } catch { /* ignore */ }
   return defaults();
 }
@@ -85,7 +92,7 @@ const listeners = new Set<() => void>();
 
 export function updateSettings(patch: Partial<Settings>) {
   Object.assign(settings, patch, ALWAYS_ON);
-  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* ignore */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...settings, fontDefault: 2 })); } catch { /* ignore */ }
   listeners.forEach(f => f());
 }
 export function onSettings(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }

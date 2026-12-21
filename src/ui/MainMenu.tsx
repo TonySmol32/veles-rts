@@ -142,9 +142,9 @@ function SettingsModal({ onClose, onWipe, onLang }: { onClose: () => void; onWip
     <Modal title={_t('Настройки')} onClose={onClose}>
       <div className="vm-row"><div>Язык / Language<small>{_t('Применяется после перезагрузки страницы')}</small></div>
         <Seg<Lang> value={settings.lang} opts={[['ru', 'Русский'], ['en', 'English'], ['orv', 'Древнерусскій']]} onChange={onLang} /></div>
-      {/* по умолчанию — читаемые Podkova / Philosopher / Inter; древний облик (Monomakh / Ponomar) включается здесь сразу, без перезагрузки. Для языка «Древнерусскій» он включён всегда */}
-      <div className="vm-row" style={isOld ? { opacity: .6 } : undefined}><div>{_t('Древнерусский шрифт')}<small>{isOld ? _t('Всегда включён для древнерусского языка') : _t('Устав и полуустав (Monomakh и Ponomar) вместо Podkova и Philosopher')}</small></div>
-        <Switch on={oldFontOn()} onChange={v => { if (!isOld) updateSettings({ oldFont: v }); }} /></div>
+      {/* по умолчанию включён древний облик (Monomakh / Ponomar); «Классический шрифт» возвращает простые Podkova / Philosopher / Inter — сразу, без перезагрузки. Для языка «Древнерусскій» древний шрифт всегда */}
+      <div className="vm-row" style={isOld ? { opacity: .6 } : undefined}><div>{_t('Классический шрифт')}<small>{isOld ? _t('Недоступен для древнерусского языка') : _t('Для тех, кому сложно читать древнерусский шрифт')}</small></div>
+        <Switch on={!oldFontOn()} onChange={v => { if (!isOld) updateSettings({ oldFont: !v }); }} /></div>
       {fullscreenSupported() && <div className="vm-row"><div>{_t('На весь экран')}<small>{_t('Игра занимает весь монитор (Esc — выйти)')}</small></div><Switch on={fs} onChange={v => setFullscreen(v)} /></div>}
       <div className="vm-row"><div>{_t('Музыка')}<small>{_t('Фоновая музыка в меню и в игре')}</small></div><Switch on={settings.music} onChange={v => updateSettings({ music: v })} /></div>
       <div className="vm-row" style={settings.music ? undefined : { opacity: .45 }}><div>{_t('Громкость музыки')}<small>{_t('Ползунок вправо — громче')}</small></div>

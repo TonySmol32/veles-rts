@@ -1082,7 +1082,7 @@ export class World {
 
   /** Статистика леса за последний кадр (для отладки): сколько деревьев нарисовано на каждом уровне детализации. */
   forestStats = { visible: 0, lod: [0, 0, 0] };
-  private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4(); private sph = new THREE.Sphere(); private viewKey = -1;
+  private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4(); private pvProj = new THREE.Matrix4(); private sph = new THREE.Sphere(); private viewM = new Float64Array(18);
   /**
    * Заполняет инстанс-меши ТОЛЬКО деревьями, попавшими в камеру (пирамида видимости + запас на тени).
    * Уровень детализации — по расстоянию до камеры (с гистерезисом, чтобы не мерцало на границе).
@@ -1100,23 +1100,32 @@ export class World {
   updateForestView(cam: THREE.PerspectiveCamera): boolean {
     cam.updateMatrixWorld();
     const e = cam.matrixWorld.elements;
-    const key = e[12] * 1.1 + e[13] * 1.7 + e[14] * 2.3 + e[0] * 5.1 + e[2] * 7.3 + e[6] * 11.7 + cam.aspect * 13 + cam.fov * 0.7;
-    if (!this.forestDirty && Math.abs(key - this.viewKey) < 1e-4) return false;
-    this.viewKey = key; this.forestDirty = false;
-    this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv);
+    /* Перестраиваем набор видимых деревьев, как только изменилось ЛЮБОЕ число матрицы камеры (или её проекции).
+       Раньше здесь был один «хэш» — взвешенная сумма нескольких чисел: при движении камеры вдоль направления, где взвешенная сумма не меняется,
+       ключ оставался прежним, лес не перестраивался, и деревья по краям кадра появлялись разом лишь когда камера останавливалась («сыпались»). */
+    const vm = this.viewM; let moved = this.forestDirty;
+    if (!moved) { for (let i = 0; i < 16; i++) if (Math.abs(e[i] - vm[i]) > 1e-5) { moved = true; break; } }
+    if (!moved && (Math.abs(cam.aspect - vm[16]) > 1e-6 || Math.abs(cam.fov - vm[17]) > 1e-6)) moved = true;
+    if (!moved) return false;
+    for (let i = 0; i < 16; i++) vm[i] = e[i];
+    vm[16] = cam.aspect; vm[17] = cam.fov; this.forestDirty = false;
+    /* Пирамида видимости для отбора чуть шире настоящей (≈ на 7 %): деревья у самой кромки кадра уже на месте до того, как въедут в него,
+       и тени деревьев, стоящих за кадром, тоже успевают попасть на экран */
+    const pj = this.pvProj.copy(cam.projectionMatrix); pj.elements[0] *= 0.93; pj.elements[5] *= 0.93;
+    this.pv.multiplyMatrices(pj, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv);
     const cnt = this.slotCount; cnt.fill(0);
     const cx = e[12], cy = e[13], cz = e[14], stats = this.forestStats; stats.visible = 0; stats.lod[0] = stats.lod[1] = stats.lod[2] = 0;
     const trees = this.trees, fR = this.fR, fT = this.fT, fF = this.fF, fTc = this.fTc, fFc = this.fFc, sph = this.sph, fr = this.frustum;
     const lk = settings.quality === 'high' ? 1 : settings.quality === 'medium' ? 0.8 : 0.62; // на слабых устройствах дальности LOD короче
     const LN = LOD_NEAR * lk, LM = LOD_MID * lk, N2 = LN * LN, M2 = LM * LM;
     for (let c = 0; c < this.chunkIdx.length; c++) {
-      sph.center.set(this.chunkX[c], 3, this.chunkZ[c]); sph.radius = 23; // 11.3 (полудиагональ) + деревья + запас на тени
+      sph.center.set(this.chunkX[c], 3, this.chunkZ[c]); sph.radius = 26; // 11.3 (полудиагональ) + деревья + запас на тени
       if (!fr.intersectsSphere(sph)) continue;
       const ids = this.chunkIdx[c];
       for (let n = 0; n < ids.length; n++) {
         const i = ids[n], rad = fR[i]; if (rad <= 0) continue;
         const t = trees[i], sy = t.y + this.fY[i];
-        sph.center.set(t.x, sy, t.z); sph.radius = rad + 4; // +4: тени соседних деревьев падают в кадр
+        sph.center.set(t.x, sy, t.z); sph.radius = rad + 6; // +6: тени соседних деревьев падают в кадр, плюс качание кроны на ветру
         if (!fr.intersectsSphere(sph)) continue;
         const dx = cx - t.x, dy = cy - sy, dz = cz - t.z, d2 = dx * dx + dy * dy + dz * dz;
         let lod = d2 < N2 ? 0 : d2 < M2 ? 1 : 2;

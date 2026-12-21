@@ -31,7 +31,10 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
     <div className="absolute top-2 inset-x-2 pointer-events-none">
       <div className="hud-top">
         {/* время и сезон */}
-        <div className="hud-season leaves-tl pointer-events-auto" data-s={g.season}>
+        <div className={`hud-season leaves-tl pointer-events-auto cursor-pointer ${g.overviewOpen ? 'ov-on' : ''}`} data-s={g.season} role="button" tabIndex={0}
+          title={_t('Поселение «Новая земля»')}
+          onClick={() => { g.overviewOpen = !g.overviewOpen; if (g.overviewOpen) g.input.clearSel(); g.emit(); }}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g.overviewOpen = !g.overviewOpen; if (g.overviewOpen) g.input.clearSel(); g.emit(); } }}>
           <div className="medal"><SeasonEmblem season={g.season} size={34} /></div>
           <div className="hud-cap hud-pill">
             <div className="s-name">{SEASONS[g.season]}{winterSoon && <span className="text-[10px] text-sky-200 font-bold leading-none pulse-red rounded px-1 py-0.5">{_t('❄ зима')}</span>}</div>
@@ -51,7 +54,7 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
                   title={_t('{0}: {1} / {2} · {3} в минуту — нажмите, чтобы увидеть подробности', r.name, v, cap, fmtRate(rt))}>
                   <ResIcon r={r.id} size={21} />
                   <span className={`text-[13px] font-bold tabular-nums ${full ? 'text-amber-300' : low ? 'text-red-300' : 'text-white'}`}>{v}</span>
-                  <span className={`hidden min-[1420px]:inline-block min-w-[26px] text-[10px] tabular-nums font-semibold ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-600'}`}>{fmtRate(rt)}</span>
+                  <span className={`tb-rate min-w-[26px] text-[10px] tabular-nums font-semibold ${rr > 0 ? 'text-emerald-400' : rr < 0 ? 'text-red-400' : 'text-slate-600'}`}>{fmtRate(rt)}</span>
                   {r.id !== 'silver' && <span className="cap"><i style={{ width: `${Math.min(1, v / Math.max(1, cap)) * 100}%`, background: full ? '#f2c14e' : r.color, opacity: full ? 1 : 0.75 }} /></span>}
                 </button>
               );
@@ -90,7 +93,7 @@ export const TopBar = memo(function TopBar(p: TopBarProps) {
   const g = p.g;
   useGameSig(g, () => {
     const h = g.hour;
-    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}`;
+    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}|${g.overviewOpen}`;
     for (const r of RES_LIST) k += `|${Math.floor(g.res[r.id])}:${Math.floor(g.cap[r.id])}:${fmtRate(g.rate[r.id])}`;
     return k;
   });

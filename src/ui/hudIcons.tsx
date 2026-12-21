@@ -84,24 +84,30 @@ function Honey({ size = 18, ...p }: P) { // сота с каплей
     </svg>
   );
 }
-function Fur({ size = 18, ...p }: P) { // свёрнутая шкура
+function Fur({ size = 18, ...p }: P) { // шкура зверя, растянутая лапами в стороны, с пушистым хвостом
   return (
     <svg {...base(size, p)}>
-      <defs><Grad id="hi-fur" stops={[[0, '#e1b07e'], [.55, '#a9703f'], [1, '#6e4222']]} /></defs>
-      <path d="M3 17.5 6 21l1.6-2.6L10 21l1.8-2.8L14.4 21l1.8-2.6L19 21l2-3.4" stroke="#5b3519" strokeWidth=".9" strokeLinejoin="round" fill="#8f5a30" />
-      <circle cx="12" cy="10.8" r="8.2" fill="url(#hi-fur)" stroke="#4a2a12" strokeWidth=".9" />
-      <path d="M12 10.8a1.5 1.5 0 1 1 1.5 1.5 3 3 0 1 1-3-3 4.6 4.6 0 1 1 4.6 4.6" stroke="#4a2a12" strokeWidth="1" strokeLinecap="round" />
-      <path d="M6.2 6.6a7 7 0 0 1 5-2.4" stroke="#fff" strokeOpacity=".4" strokeWidth="1" strokeLinecap="round" />
+      <defs><Grad id="hi-fur2" stops={[[0, '#e9b783'], [.55, '#b97a45'], [1, '#7a4a26']]} /><Grad id="hi-fur2t" stops={[[0, '#f6e2c6'], [.6, '#d9a56e'], [1, '#a9703f']]} /></defs>
+      <path d="M12 18.6C10.2 19.8 10 22.4 12 23.2C14 22.4 13.8 19.8 12 18.6Z" fill="url(#hi-fur2t)" stroke="#5b3519" strokeWidth=".8" strokeLinejoin="round" />
+      <path d="M12 2C13.7 2 14.8 3.1 14.9 4.6L18.7 4.1L21.4 7.3L17.9 10C17.3 11.6 17.3 12.9 17.9 14.3L21.2 17.3L18.5 20.5L14.5 18.6L9.5 18.6L5.5 20.5L2.8 17.3L6.1 14.3C6.7 12.9 6.7 11.6 6.1 10L2.6 7.3L5.3 4.1L9.1 4.6C9.2 3.1 10.3 2 12 2Z" fill="url(#hi-fur2)" stroke="#4a2a12" strokeWidth=".9" strokeLinejoin="round" />
+      <path d="M12 7.4V16M9.4 9.4L12 11.4L14.6 9.4M9 13.4L12 15L15 13.4" stroke="#5b3519" strokeOpacity=".5" strokeWidth=".8" strokeLinecap="round" fill="none" />
+      <path d="M7 5.8L9.4 6.6M17 5.8L14.6 6.6M4.6 8L6.4 9M19.4 8L17.6 9" stroke="#fff" strokeOpacity=".45" strokeWidth=".9" strokeLinecap="round" />
+      <circle cx="10.8" cy="4.2" r=".55" fill="#2a1608" /><circle cx="13.2" cy="4.2" r=".55" fill="#2a1608" />
     </svg>
   );
 }
-function Spirit({ size = 18, ...p }: P) { // капли-«духи»
-  const drop = (t: string, key: string) => <path key={key} transform={t} d="M12 2.6C12 2.6 5.4 10 5.4 14.4a6.6 6.6 0 0 0 13.2 0C18.6 10 12 2.6 12 2.6Z" fill="url(#hi-spirit)" stroke="#1d6fa6" strokeWidth="1.1" />;
+function Spirit({ size = 18, ...p }: P) { // дух — голубое «блуждающее пламя» с искрами
   return (
     <svg {...base(size, p)}>
-      <defs><Grad id="hi-spirit" stops={[[0, '#e6faff'], [.5, '#74cdf3'], [1, '#2c8ccb']]} /></defs>
-      {drop('translate(-1.6 3.2) scale(.78)', 'a')}{drop('translate(10.2 6) scale(.46)', 'b')}{drop('translate(11.4 .6) scale(.34)', 'c')}
-      <path d="M5.2 14.2a3.4 3.4 0 0 0 2.2 3.1" stroke="#fff" strokeOpacity=".8" strokeWidth="1" strokeLinecap="round" />
+      <defs>
+        <Grad id="hi-spirit2" stops={[[0, '#f2fcff'], [.45, '#7fd6f5'], [1, '#2a86c8']]} />
+        <radialGradient id="hi-spirit2g" cx=".5" cy=".6" r=".6"><stop offset="0" stopColor="#bdf0ff" stopOpacity=".6" /><stop offset="1" stopColor="#bdf0ff" stopOpacity="0" /></radialGradient>
+      </defs>
+      <circle cx="12" cy="13.4" r="9.4" fill="url(#hi-spirit2g)" />
+      <path d="M12 1.8C12.8 5.2 17.6 8 17.6 13.4A5.6 5.6 0 0 1 6.4 13.4C6.4 10.8 7.9 9.4 8.9 7.9C9.3 9.5 10.1 10.3 10.9 10.6C10.5 7.2 10.9 4.4 12 1.8Z" fill="url(#hi-spirit2)" stroke="#1d6fa6" strokeWidth=".9" strokeLinejoin="round" />
+      <path d="M12 10.4C12.5 12.2 14.4 13.2 14.4 15.2A2.4 2.4 0 0 1 9.6 15.2C9.6 14 10.4 13.5 10.9 12.7C11.6 13 11.9 12 12 10.4Z" fill="#f4fdff" fillOpacity=".92" />
+      <path d="M20 4.2L20.6 5.8L22.2 6.4L20.6 7L20 8.6L19.4 7L17.8 6.4L19.4 5.8Z" fill="#e6faff" stroke="#2a86c8" strokeWidth=".4" strokeLinejoin="round" />
+      <path d="M4.2 7.2L4.6 8.2L5.6 8.6L4.6 9L4.2 10L3.8 9L2.8 8.6L3.8 8.2Z" fill="#e6faff" stroke="#2a86c8" strokeWidth=".35" strokeLinejoin="round" />
     </svg>
   );
 }

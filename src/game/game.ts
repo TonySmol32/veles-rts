@@ -1481,6 +1481,8 @@ export class Game {
   invaders: Unit[] = []; invaderText = ''; invT = 0; invFocus = 0; towerAlertAt = -1e9;
   /** интерфейс скрыт (клавиша U / кнопка в верхней панели): остаётся только мир и маленькая кнопка «показать» */
   uiHidden = false;
+  /** окно «Поселение» (обзор) открыто: показывается по клику на сезон в верхнем углу, пока ничего не выбрано */
+  overviewOpen = false;
   toggleUi() { this.uiHidden = !this.uiHidden; this.emit(); }
   isInvader(u: Unit) {
     if (u.dead) return false;
@@ -1683,7 +1685,7 @@ export class Game {
   visuals(real: number, sdt: number) {
     this.updateCamera(real);
     _rt.set(this.cam.x, this.world.heightAt(this.cam.x, this.cam.z), this.cam.z);
-    if (!this.tut) this.rain.update(real, sdt > 0 ? real : 0, _rt, this.cam.dist, SNOW_U.value); // в обучении погода не меняется
+    if (!this.tut) this.rain.update(real, sdt, _rt, this.cam.dist, SNOW_U.value); // в обучении погода не меняется
     this.updateLighting(real);
     const cam = this.camera, fr = this.frustum;
     cam.updateMatrixWorld();
@@ -1821,7 +1823,7 @@ export class Game {
     perf.add(S.Units, tU);
     this.dynNow = dyn;
     this.updatePuffs(sdt);
-    this.sky.update({ dt: real, camX: this.cam.x, camZ: this.cam.z, seasonF: this.seasonF, season: this.season, night: 1 - this.lightLevel, leafFall: this.world.leafFall, pixelRatio: this.renderer.getPixelRatio() });
+    this.sky.update({ dt: sdt, camX: this.cam.x, camZ: this.cam.z, seasonF: this.seasonF, season: this.season, night: 1 - this.lightLevel, leafFall: this.world.leafFall, pixelRatio: this.renderer.getPixelRatio() });
     this.input.updateOverlays();
   }
   /* ---------- сводки для интерфейса ---------- */

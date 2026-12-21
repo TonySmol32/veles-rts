@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import bg from '../assets/menu-bg.webp';
 import './splash.css';
 import { imagesReady } from '../game/imageWarmup';
 import { fontsReady } from '../fonts';
@@ -130,14 +129,14 @@ export function Splash({ onReveal, onDone }: { onReveal: () => void; onDone: () 
   const studio = step === 'studio-in' || step === 'studio-hold' || step === 'studio-out';
   const textOn = step === 'text';
   const logoOn = step === 'logo' || out;
-  // чем дальше, тем светлее фон: на чёрном красный логотип студии контрастнее, а «Велес» уже на живой картине
-  const dim = studio || step === 'wait' || step === 'gap1' ? 0.88 : step === 'text' || step === 'gap2' ? 0.8 : 0.58;
+  // чем дальше, тем теплее фон: на студии — почти чёрно-синий (красный логотип контрастнее), к «Велесу» разгорается янтарное свечение горизонта
+  const glow = studio || step === 'wait' || step === 'gap1' ? 0.35 : step === 'text' || step === 'gap2' ? 0.65 : 1;
 
   return (
     <div className="sp-root" style={{ opacity: out ? 0 : 1, transition: `opacity ${FADE_OUT}ms ease-in-out`, pointerEvents: out ? 'none' : 'auto' }}>
       <SvgDefs />
-      <div className="sp-bg"><img src={bg} alt="" draggable={false} /></div>
-      <div className="sp-dim" style={{ opacity: dim }} />
+      {/* минималистичный фон в красках картины главного меню: сине-серая дымка гор, тёплое свечение у горизонта, тёмная хвоя по краям */}
+      <div className="sp-bg"><div className="sp-glow" style={{ opacity: glow }} /></div>
       <div className="sp-fogbox"><div className="vm-fog d" /><div className="vm-fog a" /><div className="vm-fog b" /><div className="vm-fog c" /></div>
       <div className="sp-motes" aria-hidden>
         {MOTES.map((m, i) => (

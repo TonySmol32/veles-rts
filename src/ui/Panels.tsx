@@ -10,7 +10,7 @@ import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from '
 import { GW, GH, W, H, CS } from '../game/world';
 import { Crosshair, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
 import { _t } from '../i18n';
-import settlementArt from '../assets/hud/settlement.webp';
+import settlementArt from '../assets/hud/settlement-field.webp';
 import { CompassMark, HouseEmblem, IcFirGreen, IcHammer, IcHouse, IcLeaf, IcPeople, IcSwords } from './hudIcons';
 
 /** высота нижних карточек (миникарта, выбор, строительство) — у всех одна */
@@ -160,8 +160,10 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
    заголовок группы «прилипает» к верху окна, пока группа прокручивается. Сторона квадрата зависит от высоты экрана. */
 const BUILD_COLLAPSE_KEY = 'veles-build-collapsed';
 export const BUILD_SIDE = 'clamp(256px, 31vh, 320px)';
+/** ширина окна строительства: шире высоты (раньше — квадрат), чтобы плитки зданий и подписи под ними были крупнее */
+export const BUILD_W = 'clamp(320px, 39vh, 420px)';
 /** высота нижней строки с описанием — примерно как одна плитка здания */
-export const BUILD_INFO_H = `calc(${BUILD_SIDE} * 0.23)`;
+export const BUILD_INFO_H = `calc(${BUILD_SIDE} * 0.29)`;
 const BUILD_GROUPS: BCat[] = ['housing', 'economy', 'military', 'magic'];
 const GROUP_ICON: Record<BCat, React.ComponentType<{ size?: number }>> = { housing: IcHouse, economy: IcLeaf, military: IcSwords, magic: IcFirGreen };
 
@@ -183,16 +185,16 @@ function BuildInfo({ id, g, proverb }: { id: string | null; g: Game; proverb: st
   return (
     <div className="shrink-0 mt-2 build-info px-2.5 py-1.5 overflow-y-auto build-scroll" style={{ height: BUILD_INFO_H }}>
       {d ? (
-        <div className="text-[10px] leading-[1.25] text-slate-300">
+        <div className="text-[11.5px] leading-[1.25] text-slate-300">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-title text-[11.5px] text-amber-200 truncate">{d.name}</span>
+            <span className="font-title text-[13.5px] text-amber-200 truncate">{d.name}</span>
             <span className="shrink-0 text-slate-400 whitespace-nowrap">
               ⏱ {d.time}  {_t('с')}{d.slots > 0 ? ` · 👥 ${d.slots}` : ''}{d.housing ? ` · 🏠 +${d.housing}` : ''}{d.storage ? ` · 📦 +${d.storage}` : ''}
             </span>
           </div>
           <div>{d.desc}{d.output ? <span className="text-slate-400">  {_t('Даёт:')} {d.output}.</span> : null}</div>
           <div className="mt-px flex flex-wrap items-center gap-x-2.5 gap-y-0">
-            <span className="[&_span]:!text-[10px]"><CostRow cost={d.cost} g={g} size={11} /></span>
+            <span className="[&_span]:!text-[11.5px]"><CostRow cost={d.cost} g={g} size={14} /></span>
             {d.needs && <span className="text-amber-300">{_t('Условие:')} {NEED_TEXT[d.needs]}</span>}
           </div>
         </div>
@@ -216,7 +218,7 @@ export function BuildPanel({ g }: { g: Game }) {
   const info = hover ?? placing ?? null;
   // внешняя обёртка держит ширину окна, чтобы центральная панель не «ездила» при сворачивании; сама обёртка клики не ловит
   return (
-    <div className="shrink-0 flex justify-end items-end" style={{ width: BUILD_SIDE }}>
+    <div className="shrink-0 flex justify-end items-end" style={{ width: BUILD_W }}>
       {collapsed ? (
         <button onClick={() => setCol(false)} title={_t('Развернуть меню строительства')}
           className={`${g.hasHighlight ? 'tut-pulse' : ''} panel panel-slim pop-in pointer-events-auto flex items-center gap-2 pl-3.5 pr-3 py-1.5 font-title text-amber-100 text-[15px] tracking-wide cursor-pointer hover:brightness-125 transition`}>
@@ -227,7 +229,7 @@ export function BuildPanel({ g }: { g: Game }) {
       ) : (
         <div className="panel panel-big leaves-br relative pop-in p-3 pointer-events-auto w-full flex flex-col" style={{ height: `calc(${BUILD_SIDE} + ${BUILD_INFO_H} + 6px)` }}>
           <div className="bp-head flex items-center justify-between shrink-0">
-            <div className="bp-title"><IcHammer size={20} />  {_t('Строительство')}{placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
+            <div className="bp-title"><IcHammer size={24} />  {_t('Строительство')}{placing && <span className="inline-block w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />}
             </div>
             <button onClick={() => setCol(true)} aria-label={_t('Свернуть меню строительства')}
               className="bp-toggle shrink-0 w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/10 hover:!text-amber-100 transition cursor-pointer"><ChevronDown size={16} /></button>
@@ -240,7 +242,7 @@ export function BuildPanel({ g }: { g: Game }) {
               return (
                 <section key={cat} className="mb-2 last:mb-0">
                   <h3 className="build-group sticky top-0 z-10 flex items-center gap-1.5 px-1 pt-1 pb-1 mb-1 font-title text-[12.5px] tracking-wide text-amber-200/95">
-                    <GI size={16} /> {CAT_NAME[cat]}<i />
+                    <GI size={20} /> {CAT_NAME[cat]}<i />
                   </h3>
                   <div className="grid grid-cols-3 gap-1.5">
                     {ids.map(id => {
@@ -328,10 +330,13 @@ export function SelectionContent({ g }: { g: Game }) {
 const isOverviewSel = (g: Game) => { const inp = g.input; return !((inp.selBuilding && !inp.selBuilding.dead) || inp.selUnits.length || (inp.selOther && !inp.selOther.dead) || inp.selZone !== null); };
 export function SelectionPanel({ g }: { g: Game }) {
   const ov = isOverviewSel(g);
+  // «Поселение» — только по клику на сезон в левом верхнем углу (g.overviewOpen); пока оно закрыто и ничего не выбрано, на его месте пусто
+  if (ov && !g.overviewOpen) return <div className="flex-1 min-w-0 max-w-[640px] pointer-events-none" style={{ height: DOCK_H }} />;
   return (
     <div className={`sel-wrap ${ov ? 'leaves-tr' : ''} flex-1 min-w-0 max-w-[640px] pointer-events-none`} style={{ height: DOCK_H }}>
       <div className={`panel panel-big pointer-events-auto h-full w-full overflow-y-auto @container ${ov ? 'sel-ov' : 'px-4 py-3'}`}><SelectionContent g={g} /></div>
       {ov && <div className="medal sel-medal"><HouseEmblem size={36} /></div>}
+      {ov && <button className="ov-close pointer-events-auto" title={_t('Закрыть')} aria-label={_t('Закрыть')} onClick={() => { g.overviewOpen = false; g.emit(); }}><X size={15} /></button>}
     </div>
   );
 }

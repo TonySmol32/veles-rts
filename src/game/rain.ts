@@ -112,14 +112,16 @@ export class Rain {
       this.timer -= dtGame;
       if (this.timer <= 0) this.start();
     }
-    const k = Math.min(1, dtReal * 0.09);
+    // Всё, что связано с погодой, идёт по ИГРОВОМУ времени dtGame (на паузе стоит, при ускорении ×2 / ×4 бежит быстрее) — как сутки и сезоны.
+    // Реальное время dtReal оставлено только для чисто визуальной анимации (капли, круги на лужах).
+    const k = Math.min(1, dtGame * 0.09);
     this.intensity += (this.target - this.intensity) * k;
     if (this.target === 0 && this.intensity < 0.004) this.intensity = 0;
     // мокрота растёт вместе с дождём, высыхает медленно; лужи копятся дольше и усыхают ещё дольше
     const rain = this.intensity;
-    this.wet = rain > 0.02 ? Math.min(1, this.wet + dtReal * 0.05 * rain) : Math.max(0, this.wet - dtReal * 0.011);
-    this.pud = rain > 0.05 ? Math.min(1, this.pud + dtReal * 0.018 * rain) : Math.max(0, this.pud - dtReal * 0.0075);
-    if (snow > 0.05) { this.wet = Math.max(0, this.wet - dtReal * 0.1); this.pud = Math.max(0, this.pud - dtReal * 0.1); }
+    this.wet = rain > 0.02 ? Math.min(1, this.wet + dtGame * 0.05 * rain) : Math.max(0, this.wet - dtGame * 0.011);
+    this.pud = rain > 0.05 ? Math.min(1, this.pud + dtGame * 0.018 * rain) : Math.max(0, this.pud - dtGame * 0.0075);
+    if (snow > 0.05) { this.wet = Math.max(0, this.wet - dtGame * 0.1); this.pud = Math.max(0, this.pud - dtGame * 0.1); }
     // круги на лужах и брызги — только пока дождь идёт: как только ливень закончился (target = 0), они пропадают сразу, а не затухают вместе с ним
     if (this.target > 0) this.ring += (this.intensity - this.ring) * Math.min(1, dtReal * 2.5); else this.ring = 0;
     if (this.ring < 0.004) this.ring = 0;
