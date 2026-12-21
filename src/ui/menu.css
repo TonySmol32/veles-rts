@@ -4,7 +4,9 @@
   --btn-h: clamp(40px, 5.7vh, 64px);
   --btn-gap: calc(var(--btn-h) * 0.2);
   position: absolute; inset: 0; z-index: 60; overflow: hidden; background: #05080c;
-  font-family: 'Philosopher', Georgia, serif; color: #efe6d2;
+  /* главное меню — «древнерусская» часть: кнопки, девиз, подпись (в «Стандартном» режиме остаётся древнерусским, только крупнее).
+     Окна внутри меню (.vm-modal) задают шрифт сами: заголовки древнерусские, описания — обычным текстом, см. ниже */
+  font-family: var(--ff-head); color: #efe6d2;
   touch-action: manipulation;
 }
 .vm-par { position: absolute; inset: 0; will-change: transform; }
@@ -142,6 +144,7 @@
   background: rgba(3, 6, 9, .62); backdrop-filter: blur(5px); animation: vm-fade .25s ease-out; }
 @keyframes vm-fade { from { opacity: 0; } to { opacity: 1; } }
 .vm-modal { position: relative; width: min(560px, 100%); max-height: 94%; display: flex; flex-direction: column; border-radius: 4px; animation: vm-pop .3s cubic-bezier(.2, .8, .2, 1);
+  font-family: var(--ff-text); /* текст и описания — читаемым шрифтом; заголовки, названия и кнопки — var(--ff-head), см. правила ниже */
   background:
     repeating-linear-gradient(88deg, rgba(255, 255, 255, .025) 0 2px, rgba(0, 0, 0, .05) 2px 5px, transparent 5px 11px),
     linear-gradient(180deg, rgba(52, 51, 58, .86) 0%, rgba(36, 35, 42, .88) 100%);
@@ -152,22 +155,29 @@
 .vm-modal::before, .vm-obj::before { content: ''; position: absolute; inset: 5px; z-index: 3; pointer-events: none;
   background: var(--cTL) left top / 18px 18px no-repeat, var(--cTR) right top / 18px 18px no-repeat, var(--cBL) left bottom / 18px 18px no-repeat, var(--cBR) right bottom / 18px 18px no-repeat; }
 .vm-modal-head { display: flex; align-items: center; gap: 10px; padding: 10px 24px; border-bottom: 2px solid #15130f; background: linear-gradient(180deg, rgba(143, 29, 24, .9), rgba(93, 14, 11, .9)); }
-.vm-modal-head h2 { flex: 1; margin: 0; font-size: 22px; font-weight: 700; letter-spacing: .04em; text-shadow: 0 2px 3px #000; }
+.vm-modal-head h2 { flex: 1; margin: 0; font-family: var(--ff-head); font-size: 22px; font-weight: 700; letter-spacing: .04em; text-shadow: 0 2px 3px #000; }
 .vm-x { width: 40px; height: 40px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .5); background: rgba(0, 0, 0, .3); color: #fff; font-size: 18px; cursor: pointer; }
 .vm-x:hover { background: rgba(0, 0, 0, .5); }
 .vm-modal-body { padding: 14px 24px 22px; overflow-y: auto; font-size: 16px; line-height: 1.45; }
-.vm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px dashed rgba(255, 255, 255, .12); }
+.vm-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 10px 0; border-bottom: 1px dashed rgba(255, 255, 255, .12); }
+.vm-row > div:first-child { flex: 1 1 150px; min-width: 0; font-family: var(--ff-head); } /* название пункта — заголовок; <small> под ним — описание обычным шрифтом */
+.vm-row small { font-family: var(--ff-text); }
+/* пункт с длинным переключателем (шрифт): название сверху, под ним — переключатель на всю ширину */
+.vm-row.stack { flex-direction: column; align-items: stretch; }
+.vm-row.stack > div:first-child { flex: none; }
+.vm-row.stack .vm-seg { display: flex; }
+.vm-row.stack .vm-seg button { flex: 1 1 0; min-width: 0; }
 .vm-row:last-child { border-bottom: 0; }
 .vm-row small { display: block; color: #a89f8a; font-size: 12px; line-height: 1.2; }
 .vm-seg { display: inline-flex; border: 1px solid #15130f; border-radius: 3px; overflow: hidden; }
-.vm-seg button { padding: 8px 12px; min-height: 40px; background: #2b2a30; color: #cfc6b0; border: 0; border-right: 1px solid #15130f; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 700; }
+.vm-seg button { padding: 8px 12px; min-height: 40px; background: #2b2a30; color: #cfc6b0; border: 0; border-right: 1px solid #15130f; cursor: pointer; font-family: var(--ff-head); font-size: 14px; font-weight: 700; }
 .vm-seg button:last-child { border-right: 0; }
 .vm-seg button.on { background: linear-gradient(180deg, #b32a22, #7a1511); color: #fff; }
 .vm-switch { width: 58px; height: 32px; border-radius: 16px; background: #1a191d; border: 1px solid #000; position: relative; cursor: pointer; transition: background .2s; flex: none; }
 .vm-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #aaa; transition: all .2s; }
 .vm-switch.on { background: #8f1d18; } .vm-switch.on::after { left: 29px; background: #fff0d8; }
 .vm-range { width: 150px; accent-color: #c02a22; height: 28px; }
-.vm-cbtn { padding: 10px 18px; min-height: 44px; border-radius: 3px; border: 1px solid #15130f; cursor: pointer; font-family: inherit; font-weight: 700; font-size: 16px; color: #fff4e0;
+.vm-cbtn { padding: 10px 18px; min-height: 44px; border-radius: 3px; border: 1px solid #15130f; cursor: pointer; font-family: var(--ff-head); font-weight: 700; font-size: 16px; color: #fff4e0;
   background: linear-gradient(180deg, #b32a22, #7a1511); box-shadow: inset 0 1px 0 rgba(255, 190, 170, .35); }
 .vm-cbtn.dark { background: linear-gradient(180deg, #4a494f, #2c2b31); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15); }
 .vm-cbtn:hover { filter: brightness(1.15); }
@@ -179,7 +189,7 @@
 .vm-sv.auto { border-color: rgba(200, 160, 90, .4); background: rgba(70, 48, 20, .28); }
 .vm-sv .thumb { flex: none; width: 104px; height: 58px; border-radius: 2px; border: 1px solid #15130f; background: #15130f center / cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 24px; color: rgba(255, 255, 255, .22); }
 .vm-sv .info { flex: 1; min-width: 0; line-height: 1.3; }
-.vm-sv .info b { display: block; font-size: 16px; color: #efe6d2; }
+.vm-sv .info b { display: block; font-family: var(--ff-head); font-size: 16px; color: #efe6d2; }
 .vm-sv .info .t { font-size: 14px; }
 .vm-sv .info small { display: block; color: #a89f8a; font-size: 12px; }
 .vm-sv .tag { display: inline-block; margin-left: 8px; padding: 1px 7px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #ffe2a8; background: rgba(160, 110, 30, .45); border-radius: 2px; vertical-align: 2px; }
@@ -199,7 +209,7 @@
 
 /* ===== заставка «Новая земля» перед стартом: только надпись, без окна ===== */
 .vm-intro { --col: min(90vw, 880px); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden;
-  font-family: 'Philosopher', Georgia, serif; user-select: none;
+  font-family: var(--ff-head); user-select: none; /* заставка «Новая земля» — древнерусская */
   background: radial-gradient(ellipse at 50% 50%, rgba(4, 8, 12, .5) 0%, rgba(2, 4, 7, .88) 70%, rgba(0, 0, 0, .96) 100%);
   animation: vm-intro-bg 4.4s ease-in-out both; }
 @keyframes vm-intro-bg { 0% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; } }
@@ -218,7 +228,7 @@
   box-shadow: 0 8px 22px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 0 26px rgba(0, 0, 0, .28); }
 .vm-obj::before { inset: 3px; }
 .vm-obj-head { width: 100%; display: flex; align-items: center; gap: 6px; padding: 6px 12px 5px; border: 0; cursor: pointer; color: #f1dca0;
-  background: transparent; font: 700 14px 'Philosopher', Georgia, serif; letter-spacing: .03em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  background: transparent; font: 700 14px var(--ff-head); letter-spacing: .03em; text-shadow: 0 1px 2px #000; white-space: nowrap; }
 .vm-obj-head:hover { color: #fff0c0; }
 .vm-obj-body { padding: 0 14px 10px; max-height: min(40vh, 330px); overflow-y: auto; font-size: 11.5px; line-height: 1.32; scrollbar-width: thin; scrollbar-color: #6a5a2a transparent; border-top: 1px solid rgba(232, 194, 106, .16); padding-top: 7px; }
 .vm-obj .stage { font-weight: 700; font-size: 12px; color: #e8c26a; margin-bottom: 3px; letter-spacing: .02em; }
@@ -232,7 +242,7 @@
 .vm-obj .vt { font-size: 10px; font-weight: 700; color: #b8aa88; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 2px; }
 
 /* ===== игровые окна подтверждения (ui/dialog.tsx): вместо window.confirm ===== */
-.gd-host { position: fixed; inset: 0; z-index: 500; font-family: 'Philosopher', Georgia, serif; color: #efe6d2; user-select: none; -webkit-user-select: none; }
+.gd-host { position: fixed; inset: 0; z-index: 500; font-family: var(--ff-text); color: #efe6d2; user-select: none; -webkit-user-select: none; }
 .gd-host .vm-modal-bg { position: absolute; z-index: 1; background: radial-gradient(ellipse at 50% 50%, rgba(5, 8, 12, .5), rgba(2, 4, 7, .82)); }
 .gd-modal { width: min(470px, 100%); }
 .gd-row { display: flex; gap: 16px; align-items: flex-start; }
@@ -245,9 +255,9 @@
 .gd-btns .vm-cbtn:focus-visible { outline: 2px solid #f1cf86; outline-offset: 2px; }
 
 /* кнопка «На карту мира» в окне «Земли» (внутри игры; повторяет кнопку главного меню) */
-.lands-map { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; font-family: 'Philosopher', Georgia, serif; }
+.lands-map { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; font-family: var(--ff-head); }
 .lands-map .vm-btn { width: 300px; flex: none; animation: none; margin-left: 8px; }
-.lands-map-note { font-size: 12.5px; line-height: 1.35; color: #a89f8a; max-width: 380px; }
+.lands-map-note { font-family: var(--ff-text); font-size: 12.5px; line-height: 1.35; color: #a89f8a; max-width: 380px; }
 @media (max-width: 640px) { .lands-map { flex-direction: column; align-items: stretch; } .lands-map .vm-btn { width: 100%; } }
 
 /* ---------- Песочница: выбор карты ---------- */
@@ -299,3 +309,33 @@
 @keyframes vf-breathe { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
 .vf-cta.live:hover .vf-t, .vf-cta.live:focus-visible .vf-t { color: #fff0c4; text-shadow: 0 0 34px rgba(255, 190, 90, .85), 0 3px 14px rgba(0, 0, 0, .95), 0 2px 0 rgba(0, 0, 0, .9); animation: none; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .vf-cta.live .vf-t { animation: none; } }
+
+/* ==========================================================================================================
+   «СТАНДАРТНЫЙ» шрифт (Настройки → Шрифт; html[data-font="standard"], см. src/fonts.ts): меню и заголовки окон — крупнее.
+   Шрифты не меняются (меню и заголовки — древнерусские, описания — обычные), растёт только размер: у древнерусских начертаний
+   меньше строчные буквы, чем у обычных, и в прежних размерах они читались хуже. «Старинный» и «Классический» режимы остаются как были.
+   ========================================================================================================== */
+/* подпись кнопки крупнее (0.58 высоты вместо 0.44), но не шире текстовой области: на узких экранах самая длинная подпись («Вернуться на карту», ≈8,5 em) должна помещаться.
+   Кнопка — контейнер (container-type), поэтому 100cqw — это ширина самой кнопки; 2.24 высоты — значок слева и узел справа (см. .vm-btn-txt) */
+html[data-font="standard"] .vm-btn { container-type: inline-size; letter-spacing: .015em; }
+html[data-font="standard"] .vm-btn-txt { font-size: min(calc(var(--btn-h) * .58), calc((100cqw - var(--btn-h) * 2.24) / 8.8)); }
+html[data-font="standard"] .vm-sub { font-size: calc(var(--col) * .054); }
+html[data-font="standard"] .vm-foot .ver { font-size: 12px; letter-spacing: .13em; }
+html[data-font="standard"] .vm-toast { font-size: 19px; }
+html[data-font="standard"] .vm-modal-head h2 { font-size: 30px; letter-spacing: .02em; }
+html[data-font="standard"] .vm-modal-body { font-size: 17px; }
+html[data-font="standard"] .vm-row > div:first-child { font-size: 21px; line-height: 1.15; }
+html[data-font="standard"] .vm-row small { margin-top: 3px; font-size: 13.5px; line-height: 1.3; }
+html[data-font="standard"] .vm-seg button { font-size: 17px; }
+html[data-font="standard"] .vm-cbtn { font-size: 19px; }
+html[data-font="standard"] .vm-cbtn.sm { font-size: 17px; }
+html[data-font="standard"] .vm-sv .info b { font-size: 20px; }
+html[data-font="standard"] .vm-sv .info .t { font-size: 15px; }
+html[data-font="standard"] .vm-sv .info small { font-size: 13px; }
+html[data-font="standard"] .vm-sv .acts .ask { font-size: 14px; }
+html[data-font="standard"] .vm-msg { font-size: 15px; }
+html[data-font="standard"] .vm-wipe small { font-size: 13px; }
+html[data-font="standard"] .gd-text { font-size: 18px; }
+html[data-font="standard"] .sb-title { font-size: 25px; }
+html[data-font="standard"] .sb-desc { font-size: 14px; }
+html[data-font="standard"] .sb-task { font-size: 13.5px; }

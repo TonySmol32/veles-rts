@@ -1,15 +1,29 @@
 /* =====================================================================
-   Шрифты игры.
+   Шрифты игры. Три режима (Настройки → «Шрифт»; хранится в settings.fontMode, применяется сразу, без перезагрузки):
 
-   ПО УМОЛЧАНИЮ (русский и English): Inter — текст интерфейса, Philosopher и Podkova — заголовки, меню, карта.
-   ДРЕВНИЙ ОБЛИК (по умолчанию; отключается переключателем «Классический шрифт» в настройках, для языка «Древнерусскій» — всегда):
-   Monomakh (устав) — заголовки, названия, кнопки меню; Ponomar (полуустав) — весь остальной текст.
-   Оба знают ѣ, і, ѳ, ѵ, ѡ, ѧ, ѫ, ꙗ, ꙋ и др., поэтому годятся и для древнерусского, и для русского, и для английского.
+   «СТАНДАРТНЫЙ» (по умолчанию) — древнерусские заголовки, обычный текст.
+       Заголовки, названия, кнопки меню, заставки и загрузка — Monomakh (устав) и Ponomar (полуустав);
+       весь мелкий текст и описания (настройки, подсказки, панели игры) — классические Philosopher / Inter, чтобы читалось без усилий.
+   «СТАРИННЫЙ» — только древнерусский шрифт, везде: Monomakh (заголовки) и Ponomar (всё остальное).
+   «КЛАССИЧЕСКИЙ» — Podkova (крупные заголовки), Philosopher (заголовки окон и интерфейс), Inter (текст). Без древнерусских начертаний.
 
-   Чтобы не переписывать font-family в сотне мест интерфейса, мы подменяем сами семейства: в древнем облике имена
-   Podkova → Monomakh, Philosopher и Inter → Ponomar. В каждый момент в странице объявлен ровно ОДИН набор файлов под этими
-   именами (а не два, перекрывающих друг друга), поэтому выбор начертания никогда не зависит от порядка правил в каскаде,
-   а переключатель в настройках действует сразу — без перезагрузки (в игре нет текста, нарисованного на canvas шрифтом).
+   Как это устроено. В CSS шрифты названы по РОЛИ, а настоящие файлы под именем подставляются здесь, по режиму:
+
+       имя в CSS     роль                                         классический   старинный   стандартный
+       'Podkova'     крупные заголовки, название игры, карта      Podkova        Monomakh    Monomakh
+       'VHead'       заголовки окон, названия, кнопки меню,       Philosopher    Ponomar     Ponomar
+                     заставки и загрузка («древнерусские» надписи)
+       'Philosopher' текст интерфейса, описания, подсказки        Philosopher    Ponomar     Philosopher
+       'Inter'       текст по умолчанию (body)                    Inter          Ponomar     Inter
+
+   Поэтому, чтобы надпись была «заголовком» (в стандартном режиме — древнерусской), в CSS пишем 'VHead' / 'Podkova',
+   а чтобы «текстом» (в стандартном — читаемым) — 'Philosopher' / 'Inter'. Ни в одном месте не нужно проверять режим.
+   Для удобства в CSS есть переменные --ff-head (= 'VHead', …) и --ff-text (= 'Philosopher', …), см. index.css.
+   В каждый момент в странице объявлен ровно ОДИН набор файлов под этими именами (а не два, перекрывающих друг друга),
+   поэтому выбор начертания никогда не зависит от порядка правил в каскаде.
+
+   Древнерусские буквы (ѣ, ѳ, ѵ…): Inter, Philosopher и Podkova содержат cyrillic-ext, поэтому язык «Древнерусскій» работает при любом режиме.
+   Рукописные Monomakh / Ponomar не имеют жирного начертания — их объявления идут с диапазоном веса 400–900, и «ненастоящий» жирный браузер не рисует.
 
    Отдельно, всегда, объявлены семейства «Monomakh» и «Ponomar» под собственными именами — ими набрана вступительная
    катсцена (чёрный экран с надписью). Файлы начинают качаться, только когда семейство впервые понадобилось.
@@ -18,8 +32,7 @@
    браузер сначала рисовал запасной шрифт, а потом «перескакивал» на настоящий. Теперь шрифты качаются с первой секунды,
    а заставка (index.html + App.tsx) ждёт fontsReady() и убирается, только когда все начертания готовы.
    ===================================================================== */
-import { isOld } from './i18n';
-import { settings, onSettings } from './game/settings';
+import { settings, onSettings, type FontMode } from './game/settings';
 
 import interLat400 from '@fontsource/inter/files/inter-latin-400-normal.woff2?url';
 import interLat500 from '@fontsource/inter/files/inter-latin-500-normal.woff2?url';
@@ -29,14 +42,22 @@ import interCyr400 from '@fontsource/inter/files/inter-cyrillic-400-normal.woff2
 import interCyr500 from '@fontsource/inter/files/inter-cyrillic-500-normal.woff2?url';
 import interCyr600 from '@fontsource/inter/files/inter-cyrillic-600-normal.woff2?url';
 import interCyr700 from '@fontsource/inter/files/inter-cyrillic-700-normal.woff2?url';
+import interExt400 from '@fontsource/inter/files/inter-cyrillic-ext-400-normal.woff2?url';
+import interExt500 from '@fontsource/inter/files/inter-cyrillic-ext-500-normal.woff2?url';
+import interExt600 from '@fontsource/inter/files/inter-cyrillic-ext-600-normal.woff2?url';
+import interExt700 from '@fontsource/inter/files/inter-cyrillic-ext-700-normal.woff2?url';
 import phiLat400 from '@fontsource/philosopher/files/philosopher-latin-400-normal.woff2?url';
 import phiLat700 from '@fontsource/philosopher/files/philosopher-latin-700-normal.woff2?url';
 import phiCyr400 from '@fontsource/philosopher/files/philosopher-cyrillic-400-normal.woff2?url';
 import phiCyr700 from '@fontsource/philosopher/files/philosopher-cyrillic-700-normal.woff2?url';
+import phiExt400 from '@fontsource/philosopher/files/philosopher-cyrillic-ext-400-normal.woff2?url';
+import phiExt700 from '@fontsource/philosopher/files/philosopher-cyrillic-ext-700-normal.woff2?url';
 import podLat600 from '@fontsource/podkova/files/podkova-latin-600-normal.woff2?url';
 import podLat800 from '@fontsource/podkova/files/podkova-latin-800-normal.woff2?url';
 import podCyr600 from '@fontsource/podkova/files/podkova-cyrillic-600-normal.woff2?url';
 import podCyr800 from '@fontsource/podkova/files/podkova-cyrillic-800-normal.woff2?url';
+import podExt600 from '@fontsource/podkova/files/podkova-cyrillic-ext-600-normal.woff2?url';
+import podExt800 from '@fontsource/podkova/files/podkova-cyrillic-ext-800-normal.woff2?url';
 
 import monoLat from '@fontsource/monomakh/files/monomakh-latin-400-normal.woff2?url';
 import monoCyr from '@fontsource/monomakh/files/monomakh-cyrillic-400-normal.woff2?url';
@@ -54,55 +75,61 @@ function face(family: string, weight: string, url: string, range: string): strin
   return `@font-face{font-family:'${family}';font-style:normal;font-display:block;font-weight:${weight};src:url(${url}) format('woff2');unicode-range:${range};}`;
 }
 
-/** обычный облик: Inter / Philosopher / Podkova */
-const MODERN = [
-  face('Inter', '400', interCyr400, R_CYR), face('Inter', '400', interLat400, R_LAT),
-  face('Inter', '500', interCyr500, R_CYR), face('Inter', '500', interLat500, R_LAT),
-  face('Inter', '600', interCyr600, R_CYR), face('Inter', '600', interLat600, R_LAT),
-  face('Inter', '700', interCyr700, R_CYR), face('Inter', '700', interLat700, R_LAT),
-  face('Philosopher', '400', phiCyr400, R_CYR), face('Philosopher', '400', phiLat400, R_LAT),
-  face('Philosopher', '700', phiCyr700, R_CYR), face('Philosopher', '700', phiLat700, R_LAT),
-  face('Podkova', '600', podCyr600, R_CYR), face('Podkova', '600', podLat600, R_LAT),
-  face('Podkova', '800', podCyr800, R_CYR), face('Podkova', '800', podLat800, R_LAT),
-].join('\n');
+/** настоящие шрифты: по весу — [латиница, кириллица, кириллица-ext (ѣ, ѳ, ѵ…)] */
+type Real = [weight: string, lat: string, cyr: string, ext: string][];
+const INTER: Real = [['400', interLat400, interCyr400, interExt400], ['500', interLat500, interCyr500, interExt500], ['600', interLat600, interCyr600, interExt600], ['700', interLat700, interCyr700, interExt700]];
+const PHILOSOPHER: Real = [['400', phiLat400, phiCyr400, phiExt400], ['700', phiLat700, phiCyr700, phiExt700]];
+const PODKOVA: Real = [['600', podLat600, podCyr600, podExt600], ['800', podLat800, podCyr800, podExt800]];
+const real = (family: string, list: Real) => list.map(([w, lat, cyr, ext]) => [face(family, w, cyr, R_CYR), face(family, w, lat, R_LAT), face(family, w, ext, R_EXT)].join('\n')).join('\n');
 
 const MONO: [string, string][] = [[monoLat, R_LAT], [monoCyr, R_CYR], [monoExt, R_EXT]];
 const PON: [string, string][] = [[ponLat, R_LAT], [ponCyr, R_CYR], [ponExt, R_EXT]];
+/** рукописные шрифты: один вес, но объявлены на весь диапазон — «ненастоящий» жирный браузер не рисует */
 const set = (family: string, weight: string, files: [string, string][]) => files.map(([u, r]) => face(family, weight, u, r)).join('\n');
 
-/** древний облик: под прежними именами — Monomakh и Ponomar; «рукописные» шрифты не имеют жирного и курсива — не рисуем «ненастоящие» */
-const OLD = [
-  set('Podkova', '400 900', MONO),
-  set('Philosopher', '400 900', PON),
-  set('Inter', '100 900', PON),
-  `*{font-synthesis:none;}`,
-  `body{font-feature-settings:"liga" 1;}`,
-].join('\n');
+/** текст интерфейса: настоящие Inter и Philosopher — в «Классическом» и «Стандартном» режимах */
+const CLASSIC_TEXT = [real('Inter', INTER), real('Philosopher', PHILOSOPHER)].join('\n');
+const LIGA = `body{font-feature-settings:"liga" 1;}`;
+
+const CSS: Record<FontMode, string> = {
+  /** Классический: всё настоящее; заголовки окон 'VHead' — тот же Philosopher */
+  classic: [CLASSIC_TEXT, real('Podkova', PODKOVA), real('VHead', PHILOSOPHER)].join('\n'),
+  /** Старинный: под всеми именами — древнерусские Monomakh и Ponomar; «рукописные» шрифты не имеют жирного и курсива — не рисуем «ненастоящие» */
+  old: [
+    set('Podkova', '400 900', MONO), set('VHead', '400 900', PON), set('Philosopher', '400 900', PON), set('Inter', '100 900', PON),
+    `*{font-synthesis:none;}`, LIGA,
+  ].join('\n'),
+  /** Стандартный: заголовки — Monomakh / Ponomar, текст — настоящие Philosopher / Inter */
+  standard: [CLASSIC_TEXT, set('Podkova', '400 900', MONO), set('VHead', '400 900', PON), LIGA].join('\n'),
+};
 
 /** шрифты вступительной катсцены и прочих сюжетных надписей — под собственными именами, не зависят от настройки */
 const OWN = [set('Monomakh', '400', MONO), set('Ponomar', '400', PON)].join('\n');
 
-/** включён ли сейчас древний облик: язык «Древнерусскій» всегда, остальные языки — по переключателю в настройках */
-export const oldFontOn = (): boolean => isOld || settings.oldFont;
+/** текущий режим шрифта */
+export const fontMode = (): FontMode => settings.fontMode;
 
 let styleEl: HTMLStyleElement | null = null;
-let applied: boolean | null = null;
+let applied: FontMode | null = null;
 
 function apply(): void {
   if (typeof document === 'undefined') return;
-  const old = oldFontOn();
+  const mode = fontMode();
   if (!styleEl) {
     styleEl = document.createElement('style');
     styleEl.setAttribute('data-veles-fonts', '');
     document.head.appendChild(styleEl);
   }
-  if (applied === old) return;
-  applied = old;
-  styleEl.textContent = [old ? OLD : MODERN, OWN].join('\n');
-  document.documentElement.dataset.fontStyle = old ? 'old' : 'modern';
+  if (applied === mode) return;
+  const first = applied === null;
+  applied = mode;
+  styleEl.textContent = [CSS[mode], OWN].join('\n');
+  // атрибут нужен стилям, которые зависят от режима (например, крупнее меню и настройки в «Стандартном»): html[data-font="standard"]
+  document.documentElement.dataset.font = mode;
+  if (!first) void loadFaces(); // режим сменили на лету — файлы нового набора начинают качаться сразу, а не при первой отрисовке текста
 }
 
-/** Подключает шрифты игры. Вызывается один раз при старте, до первой отрисовки (main.tsx); дальше следит за переключателем в настройках. */
+/** Подключает шрифты игры. Вызывается один раз при старте, до первой отрисовки (main.tsx); дальше следит за выбором в настройках. */
 export function installFonts(): void {
   apply();
   onSettings(apply);
@@ -113,21 +140,23 @@ const FACES = [
   '400 16px Inter', '500 16px Inter', '600 16px Inter', '700 16px Inter',
   '400 16px Philosopher', '700 16px Philosopher',
   '600 16px Podkova', '800 16px Podkova',
+  '400 16px VHead', '700 16px VHead',
 ];
 /** образец текста: кириллица + латиница + цифры — браузер подтянет оба подмножества (cyrillic / latin) */
 const SAMPLE = 'Велес Земли АБВ абв Aa Zz 0123456789 ѣѢіІѳѲѵ';
 
 let ready: Promise<void> | null = null;
 
+/** загрузка всех начертаний текущего набора */
+function loadFaces(): Promise<void> {
+  const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+  if (!fonts) return Promise.resolve();
+  return Promise.all(FACES.map(f => fonts.load(f, SAMPLE).catch(() => []))).then(() => fonts.ready).then(() => undefined);
+}
+
 /** Запускает загрузку всех начертаний (один раз) и возвращает обещание «все готовы». Не отклоняется, ждёт не дольше maxMs. */
 export function fontsReady(maxMs = 3500): Promise<void> {
-  if (!ready) {
-    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-    const all = fonts
-      ? Promise.all(FACES.map(f => fonts.load(f, SAMPLE).catch(() => []))).then(() => fonts.ready).then(() => undefined)
-      : Promise.resolve();
-    ready = Promise.race([all, new Promise<void>(res => window.setTimeout(res, maxMs))]).then(() => undefined);
-  }
+  if (!ready) ready = Promise.race([loadFaces(), new Promise<void>(res => window.setTimeout(res, maxMs))]).then(() => undefined);
   return ready;
 }
 

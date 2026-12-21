@@ -85,7 +85,7 @@
 .ic-cover.fast { transition-duration: .6s; transition-timing-function: ease; }
 .ic-skip {
   position: absolute; right: 18px; bottom: 14px; z-index: 5; padding: 8px 16px; border-radius: 999px; cursor: pointer;
-  font-family: 'Philosopher', Georgia, serif; font-size: 13px; letter-spacing: .08em; color: rgba(235, 222, 190, .8);
+  font-family: var(--ff-head); font-size: 13px; letter-spacing: .08em; color: rgba(235, 222, 190, .8);
   background: rgba(0, 0, 0, .42); border: 1px solid rgba(235, 222, 190, .22); transition: opacity 1s ease, color .15s, background .15s, border-color .15s;
 }
 .ic-skip:hover { color: #fff3d2; background: rgba(0, 0, 0, .7); border-color: rgba(240, 200, 120, .6); }
@@ -98,3 +98,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ic-spin, .ic-breathe, .ic-ember { animation: none; }
 }
+
+/* «Стандартный» шрифт: кнопка «Пропустить» — древнерусская надпись, чуть крупнее */
+html[data-font="standard"] .ic-skip { font-size: 16px; }

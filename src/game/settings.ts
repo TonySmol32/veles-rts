@@ -1,13 +1,18 @@
 /* Пользовательские настройки (хранятся в localStorage) */
 import { lang as currentLang, type Lang } from '../i18n';
 export type Quality = 'low' | 'medium' | 'high';
+/** Шрифт интерфейса (Настройки → Шрифт):
+ *  standard — «Стандартный»: заголовки, меню и заставки древнерусские (Monomakh / Ponomar), весь мелкий текст и описания — классические (Inter / Philosopher);
+ *  old — «Старинный»: только древнерусский шрифт, везде (Monomakh — устав, Ponomar — полуустав);
+ *  classic — «Классический»: Podkova / Philosopher / Inter, без древнерусских начертаний. */
+export type FontMode = 'standard' | 'old' | 'classic';
+export const FONT_MODES: readonly FontMode[] = ['standard', 'old', 'classic'];
 
 export interface Settings {
   /** язык интерфейса: применяется при загрузке страницы (см. i18n.ts) */
   lang: Lang;
-  /** древнерусский шрифт (Monomakh + Ponomar) вместо Podkova + Philosopher + Inter; ПО УМОЛЧАНИЮ ВКЛЮЧЁН.
-   *  В настройках это переключатель «Классический шрифт» (наоборот: включил классический — oldFont = false). Для языка «orv» древний шрифт всегда (см. fonts.ts) */
-  oldFont: boolean;
+  /** шрифт интерфейса: «Стандартный» (по умолчанию), «Старинный», «Классический» — см. FontMode и fonts.ts. Применяется сразу, без перезагрузки */
+  fontMode: FontMode;
   quality: Quality;
   shadows: boolean;
   edgeScroll: boolean;
@@ -51,7 +56,7 @@ const ALWAYS_ON = { sfxVoices: true, sfxSpatial: true, sfxHrtf: true } as const;
 const KEY = 'veles-settings-v1';
 const defaults = (): Settings => ({
   lang: currentLang,
-  oldFont: true,
+  fontMode: 'standard',
   quality: isTouchDevice() ? 'medium' : 'high',
   shadows: true,
   edgeScroll: !isTouchDevice(),
@@ -78,9 +83,11 @@ function load(): Settings {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const saved = JSON.parse(raw);
-      // однократная миграция: раньше древнерусский шрифт был выключен по умолчанию и это значение сохранялось в настройках —
-      // теперь по умолчанию он включён, поэтому старое сохранённое «выключено» один раз сбрасываем (дальше выбор игрока уважается)
-      if (saved.fontDefault !== 2) { saved.oldFont = true; saved.fontDefault = 2; }
+      // миграция со старого переключателя «Классический шрифт» (oldFont): раньше по умолчанию был древнерусский шрифт везде —
+      // теперь по умолчанию «Стандартный» (древнерусские заголовки + читаемый текст), поэтому старое «значение по умолчанию» переводим в него.
+      // Тех, кто сам включил классический шрифт (oldFont = false при fontDefault = 2), оставляем на «Классическом».
+      if (!FONT_MODES.includes(saved.fontMode)) saved.fontMode = saved.fontDefault === 2 && saved.oldFont === false ? 'classic' : 'standard';
+      delete saved.oldFont;
       return { ...defaults(), ...saved, ...ALWAYS_ON };
     }
   } catch { /* ignore */ }

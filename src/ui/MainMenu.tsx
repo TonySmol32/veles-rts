@@ -3,9 +3,8 @@ import bg from '../assets/menu-bg.webp';
 import './menu.css';
 import { isDialogOpen, confirmDialog } from './dialog';
 import { SKIP_SPLASH_KEY } from './Splash';
-import { isOld, type Lang } from '../i18n';
-import { oldFontOn } from '../fonts';
-import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality } from '../game/settings';
+import { type Lang } from '../i18n';
+import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality, type FontMode } from '../game/settings';
 import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
 import { sfx } from '../game/sfx';
 import { Trash2 } from 'lucide-react';
@@ -134,6 +133,13 @@ function SfxSlider({ label, hint, k, cat }: { label: string; hint: string; k: Sf
   );
 }
 
+/** описание выбранного режима шрифта (функции — чтобы строки переводились уже после загрузки языка) */
+const FONT_HINT: Record<FontMode, () => string> = {
+  standard: () => _t('Заголовки — древнерусские, а мелкий текст и описания — обычным, хорошо читаемым шрифтом'),
+  old: () => _t('Весь текст — древнерусским шрифтом'),
+  classic: () => _t('Обычный шрифт без древнерусских начертаний — для тех, кому сложно читать древнерусский'),
+};
+
 function SettingsModal({ onClose, onWipe, onLang }: { onClose: () => void; onWipe: () => void; onLang: (l: Lang) => void }) {
   const [, force] = useState(0);
   useEffect(() => onSettings(() => force(x => x + 1)), []);
@@ -142,9 +148,9 @@ function SettingsModal({ onClose, onWipe, onLang }: { onClose: () => void; onWip
     <Modal title={_t('Настройки')} onClose={onClose}>
       <div className="vm-row"><div>Язык / Language<small>{_t('Применяется после перезагрузки страницы')}</small></div>
         <Seg<Lang> value={settings.lang} opts={[['ru', 'Русский'], ['en', 'English'], ['orv', 'Древнерусскій']]} onChange={onLang} /></div>
-      {/* по умолчанию включён древний облик (Monomakh / Ponomar); «Классический шрифт» возвращает простые Podkova / Philosopher / Inter — сразу, без перезагрузки. Для языка «Древнерусскій» древний шрифт всегда */}
-      <div className="vm-row" style={isOld ? { opacity: .6 } : undefined}><div>{_t('Классический шрифт')}<small>{isOld ? _t('Недоступен для древнерусского языка') : _t('Для тех, кому сложно читать древнерусский шрифт')}</small></div>
-        <Switch on={!oldFontOn()} onChange={v => { if (!isOld) updateSettings({ oldFont: !v }); }} /></div>
+      {/* Шрифт: три режима, применяются сразу, без перезагрузки (подробно — src/fonts.ts). Название — заголовок, под ним — описание выбранного режима */}
+      <div className="vm-row stack"><div>{_t('Шрифт')}<small>{FONT_HINT[settings.fontMode]()}</small></div>
+        <Seg<FontMode> value={settings.fontMode} opts={[['standard', _t('Стандартный')], ['old', _t('Старинный')], ['classic', _t('Классический')]]} onChange={m => updateSettings({ fontMode: m })} /></div>
       {fullscreenSupported() && <div className="vm-row"><div>{_t('На весь экран')}<small>{_t('Игра занимает весь монитор (Esc — выйти)')}</small></div><Switch on={fs} onChange={v => setFullscreen(v)} /></div>}
       <div className="vm-row"><div>{_t('Музыка')}<small>{_t('Фоновая музыка в меню и в игре')}</small></div><Switch on={settings.music} onChange={v => updateSettings({ music: v })} /></div>
       <div className="vm-row" style={settings.music ? undefined : { opacity: .45 }}><div>{_t('Громкость музыки')}<small>{_t('Ползунок вправо — громче')}</small></div>
@@ -190,7 +196,7 @@ function CreditsModal({ onClose }: { onClose: () => void }) {
           <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>{_t('Движок')}</div>
           <div>Three.js · React · Vite · Tailwind CSS</div>
           <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>{_t('Шрифты')}</div>
-          <div>Podkova · Philosopher · Monomakh · Ponomar</div>
+          <div>Monomakh · Ponomar · Philosopher · Inter · Podkova</div>
         </div>
         <button className="vm-cbtn" style={{ marginTop: 16 }} onClick={onClose}>{_t('Назад')}</button>
       </div>

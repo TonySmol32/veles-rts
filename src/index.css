@@ -1,7 +1,16 @@
-/* Шрифты теперь свои (src/fonts.ts, @fontsource) — внешних запросов к Google Fonts нет */
+/* Шрифты теперь свои (src/fonts.ts, @fontsource) — внешних запросов к Google Fonts нет.
+   Три режима (Настройки → «Шрифт»): Стандартный, Старинный, Классический — см. src/fonts.ts.
+   В CSS шрифт выбирается по РОЛИ, а не по имени гарнитуры:
+     --ff-head    'VHead'        — заголовки окон, названия, кнопки меню, заставки и загрузка (древнерусский в «Стандартном» и «Старинном»);
+     --ff-display 'Podkova'      — крупные заголовки (название игры, карта земель);
+     --ff-text    'Philosopher'  — мелкий текст, описания, числа, подсказки (в «Стандартном» — классический, читаемый);
+   Переменные можно использовать везде; прямые имена 'VHead' / 'Podkova' / 'Philosopher' / 'Inter' в font-family тоже работают. */
 @import "tailwindcss";
 
 :root {
+  --ff-head: 'VHead', 'Philosopher', Georgia, 'Times New Roman', serif;
+  --ff-display: 'Podkova', 'VHead', Georgia, 'Times New Roman', serif;
+  --ff-text: 'Philosopher', Georgia, 'Times New Roman', serif;
   --gold: #e8c26a;
   --gold-dim: #a8873f;
   --ink: #0b1118;
@@ -16,7 +25,7 @@
 html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #05080c; overscroll-behavior: none; }
 body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 body { font-family: 'Inter', system-ui, sans-serif; color: #e9e4d6; user-select: none; -webkit-user-select: none; }
-.font-title { font-family: 'Philosopher', Georgia, 'Times New Roman', serif; }
+.font-title { font-family: var(--ff-head); }
 
 /* ---- окна ----
    Фон окна — это четыре угловых узора + градиент (одним background): так узоры не требуют position:relative
@@ -137,7 +146,7 @@ canvas { outline: none; }
 .attack-alert:active { transform: translateY(1px); }
 .attack-alert .aa-ico { display: flex; align-items: center; justify-content: center; flex: none; width: 38px; height: 38px; border-radius: 50%; font-size: 21px; background: rgba(255, 70, 55, .28); border: 1px solid rgba(255, 130, 110, .85); animation: attackIco 1.2s ease-in-out infinite; }
 .attack-alert .aa-txt { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-.attack-alert .aa-txt b { font-family: 'Philosopher', Georgia, serif; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; color: #fff1ec; text-shadow: 0 1px 4px rgba(0, 0, 0, .7); }
+.attack-alert .aa-txt b { font-family: var(--ff-head); font-size: 18px; letter-spacing: .06em; text-transform: uppercase; color: #fff1ec; text-shadow: 0 1px 4px rgba(0, 0, 0, .7); }
 .attack-alert .aa-txt span { font-size: 12px; color: #ffc4b8; }
 .attack-alert .aa-go { flex: none; margin-left: 4px; padding: 4px 10px; border-radius: 9px; font-size: 12px; font-weight: 700; color: #ffe9e4; background: rgba(0, 0, 0, .3); border: 1px solid rgba(255, 140, 120, .6); white-space: nowrap; }
 .attack-alert.compact { padding: 6px 10px 6px 8px; gap: 8px; }
@@ -151,7 +160,7 @@ canvas { outline: none; }
 .idol-label { position: absolute; left: 0; top: 0; display: none; pointer-events: none; z-index: 4; will-change: transform; }
 .idol-label .idol-plate {
   position: absolute; left: 0; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap;
-  padding: 5px 14px 6px; font-family: 'Philosopher', Georgia, serif; font-size: 15px; letter-spacing: .05em; color: #ffe7a8; text-shadow: 0 1px 2px #000;
+  padding: 5px 14px 6px; font-family: var(--ff-head); font-size: 15px; letter-spacing: .05em; color: #ffe7a8; text-shadow: 0 1px 2px #000;
   background: linear-gradient(180deg, rgba(38, 29, 15, .9), rgba(15, 11, 7, .92)); border: 1px solid rgba(232, 194, 106, .7); border-radius: 6px;
   box-shadow: 0 0 20px rgba(232, 194, 106, .35), 0 6px 16px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .08);
   animation: idolIn .28s cubic-bezier(.2, .9, .3, 1.2) both, idolOut .7s ease-in 4.5s forwards; transform-origin: 50% 100%;
@@ -188,3 +197,9 @@ canvas { outline: none; }
 /* обучение: подсветка здания в меню строительства */
 @keyframes tut-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 214, 110, .0), 0 0 8px 1px rgba(255, 214, 110, .55); } 50% { box-shadow: 0 0 0 3px rgba(255, 214, 110, .55), 0 0 22px 6px rgba(255, 214, 110, .85); } }
 .tut-pulse { animation: tut-pulse 1.3s ease-in-out infinite; border-color: #ffe08a !important; }
+
+/* ---- экран загрузки (ui/Loading.tsx): надписи древнерусские; в «Стандартном» режиме — чуть крупнее (см. src/fonts.ts) ---- */
+.ld-root { font-family: var(--ff-head); }
+.ld-title { font-family: var(--ff-display); }
+html[data-font="standard"] .ld-title { font-size: 44px; }
+html[data-font="standard"] .ld-cap { font-size: 15px; }

@@ -7,8 +7,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Veles — Build a New World</title>
-    <!-- Шрифты (Inter, Philosopher, Podkova) лежат в самой сборке — см. src/fonts.ts. Внешних запросов к Google Fonts нет,
-         поэтому нет и «перескока» запасного шрифта на настоящий: заставка ниже ждёт их и показывает текст уже готовым. -->
+    <!-- Шрифты (Monomakh, Ponomar, Inter, Philosopher, Podkova) лежат в самой сборке — см. src/fonts.ts. Внешних запросов к Google Fonts нет,
+         поэтому нет и «перескока» запасного шрифта на настоящий: заставка ниже ждёт их и показывает текст уже готовым.
+         Надписи заставки — «древнерусские»: VHead / Podkova (в «Стандартном» и «Старинном» режимах это Ponomar / Monomakh, в «Классическом» — Philosopher / Podkova). -->
     <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
          чтобы к моменту входа на карту она уже была в кэше. У каждого языка своя картинка (на ней нарисованы надписи):
          русская — veles-map-*.webp, английская — *-en.webp, древнерусская — *-orv.webp; ссылки создаёт скрипт ниже. -->
@@ -36,7 +37,7 @@
         position: fixed; inset: 0; z-index: 9999;
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
         background: radial-gradient(ellipse at 50% 40%, #1c1a1f, #05080c 75%);
-        font-family: 'Philosopher', Georgia, serif;
+        font-family: 'VHead', 'Philosopher', Georgia, serif;
         opacity: 1; transition: opacity .3s ease;
       }
       #veles-boot.vb-out { opacity: 0; pointer-events: none; }
@@ -44,7 +45,7 @@
       #veles-boot .vb-title, #veles-boot .vb-cap { opacity: 0; transition: opacity .2s ease; }
       #veles-boot.vb-fonts .vb-title, #veles-boot.vb-fonts .vb-cap { opacity: 1; }
       #veles-boot .vb-title {
-        font-family: 'Podkova', 'Philosopher', Georgia, serif;
+        font-family: 'Podkova', 'VHead', Georgia, serif;
         font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: .2em;
         color: #e9e0cb; text-shadow: 0 3px 0 #3b3228; padding-left: .2em;
       }
@@ -63,6 +64,9 @@
         font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: #b8aa88;
         padding-left: .3em; text-align: center;
       }
+      /* «Стандартный» шрифт (html[data-font] ставит src/fonts.ts до того, как надписи проявятся): древнерусские надписи чуть крупнее */
+      html[data-font="standard"] #veles-boot .vb-title { font-size: 44px; }
+      html[data-font="standard"] #veles-boot .vb-cap { font-size: 15px; }
       @keyframes vb-sweep { from { transform: translateX(-110%); } to { transform: translateX(370%); } }
       @media (prefers-reduced-motion: reduce) {
         #veles-boot.vb-indet .vb-bar i { animation: none; width: 60%; }
@@ -136,7 +140,7 @@
           if (shown) return;
           var f = document.fonts;
           if (!f || !f.load) { reveal(); return; }
-          Promise.all([f.load("800 36px Podkova", T_TITLE), f.load("400 12px Philosopher", T_LOAD)]).then(function (r) {
+          Promise.all([f.load("800 36px Podkova", T_TITLE), f.load("400 12px VHead", T_LOAD)]).then(function (r) {
             if (r[0].length && r[1].length) reveal(); else if (n < 40) setTimeout(function () { ask(n + 1); }, 50); else reveal();
           }, reveal);
         })(0);

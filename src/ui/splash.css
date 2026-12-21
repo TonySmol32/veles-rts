@@ -1,6 +1,6 @@
 /* ===== Начальные заставки (Splash.tsx) ===== */
 .sp-root { position: absolute; inset: 0; z-index: 200; overflow: hidden; background: #05080c; user-select: none; -webkit-user-select: none;
-  font-family: 'Philosopher', Georgia, serif; color: #efe6d2; }
+  font-family: var(--ff-head); color: #efe6d2; } /* заставки — древнерусские надписи (в «Классическом» режиме — Philosopher, как раньше) */
 
 /* фон: приглушённая картина главного меню + затемнение, виньетка, туман и искры */
 .sp-bg { position: absolute; inset: 0; overflow: hidden;
@@ -91,3 +91,7 @@
   padding-left: .32em; color: #d8c79d; text-shadow: 0 1px 3px #000; animation: sp-pulse 2.4s ease-in-out infinite; pointer-events: none; }
 @keyframes sp-pulse { 0%, 100% { opacity: .35; } 50% { opacity: .95; } }
 @media (prefers-reduced-motion: reduce) { .sp-motes i { animation: none; } }
+
+/* «Стандартный» шрифт: надписи заставок древнерусские, поэтому чуть крупнее (см. src/fonts.ts) */
+html[data-font="standard"] .sp-hint { font-size: clamp(13px, 1.6vw, 19px); }
+html[data-font="standard"] .sp-logo .vm-sub { font-size: calc(var(--col) * 0.056); }
