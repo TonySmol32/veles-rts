@@ -33,7 +33,8 @@ import { SB_KEY, isSbMap, type SbMap } from './game/sandboxInfo';
 import { TutorialLayer, TutorialTask } from './ui/TutorialUI';
 import { IntroCutscene, preloadIntroVideo } from './ui/IntroCutscene';
 import { isDialogOpen } from './ui/dialog';
-import { showMarketIntro, syncGlobalUnlocks } from './game/story';
+import { showFirstCityIntro, syncGlobalUnlocks } from './game/story';
+import { CutsceneLayer } from './ui/CutsceneUI';
 import { _t } from './i18n';
 import './ui/hud.css';
 
@@ -69,7 +70,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
   }, [g]);
   useEffect(() => { if (!intro) g.tut?.start(); }, [g, intro]); // start() безопасно звать повторно: катсцена сама запускает обучение в момент затемнения
   useEffect(() => { syncGlobalUnlocks(g); }, [g]); // пристань рыбака и склад, открытые в другом граде, доступны и здесь
-  useEffect(() => { if (g.sid === 's1' && !g.tut) showMarketIntro(g); }, [g]); // Первый Град: крестьянин говорит про рынок на побережье (один раз, и только после посещения рощи)
+  useEffect(() => { if (g.sid === 's1' && !g.tut) showFirstCityIntro(g); }, [g]); // Первый Град: после совета деревень крестьянин говорит о людях с побережья и о рынке (один раз)
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
   const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
@@ -104,7 +105,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
      иначе открыть меню. Когда меню уже открыто, Esc обрабатывает само меню (закрыть окно настроек / продолжить игру). */
   const escRef = useRef<(e: KeyboardEvent) => void>(() => {});
   escRef.current = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.repeat || intro || (menu && !g.mapPrompt) || isDialogOpen()) return; // во время катсцены Esc — «пропустить» (её обработчик)
+    if (e.key !== 'Escape' || e.repeat || intro || g.cut?.locked || (menu && !g.mapPrompt) || isDialogOpen()) return; // во время катсцены Esc — «пропустить» (её обработчик)
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (g.mapPrompt) { e.preventDefault(); e.stopImmediatePropagation(); g.mapPrompt = false; g.emit(); return; } // окно «Вернуться на карту?»
@@ -124,7 +125,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
 
   return (
     <div className={`hud-root absolute inset-0 pointer-events-none ${mobile ? 'mobile-ui' : ''}`} onContextMenu={e => e.preventDefault()}>
-      {g.tut?.cinematic ? null : g.uiHidden ? (
+      {g.tut?.cinematic || g.cut?.cinematic ? null : g.uiHidden ? (
         <button className="ui-restore pointer-events-auto" title={_t('Показать интерфейс (U)')} onClick={() => g.toggleUi()}><Eye size={17} /></button>
       ) : mobile ? (
         <Boundary name="MobileHUD" {...bp}><MobileHud g={g} parties={parties} onMenu={openMenu}
@@ -158,6 +159,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
       {g.started && !g.uiHidden && panel?.k === 'lands' && <Boundary name="LandsModal" variant="screen" {...bp} onClose={() => setPanel(null)}><LandsModal g={g} onClose={() => setPanel(null)} /></Boundary>}
       {g.started && !g.uiHidden && panel?.k === 'dip' && <Boundary name="DiplomacyModal" variant="screen" {...bp} onClose={() => setPanel(null)}><DiplomacyModal g={g} onClose={() => setPanel(null)} /></Boundary>}
       <Boundary name="Tutorial" {...bp}><TutorialLayer g={g} /></Boundary>
+      <Boundary name="Cutscene" {...bp}><CutsceneLayer g={g} /></Boundary>
       {briefing && <Boundary name="StartScreen" variant="screen" {...bp}><StartScreen onStart={startGame} /></Boundary>}
       {g.over && <Boundary name="EndScreen" variant="screen" {...bp}><EndScreen g={g} /></Boundary>}
       {menu && <div className="pointer-events-auto"><Boundary name="Menu" variant="screen" {...bp}><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}

@@ -15,6 +15,7 @@ import { updateUnit, orderMove } from './ai';
 import { Input } from './input';
 import { initStory, updateStory, checkWarehouse, type GameEvent } from './story';
 import { Tutorial } from './tutorial';
+import { Cutscene } from './cutscene';
 import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
@@ -119,6 +120,12 @@ export class Game {
   townhall!: Building;
   /** обучающий уровень (null — обычная партия) */
   tut: Tutorial | null = null;
+  /** игровая кат-сцена сюжета (cutscene.ts): налёт разбойников на пасеку; null — сцены нет */
+  cut: Cutscene | null = null;
+  /** дополнительные «глаза» на время кат-сцен: круги, которые считаются видимыми (см. updateFog) */
+  fogExtra: { x: number; z: number; r: number }[] = [];
+  /** ввод игрока закрыт: идёт сценка обучения или кат-сцена */
+  get inputLocked() { return !!(this.tut?.locked || this.cut?.locked); }
   /** какое поселение сейчас играется: 's1' — Первый Град, 's2' — Град с Рощей (null — старая партия без карты мира) */
   sid: 's1' | 's2' | null = null;
   /** границы районов, поделённые на звенья для частокола / ворот, и занятые звенья */
@@ -622,12 +629,16 @@ export class Game {
     // лагерь разбойников: вышки, палатки, костёр, стол (camp.ts) и стража вокруг костра; пока стоят вышки и палатки — лагерь не захватить (captureCheck)
     spawnCamp(this, ZONES[7].cx, ZONES[7].cz);
     spawnCampGuards(this, [['bandit', 4], ['banditarcher', 2], ['ataman', 1]]);
-    const le = this.spawnUnit('leshy', 'wild', 114, 56); le.home = { x: 114, z: 56 }; le.flags.leshy = true;
+    if (MAPCFG.sandbox === 'grove') { const le = this.spawnUnit('leshy', 'wild', 114, 56); le.home = { x: 114, z: 56 }; le.flags.leshy = true; } // Хозяин Рощи — только в песочнице; в сюжете «Новой земли» его пока нет
     for (const u of this.units) if (u.team === 'enemy' && u.kind !== 'wolf') { u.order = { type: 'guard' }; }
     for (const u of this.units) if (u.kind === 'wolf') u.order = { type: 'guard' };
     // барьер капища
     (this.world.specials.barrier as THREE.Object3D).visible = true;
     this.setShrineBlock(true);
+    if (!MAPCFG.sandbox) { // сюжет: древнего капища пока нет — под завесой не видно ни алтаря, ни идолов (остаются закрытые земли)
+      const bar = this.world.specials.barrier as THREE.Object3D, sh = this.world.specials.shrine as THREE.Object3D;
+      for (const c of sh.children) if (c !== bar) c.visible = false;
+    }
     if (MAPCFG.sandbox === 'grove') setupSandboxGrove(this); // песочница: капище открыто, Хозяин Рощи ждёт решения
   }
   setShrineBlock(on: boolean) {
@@ -1165,14 +1176,14 @@ export class Game {
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return _t('Захват уже идёт');
     if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
-    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return _t('Капище запечатано завесой');
+    if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return MAPCFG.sandbox ? _t('Капище запечатано завесой') : _t('Путь дальше закрыт');
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return _t('Нет границы с вашими землями');
     if (z.explored < 0.12) return _t('Район не разведан — отправьте юнитов');
     if (zi === banditZoneId() && this.banditTotemAlive()) return _t('Сначала сожгите вышки и палатки разбойников');
     if (this.zonesOwned() >= this.expansionLimit()) return _t('Лимит владений ({0}) — нужно больше жителей', this.expansionLimit());
     if (z.hostile > 0 && z.def.needsClear) return _t('Сначала уничтожьте врагов в районе');
-    if (zi === leshyZoneId() && !['friendly', 'dead'].includes(this.flags.leshy)) return _t('Хозяин Рощи не позволит: заключите договор или победите его');
+    if (zi === leshyZoneId() && this.units.some(u => u.kind === 'leshy' && !u.dead) && !['friendly', 'dead'].includes(this.flags.leshy)) return _t('Хозяин Рощи не позволит: заключите договор или победите его');
     if (this.res.silver < z.def.cost) return _t('Нужно серебра: {0}', z.def.cost);
     if (!this.units.some(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free' && !this.isCapturer(u))) return _t('Нужен свободный крестьянин (поселенец)');
     return null;
@@ -1277,6 +1288,7 @@ export class Game {
     };
     for (const u of this.units) if (!u.dead && u.team === 'player') rev(u.x, u.z, u.def.vision);
     for (const b of this.buildings) if (!b.dead && b.def.vision && (b.done || true)) rev(b.x, b.z, b.def.vision! * (b.level > 1 ? 1.15 : 1));
+    for (const e of this.fogExtra) rev(e.x, e.z, e.r); // кат-сцена: место действия видно целиком
     for (const z of this.zones) if (z.owner === 1 && force) { /* территории не открываются сами */ }
     f.refresh(force);
     // доли разведки
@@ -1554,7 +1566,7 @@ export class Game {
   isInvader(u: Unit) {
     if (u.dead) return false;
     const hostile = u.team === 'enemy' || (u.team === 'wild' && !!u.flags.hostile);
-    return hostile && this.zones[u.zone]?.owner === 1;
+    return hostile && !u.flags.scripted && this.zones[u.zone]?.owner === 1; // «постановочные» разбойники кат-сцены тревоги не поднимают
   }
   /** противник для башни и градницы: враждебная команда либо спровоцированный зверь, готовый драться */
   isFoe(u: Unit) { return u.team === 'enemy' || (u.team === 'wild' && !!u.provoked && u.def.dmg > 0 && !!u.flags.hostile); }
@@ -1718,6 +1730,7 @@ export class Game {
     if (!this.shown) { this.snapCamera(); this.input.mouse.seen = false; this.input.mouse.inside = false; }
     this.input.update(real);
     if (this.tut) this.sys('tutorial', () => this.tut!.tick(real));
+    if (this.cut) this.sys('cutscene', () => this.cut!.tick(real));
     if (!this.paused && !this.over) {
       const tS = perf.t();
       if (opt.fixed) {

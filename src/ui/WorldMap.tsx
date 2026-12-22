@@ -11,8 +11,8 @@ import { describeMeta, readMeta } from '../game/saveStore';
 import { villageName } from '../game/worldSim';
 import { readWorldStats } from '../game/worldStats';
 import { OrnBand, SvgDefs } from './MainMenu';
-import { DialogueBox } from './DialogueBox';
 import { MARKET_TALK } from '../game/dialogTexts';
+import { CouncilTalk } from './worldmap/CouncilTalk';
 import { Treasury } from './worldmap/Treasury';
 import { Journal } from './worldmap/Journal';
 import { JOURNAL_NOTES, addJournal, closeJournal } from '../game/journal';
@@ -358,7 +358,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const needName2 = calm && groveSeen && !map.s2Name && map.shown.includes('p2'); // сперва доигрывается раскрытие Белого Хребта, потом просим имя
   const needNameAny = needName1 || needName2;
   const reportDue = calm && !needNameAny && !!map.report && !report;
-  const tipMarket = calm && map.tutorialDone && map.shown.includes('p1') && groveSeen && !map.marketTip && !needNameAny && !map.report && !report && !anim;
+  const tipMarket = calm && map.tutorialDone && map.shown.includes('p1') && groveSeen && !!map.councilDone && !map.marketTip && !needNameAny && !map.report && !report && !anim;
   const naming = needNameAny || tipMarket;
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
@@ -998,7 +998,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   };
   const marketTold = () => {
     const n = JOURNAL_NOTES.marketIntro;
-    addJournal({ id: 'marketIntro:s1', sid: 's1', kind: n.kind, title: n.title, who: 'peasant', said: MARKET_TALK.map, meaning: n.meaning, build: n.build });
+    addJournal({ id: 'marketIntro:s1', sid: 's1', kind: n.kind, title: n.title, who: 'peasant2', said: MARKET_TALK.map, meaning: n.meaning, build: n.build });
     setMap(writeMap({ marketTip: true }));
   };
 
@@ -1135,11 +1135,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         </div>
       )}
 
-      {tipMarket && <DialogueBox who="peasant" kicker={_t('Первый град')} z={95} bottom={28}
-        text={MARKET_TALK.map}
-        options={[{ label: _t('Построим рынок на берегу'), onPick: marketTold }]} />}
+      {tipMarket && <CouncilTalk s1={map.s1Name ?? _t('Первый Град')} s2={map.s2Name ?? _t('Град у рощи')} onDone={marketTold} />}
       {needName1 && <NameDialog title={_t('Имя первого града')} lead={_t('Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса.')} onDone={nameDone} />}
-      {needName2 && <NameDialog title={_t('Имя нового града')} lead={map.s2Won ? _t('Хозяин Рощи сказал своё слово, разбойники разбиты, древнее капище открыло тайну. Земля у рощи теперь наша — дайте ей имя.') : _t('Мы побывали на землях у рощи — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. Новые земли пока закрыты: пока по тропам бродит шайка Кудеяра, путь вперёд не открыть.')} onDone={nameDone} />}
+      {needName2 && <NameDialog title={_t('Имя нового града')} lead={_t('Мы побывали на новых землях — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. По тропам бродят лихие люди, так что соседям скоро понадобится помощь.')} onDone={nameDone} />}
 
       {loaded && map.tutorialDone && !naming && (
         <YearPanel map={map} busy={busy || !!playing} planned={map.convoys.length} onEnd={pressEnd} onHelp={() => setDlg({ k: 'help', sid: map.help ?? map.current ?? 's1' })} onTransfer={startTransfer} transferOn={!!xfer} />

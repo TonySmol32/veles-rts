@@ -428,6 +428,7 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
       if (!dst) { mv.note = _t('Деревня назначения недоступна — обоз вернулся.'); if (home) giveBack(home, c); }
       else {
         const left = deliver(dst, c);
+        if (Object.values(c.troops).some(n => n > 0)) writeMap({ helped: true }); // дружина дошла до соседа — «помощь соседям» оказана
         if (left.note) mv.note = left.note;
         if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
       }

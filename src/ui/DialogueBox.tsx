@@ -16,9 +16,12 @@ import { _t } from '../i18n';
    Лёгкий модуль — без three.js, поэтому карта мира тоже может его использовать.
    ===================================================================== */
 
-export type DlgWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv';
+export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv';
 export const DLG_WHO: Record<DlgWho, { title: string; img: string; evil?: boolean }> = {
   peasant: { title: _t('Крестьянин'), img: PORTRAITS.woodcutter },
+  peasant2: { title: _t('Крестьянин'), img: PORTRAITS.hunter },
+  militia: { title: _t('Ополченец'), img: PORTRAITS.militia },
+  druzhinnik: { title: _t('Дружинник'), img: PORTRAITS.druzhinnik },
   bandit: { title: _t('Посланец разбойников'), img: PORTRAITS.bandit, evil: true },
   leshy: { title: _t('Хозяин Рощи'), img: PORTRAITS.leshy },
   volkhv: { title: _t('Волхв'), img: PORTRAITS.volkhv },

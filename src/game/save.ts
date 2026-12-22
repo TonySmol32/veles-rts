@@ -38,7 +38,7 @@ interface UnitSave {
   home: { x: number; z: number }; wanderT: number; state: string; provoked: any; fleeT: number; lastHit: number; carcass: boolean; loot: number; speedMul: number; zoneT: number; flags: any;
 }
 interface BuildingSave {
-  id: number; type: string; cx: number; cz: number; rot: number; done: boolean; progress: number; hp: number; maxHp: number; level: number; rp?: boolean;
+  id: number; type: string; cx: number; cz: number; rot: number; done: boolean; progress: number; hp: number; maxHp: number; level: number; rp?: boolean; bn?: number;
   queue: { kind: string; t: number; total: number }[]; research: { id: string; t: number; total: number } | null;
   cd: number; growT: number; spot: { x: number; z: number } | null; stallMsg: string; buff: number; ritualT: number; scaffoldT: number; seg: WallSeg | null; doneAt?: number;
 }
@@ -134,7 +134,7 @@ export function snapshot(g: Game): SaveData {
     });
   }
   const buildings: BuildingSave[] = g.buildings.filter(b => !b.dead).map(b => ({
-    id: b.id, type: b.type, cx: b.cx, cz: b.cz, rot: b.rot, done: b.done, progress: b.progress, hp: b.hp, maxHp: b.maxHp, level: b.level, rp: b.repairReq,
+    id: b.id, type: b.type, cx: b.cx, cz: b.cz, rot: b.rot, done: b.done, progress: b.progress, hp: b.hp, maxHp: b.maxHp, level: b.level, rp: b.repairReq, bn: b.burning ? 1 : 0,
     queue: b.queue.map(q => ({ ...q })), research: b.research ? { ...b.research } : null, cd: b.cd, growT: b.growT, spot: b.spot ? { ...b.spot } : null,
     stallMsg: b.stallMsg, buff: b.buff, ritualT: b.ritualT, scaffoldT: b.scaffoldT, seg: b.seg ? { ...b.seg, cells: b.seg.cells.slice() } : null, doneAt: b.doneAt,
   }));
@@ -202,6 +202,7 @@ export function applySave(g: Game, d: SaveData): void {
     maxId = Math.max(maxId, s.id); setUid(s.id);
     const b = s.seg ? g.placeWall(s.type as 'palisade' | 'gate', s.seg, s.done) : g.spawnBuilding(s.type, s.cx, s.cz, s.done, s.rot);
     b.maxHp = s.maxHp; b.hp = s.hp; b.level = s.level; b.repairReq = !!s.rp; b.queue = s.queue; b.research = s.research;
+    if (s.bn && s.done) { g.burn.ignite(b); b.hp = s.hp; b.burnT = 3; } // здание горело — продолжает гореть (потушить нужно по-прежнему)
     b.doneAt = s.done ? (typeof s.doneAt === 'number' ? s.doneAt : d.time - DAY_LEN * 2) : -1; // возраст здания — для троп между домами
     b.cd = s.cd; b.growT = s.growT; b.spot = s.spot; b.stallMsg = s.stallMsg; b.buff = s.buff; b.ritualT = s.ritualT;
     if (!s.done) {
@@ -286,7 +287,7 @@ export function applySave(g: Game, d: SaveData): void {
 
   // 7. сюжет, цели, события
   Object.assign((g as any).story, d.story);
-  g.objectives.forEach((o, i) => o.items.forEach((it, k) => { it.done = !!d.objectives?.[i]?.[k]; }));
+  if (d.story?.v === (g as any).story.v) g.objectives.forEach((o, i) => o.items.forEach((it, k) => { it.done = !!d.objectives?.[i]?.[k]; })); // сохранение со старым сценарием: цели пересчитает сюжет сам
   for (const s of d.events ?? []) {
     const ev = restoreEvent(g, s.id, s.arg);
     if (ev) { if (s.expire !== undefined) ev.expire = s.expire; g.events.push(ev); }
@@ -369,7 +370,7 @@ export function autosave(g: Game, opts: { unloading?: boolean } = {}): Promise<S
 
 /** Аварийная запись в отдельный слот 'crash' (первая ошибка за сессию). Миниатюры нет: рендерер мог пострадать. */
 export function crashSave(g: Game): Promise<SaveResult | null> {
-  if (!g.started || g.over || g.disposed || g.tut) return Promise.resolve(null);
+  if (!g.started || g.over || g.disposed || g.tut || g.cut?.active) return Promise.resolve(null);
   return writeSave(g, CRASH_ID, false).then(r => {
     if (!g.disposed) g.notify(r.ok ? _t('Произошла ошибка, прогресс сохранён') : _t('Произошла ошибка, сохранить прогресс не удалось'), r.ok ? 'warn' : 'bad');
     return r;

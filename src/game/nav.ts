@@ -53,7 +53,7 @@ export function returnToMap(g: Game): void {
   if (g.sid && g.started) {
     syncGlobalUnlocks(g); // пристань и склад, открытые здесь, станут доступны и в других градах
     syncJournalBuilds(g.sid, g.stats.built, g.year); // что построили — уходит из «Актуального» дневника в архив
-    if (g.sid === 's2' && g.flags.councilDone) closeJournal('council:s2', _t('Совет созван'), g.year);
+    if (g.sid === 's2' && g.flags.councilDone) { closeJournal('council:s2', _t('Совет созван'), g.year); closeJournal('councilTalk:s2', _t('Совет созван'), g.year); }
     const saved = autosave(g); writeMap({ current: g.sid }); // запись асинхронна; чтение сразу видит новое состояние
     // календарь мира догоняет время, проведённое в поселении; остальные деревни проживают эти годы без игрока (worldSim.ts)
     leaveSettlement(g.sid, g.time + g.calOff);
@@ -74,7 +74,7 @@ export function requestReturnToMap(g: Game): void {
 export function finishTutorial(g: Game | null): void {
   deleteSave('s1'); deleteSave('s2');
   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [] });
+  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, helped: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [] });
   const saved = g ? (g.sid = 's1', writeSave(g, 's1', true)) : Promise.resolve(null);
   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
   void saved.catch(() => undefined).finally(goMap);

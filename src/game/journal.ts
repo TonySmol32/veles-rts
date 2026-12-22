@@ -17,7 +17,7 @@ import { GLOBAL_UNLOCKS, readMap, writeMap, yearOf, type Sid } from './mapState'
 import { _t } from '../i18n';
 
 export type JournalKind = 'build' | 'threat' | 'info';
-export type JournalWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv' | 'chronicle';
+export type JournalWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'chronicle';
 
 export interface JournalEntry {
   /** уникальный ключ: «событие:град» — одна и та же запись не добавляется дважды */
@@ -40,7 +40,7 @@ export interface JournalEntry {
   doneNote?: string;
 }
 
-export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), chronicle: _t('Летопись') };
+export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), peasant2: _t('Крестьянин'), militia: _t('Ополченец'), druzhinnik: _t('Дружинник'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), chronicle: _t('Летопись') };
 export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть') };
 
 /** Таблица записей для диалогов сюжета (ключ — GameEvent.id) */
@@ -48,7 +48,7 @@ export interface JournalNote { kind: JournalKind; title: string; meaning: string
 export const JOURNAL_NOTES: Record<string, JournalNote> = {
   marketIntro: {
     kind: 'build', title: _t('Можно построить Рынок'), build: 'market',
-    meaning: _t('В граде «{city}» можно построить Рынок на берегу. Через него идёт торговля с большой землёй и проплывающими кораблями; серебро нужно, чтобы снаряжать людей на захват новых земель.'),
+    meaning: _t('В первом граде «{city}» можно построить Рынок на берегу. Через него идёт торговля с большой землёй и проплывающими кораблями. Серебро нужно, чтобы откупиться от разбойников, содержать армию и снаряжать людей на захват новых земель.'),
   },
   shoreTalk: {
     kind: 'build', title: _t('Можно построить Рыбацкую пристань'), build: 'pier',
@@ -81,6 +81,10 @@ export const JOURNAL_NOTES: Record<string, JournalNote> = {
   raid: {
     kind: 'threat', title: _t('Набег разбойников'), closeOnPick: true, doneNote: _t('Ответ дан'),
     meaning: _t('Кудеяр собрал всю шайку и идёт на град «{city}». Нужна дружина — или откуп, тогда придёт меньше разбойников.'),
+  },
+  councilTalk: {
+    kind: 'info', title: _t('Совет деревень'),
+    meaning: _t('С разбойниками одному граду «{city}» не справиться. Нужно выйти на глобальную карту и собрать совет деревень.'),
   },
   council: {
     kind: 'info', title: _t('Совет градов'),

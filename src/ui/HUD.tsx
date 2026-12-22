@@ -120,6 +120,7 @@ export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
 function ObjectivesView({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
   if (MAPCFG.sandbox) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
+  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} title={_t('Миссия: «Процветающий Град»')} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
       <div className="vm-obj-head"><IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
@@ -151,25 +152,25 @@ function SandboxObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
     </div>
   );
 }
-function MissionObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
+function MissionObjectives({ g, forceOpen, title }: { g: Game; forceOpen?: boolean; title?: string }) {
   const [open, toggleOpen] = useObjOpen(forceOpen);
   const doneStages = g.objectives.filter((_, i) => i < g.stageIdx);
   return (
     <div className={`vm-obj pointer-events-auto ${open ? '' : 'closed'}`}>
       <button className="vm-obj-head" onClick={toggleOpen}>
-        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Миссия: «Новая земля»')}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
+        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{title ?? _t('Миссия: «Новая земля»')}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
       </button>
       {open && (
         <div className="vm-obj-body">
           {doneStages.map(st => <div key={st.stage} className="it done"><i /><span>{st.title}</span></div>)}
           {/* текущий этап + этапы, чьи задания уже открыл сюжет (например, «разбойники» идут параллельно с развитием) */}
-          {g.objectives.map((st, i) => (i === g.stageIdx || (i > g.stageIdx && st.items.some(it => it.gated && it.vis !== false && !it.done))) && (
+          {g.objectives.map((st, i) => st.items.some(it => it.vis !== false) && (i === g.stageIdx || (i > g.stageIdx && st.items.some(it => it.gated && it.vis !== false && !it.done))) && (
             <div key={st.stage}>
               <div className="stage">{st.title}</div>
               {st.items.filter(it => it.vis !== false).map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
             </div>
           ))}
-          <div className="sep">
+          <div className="sep" style={{ display: VICTORY.length ? undefined : 'none' }}>
             <div className="vt">{_t('Условия победы')}</div>
             {VICTORY.map(v => { const ok = v.check(g); return <div key={v.id} className={`it ${ok ? 'done' : ''}`}><i /><span>{v.text}</span></div>; })}
           </div>
@@ -183,7 +184,8 @@ function MissionObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
 export const Objectives = memo(function Objectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
   useGameSig(g, () => {
     let k = `${g.stageIdx}|`;
-    for (const st of g.objectives) for (const it of st.items) k += `${it.done ? 1 : 0}${it.vis === false ? 0 : 1}${it.gated ? 1 : 0}${it.text.length},`;
+    for (const st of g.objectives) for (const it of st.items) k += `${it.done ? 1 : 0}${it.vis === false ? 0 : 1}${it.gated ? 1 : 0}${it.text},`;
+    k += g.flags.s1Mission ? 'm' : 'n';
     if (!MAPCFG.sandbox && !MAPCFG.tutorial) for (const v of VICTORY) k += v.check(g) ? 'v' : 'x';
     return k;
   });

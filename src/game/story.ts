@@ -1,8 +1,8 @@
 import type { Game } from './game';
 import { MAPCFG, type Cost } from './defs';
-import { GLOBAL_TALKS, GLOBAL_UNLOCKS, readMap, writeMap } from './mapState';
-import { groveVisited } from './enter';
-import { MARKET_TALK } from './dialogTexts';
+import { GLOBAL_TALKS, GLOBAL_UNLOCKS, readMap, settlementName, writeMap } from './mapState';
+import { Cutscene } from './cutscene';
+import { noticeDialog } from '../ui/dialog';
 import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
 import { Unit } from './entities';
 import { orderMove } from './ai';
@@ -13,70 +13,75 @@ import { sandboxObjectives, updateSandbox } from './sandbox';
 import { _t } from '../i18n';
 
 /** кто говорит в диалоговом окне (портрет и имя — ui/DialogueBox.tsx). Событие без `who` рисуется прежней карточкой. */
-export type DlgWho = 'peasant' | 'bandit' | 'leshy' | 'volkhv';
+export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv';
 export interface EvOption { label: string; sub?: string; need?: Cost; act: () => void }
 export interface GameEvent { id: string; arg?: number; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number; who?: DlgWho; name?: string }
 
 /** `when` — когда задание появляется в списке (его открывает сюжет: диалог, захват земли, постройка) */
-interface Item { id: string; text: string; check: (g: Game) => boolean; when?: (g: Game) => boolean }
+interface Item { id: string; text: string; check: (g: Game) => boolean; when?: (g: Game) => boolean; /** текст, который меняется по ходу дела (счётчик) */ dyn?: (g: Game) => string }
 interface Stage { title: string; items: Item[] }
 
 const has = (g: Game, t: string, n = 1) => (g.stats.built[t] ?? 0) >= n;
-const prof = (g: Game, p: string) => g.units.some(u => !u.dead && u.team === 'player' && u.prof === p);
-const met = (g: Game) => !!g.flags.banditsMet;
+/** на здании этого типа есть работник (пристань — рыбак, пасека — пасечник) */
+const staffed = (g: Game, t: string) => g.buildings.some(b => b.type === t && b.done && !b.dead && b.workers.some(u => !u.dead));
+const fireOn = (g: Game) => !!g.flags.fireStarted;
+const apiaryBurning = (g: Game) => g.buildings.some(b => b.type === 'apiary' && !b.dead && b.burning);
+const apiaryWhole = (g: Game) => g.buildings.some(b => b.type === 'apiary' && b.done && !b.dead && !b.burning && !b.repairReq && b.hp >= b.maxHp - 0.5);
+const s1m = (g: Game) => !!g.flags.s1Mission;
+/** сколько жителей нужно, чтобы Первый Град считался процветающим */
+const S1_POP = 20;
+/** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
+const STORY_VER = 2;
 
-/* Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 7 — Лагерь разбойников */
+/* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
+   Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
+   Хозяин Рощи, древнее капище, дань и набеги из сюжета пока убраны: код событий оставлен ниже (restoreEvent) — вернётся в следующих главах. */
 const STAGES: Stage[] = [
   {
     title: _t('I. Развитие поселения'),
     items: [
       { id: 'expand', text: _t('Развивайте поселение, захватите ближайшие земли'), check: g => g.zones[4].owner === 1 && g.zones[1].owner === 1 },
-      { id: 'pier', text: _t('Постройте рыбацкую пристань и наймите рыбака'), when: g => !!g.flags.pierOpen, check: g => has(g, 'pier') && prof(g, 'fisher') },
-      { id: 'apiary', text: _t('Постройте пасеку'), when: g => !!g.flags.apiaryOpen, check: g => has(g, 'apiary') },
+      { id: 'pier', text: _t('Постройте рыбацкую пристань и назначьте рыбака'), when: g => !!g.flags.pierOpen, check: g => staffed(g, 'pier') },
+      { id: 'apiary', text: _t('Постройте пасеку и назначьте пасечника'), when: g => !!g.flags.apiaryOpen, check: g => staffed(g, 'apiary') },
     ],
   },
   {
-    title: _t('II. Разбойники и совет градов'),
+    title: _t('II. Потушите пожар'),
     items: [
-      { id: 'bandits', text: _t('Разберитесь с разбойниками: уничтожьте их лагерь'), when: met, check: g => g.zones[7].owner === 1 },
-      { id: 'army', text: _t('Соберите дружину (6 воинов)'), when: met, check: g => g.military >= 6 },
-      { id: 'totem', text: _t('Разрушьте тотем разбойников'), when: met, check: g => !!g.flags.banditTotemDown || g.zones[7].owner === 1 || (g.units.length > 0 && !g.banditTotemAlive()) },
-      { id: 'council', text: _t('Организуйте совет градов: выйдите на карту земель'), when: g => !!g.flags.councilCalled, check: g => !!g.flags.councilDone },
+      { id: 'douse', text: _t('Потушите пожар на пасеке'), when: fireOn, check: g => fireOn(g) && !apiaryBurning(g) },
+      { id: 'repair', text: _t('Почините пасеку'), when: fireOn, check: g => fireOn(g) && !apiaryBurning(g) && apiaryWhole(g) },
     ],
   },
   {
-    title: _t('III. Встреча с Хозяином Рощи'),
+    title: _t('III. Совет деревень'),
     items: [
-      { id: 'exploreL', text: _t('Найти путь к капищу: разведать Древнюю чащу'), check: g => g.zones[6].explored > 0.2 },
-      { id: 'leshy', text: _t('Решить судьбу Хозяина Рощи'), check: g => !!g.flags.leshyDecided },
-    ],
-  },
-  {
-    title: _t('IV. Финальное испытание'),
-    items: [
-      { id: 'raid', text: _t('Отразить набег разбойников'), check: g => !!g.flags.raidDone || g.zones[7].owner === 1 },
-      { id: 'shrine', text: _t('Исследовать древнее капище'), check: g => !!g.flags.shrineExplored },
+      { id: 'council', text: _t('Выйдите на глобальную карту'), when: g => !!g.flags.councilCalled, check: g => !!g.flags.councilDone },
     ],
   },
 ];
 
-export const VICTORY = [
-  { id: 'found', text: _t('Поселение основано'), check: (_g: Game) => true },
-  { id: 'pop', text: _t('Население достигло 10 человек'), check: (g: Game) => g.stats.peakPop >= 10 },
-  { id: 'zones', text: _t('Захвачено минимум 3 территории'), check: (g: Game) => g.zonesOwned() >= 3 },
-  { id: 'army', text: _t('Создана полноценная дружина (6 воинов)'), check: (g: Game) => g.military >= 6 },
-  { id: 'bandits', text: _t('Разбойники побеждены'), check: (g: Game) => !!g.flags.banditsDefeated },
-  { id: 'shrine', text: _t('Древнее капище исследовано'), check: (g: Game) => !!g.flags.shrineExplored },
-];
+/** Миссия Первого Града после совета деревень (включается диалогом крестьянина при первом входе — showFirstCityIntro) */
+const S1_STAGES: Stage[] = [{
+  title: _t('Цели миссии'),
+  items: [
+    { id: 'market', text: _t('Постройте рынок'), when: s1m, check: g => has(g, 'market') },
+    { id: 'prosper', text: _t('Постройте процветающий Град'), when: s1m, dyn: g => _t('Постройте процветающий Град (жителей: {0} из {1})', Math.min(S1_POP, g.stats.peakPop), S1_POP), check: g => g.stats.peakPop >= S1_POP },
+    { id: 'help', text: _t('Помогите соседям справиться с разбойниками'), when: s1m, check: () => !!readMap().helped },
+  ],
+}];
+
+/** Условий победы у «Новой земли» пока нет: миссия заканчивается выходом на глобальную карту (совет деревень) */
+export const VICTORY: { id: string; text: string; check: (g: Game) => boolean }[] = [];
 
 /** набег, который пока некуда выпустить (нет допустимой точки появления) — ждёт, пока она появится */
 export interface PendingRaid { type: 'raid' | 'small' | 'wolf'; n: number }
-export interface StoryState { t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number; councilAt?: number; pending?: PendingRaid[]; cool?: Record<string, number> }
+export interface StoryState { v?: number; t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number; councilAt?: number; pending?: PendingRaid[]; cool?: Record<string, number> }
 
 export function initStory(g: Game) {
-  (g as any).story = { t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
+  (g as any).story = { v: STORY_VER, t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
   if (MAPCFG.sandbox) { g.objectives = sandboxObjectives(); return; } // песочница: свои задачи, без сюжета
-  g.objectives = STAGES.map((s, i) => ({ stage: i, title: s.title, items: s.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
+  const stages = MAPCFG.tutorial && MAPCFG.free ? S1_STAGES : STAGES; // Первый Град — своя миссия
+  g.objectives = stages.map((st, i) => ({ stage: i, title: st.title, items: st.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
 }
 
 /** Диалог ждёт ответа: игра стоит на паузе (камера свободна — можно оглядеться, но время не идёт) */
@@ -310,16 +315,30 @@ function councilEvent(): GameEvent {
     options: [{ label: _t('Отправимся на карту земель'), sub: _t('Меню (Esc) → «На карту земель».'), act: () => g0.notify(_t('Откройте меню (Esc) и выберите «На карту земель».'), 'info') }],
   };
 }
-/** первое появление в Первом Граде: крестьянин говорит о рынке; рынок подсвечивается в меню строительства */
-export function marketIntroEvent(): GameEvent {
+/** Первый вход в Первый Град после совета деревень: крестьянин говорит о людях с побережья, дальше — миссия «Процветающий Град» (рынок подсвечен в меню) */
+export function marketIntroEvent(g: Game): GameEvent {
+  const city = settlementName('s1') ?? _t('Первый Град');
   return {
-    id: 'marketIntro', title: _t('Рынок на берегу'), icon: '⚖️', kind: 'good', who: 'peasant',
-    text: MARKET_TALK.game,
-    options: [{ label: _t('Построим рынок на берегу'), sub: _t('Рынок подсвечен в меню строительства.'), act: () => g0.notify(_t('Рынок можно ставить у воды — он подсвечен в меню строительства.'), 'info') }],
+    id: 'marketIntro', title: _t('Люди с побережья'), icon: '⚖️', kind: 'good', who: 'peasant',
+    text: _t('Слыхали вести? К нам с побережья потянется множество людей — кто за работой, кто за защитой. Нужно быть готовыми принять всех. Я верю: «{0}» имеет все шансы стать процветающим Градом!', city),
+    options: [{
+      label: _t('Принять всех, кто придёт'),
+      sub: _t('Миссия: постройте рынок, вырастите процветающий Град и помогите соседям справиться с разбойниками.'),
+      act: () => { g.flags.s1Mission = true; g.notify(_t('Новая миссия: «Процветающий Град»'), 'info', true); g.emit(); },
+    }],
   };
 }
-/** Про рынок крестьянин заговаривает только после того, как игрок побывал на участке с рощей (то же правило, что и на карте земель) */
-export function showMarketIntro(g: Game) { g0 = g; if (!g.flags.marketIntro && groveVisited()) { g.flags.marketIntro = true; (g.flags.hl ??= {}).market = true; pushEvent(g, marketIntroEvent()); } }
+/** Вызывается при входе в Первый Град. Говорит крестьянин один раз — и только после того, как на карте прошёл совет деревень (MapState.marketTip). */
+export function showFirstCityIntro(g: Game) {
+  g0 = g;
+  if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().marketTip) return;
+  if (g.flags.marketIntro) { // сохранение из прежней версии: разговор уже был — миссию включаем без повторного диалога
+    if (!g.flags.s1Mission && !g.events.some(e => e.id === 'marketIntro')) g.flags.s1Mission = true;
+    return;
+  }
+  g.flags.marketIntro = true; (g.flags.hl ??= {}).market = true;
+  pushEvent(g, marketIntroEvent(g));
+}
 
 /** Склад: первый раз упёрлись в потолок запасов — крестьянин говорит, что хранить негде, и склад открывается (подсвечен в меню строительства) */
 function warehouseEvent(): GameEvent {
@@ -388,7 +407,9 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'tribute': return tributeEvent(g);
     case 'council': return councilEvent();
     case 'nameTalk': return null; // старые сохранения: диалога «назовём град» больше нет, имя просят на карте при выходе из рощи
-    case 'marketIntro': return marketIntroEvent();
+    case 'marketIntro': return marketIntroEvent(g);
+    case 'fireTalk': return fireTalkEvent(g);
+    case 'councilTalk': return councilTalkEvent(g);
     case 'warehouseTalk': return warehouseEvent();
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
@@ -399,7 +420,8 @@ export function updateStory(g: Game, dt: number) {
   if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
-  if (g.tut || MAPCFG.tutorial) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
+  if (g.tut) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
+  if (MAPCFG.tutorial) { updateFirstCity(g, dt); return; } // Первый Град: своя миссия (после совета деревень)
   const s = (g as any).story as StoryState;
   g0 = g;
   s.t += dt; s.chk -= dt;
@@ -417,7 +439,8 @@ export function updateStory(g: Game, dt: number) {
     }
   }
 
-  const talking = g.events.some(e => e.who); // пока идёт диалог, новых не начинаем
+  const scene = !!g.cut?.active; // идёт кат-сцена
+  const talking = scene || g.events.some(e => e.who); // пока идёт диалог или сцена, новых не начинаем
 
   // захват побережья и ягодной поляны: крестьянин подсказывает, что здесь строить; здание открывается
   if (g.zones[4].owner === 1 && !g.flags.shoreTalk && !talking) {
@@ -429,16 +452,6 @@ export function updateStory(g: Game, dt: number) {
   if (g.sid === 's2' && !g.flags.s2Built && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) {
     g.flags.s2Built = true; writeMap({ s2Built: true });
   }
-  // построили пасеку — к поселению пришёл посланец разбойников
-  if (has(g, 'apiary') && !g.flags.banditsMet && !talking && g.events.length === 0 && !g.over) {
-    g.flags.banditsMet = true; g.flags.seen_bandit = true; pushEvent(g, tributeEvent(g));
-    s.councilAt = g.time + 40;
-  }
-  // вскоре после этого — совет градов
-  if (g.flags.banditsMet && !g.flags.councilCalled && s.councilAt !== undefined && s.councilAt > 0 && g.time >= s.councilAt && !talking && g.events.length === 0) {
-    g.flags.councilCalled = true; s.councilAt = -2; pushEvent(g, councilEvent());
-  }
-
   // цели
   let cur = -1;
   g.objectives.forEach((st, i) => {
@@ -456,80 +469,66 @@ export function updateStory(g: Game, dt: number) {
   const vd: Record<string, boolean> = (g.flags._vd ??= {});
   for (const v of VICTORY) { const ok = v.check(g); if (ok && !vd[v.id]) { vd[v.id] = true; if (g.started && v.id !== 'found') sfx.onQuest(); } }
 
-  // Хозяин Рощи: встреча
-  const le = g.units.find(u => u.kind === 'leshy' && !u.dead);
-  if (le && g.flags.leshy === 'unmet') {
-    if (g.units.some(u => !u.dead && u.team === 'player' && dist(u.x, u.z, le.x, le.z) < 17)) { offerLeshy(g); g.flags.leshyMet = true; }
+  // Кат-сцена с разбойниками: пристань и пасека построены, рыбак и пасечник назначены (все задания первого этапа выполнены).
+  // Экран темнеет, разбойники приходят на пасеку и поджигают её (cutscene.ts) — после этого начинается миссия «Потушите пожар».
+  const stage1 = !!g.objectives[0]?.items.every(it => it.done);
+  if (stage1 && !g.flags.banditCut && !talking && g.events.length === 0 && g.started && !g.over) {
+    g.flags._cutT = (g.flags._cutT ?? 0) + 0.5;
+    if (g.flags._cutT >= 3) { g.flags._cutT = 0; g.cut = new Cutscene(g); void g.cut.playBandits(); return; }
+  } else g.flags._cutT = 0;
+  // Пожар потушен, пасека починена: крестьянин и дружинник решают собрать совет деревень.
+  if (g.flags.fireStarted && !g.flags.fireTalk && !talking && g.events.length === 0 && g.objectives[1]?.items.every(it => it.done)) {
+    g.flags.fireTalk = true; delete g.flags.fireBid;
+    pushEvent(g, fireTalkEvent(g));
   }
-  if (!le && !g.flags.leshyDecided) { g.flags.leshyDecided = true; g.flags.leshy = 'dead'; }
-  if (le && g.flags.leshy === 'dead') g.flags.leshyDecided = true;
-
-  // большой набег: после встречи с Хозяином Рощи (и если с разбойниками уже знакомы), пока их лагерь не взят
-  // набеги, которым не нашлось допустимой точки появления: пробуем снова
-  if (s.pending?.length && !g.over) s.pending = s.pending.filter(p => !spawnPending(g, p));
-  const raidWaiting = !!s.pending?.some(p => p.type === 'raid');
-  const campTaken = g.zones[7].owner === 1;
-  if (g.flags.leshyDecided && g.flags.banditsMet && !campTaken && !g.flags.raidSent && s.raidAt < 0 && !raidWaiting) {
-    s.raidAt = g.time + 25;
-    g.notify(_t('Дозорные видят дым над лагерем разбойников...'), 'warn');
-  }
-  if (s.raidAt > 0 && g.time >= s.raidAt && g.time >= g.truceUntil && !g.flags.raidSent && !talking) {
-    s.raidAt = -2;
-    pushEvent(g, raidEvent(g));
-  }
-  if (g.flags.raidSent && !g.flags.raidDone) {
-    const rs = g.flags.raiders as Unit[] | undefined;
-    if (rs && rs.every(u => u.dead)) { g.flags.raidDone = true; g.addRes('silver', 30, undefined, undefined, 'event'); g.notify(_t('Набег отражён! Трофеи: +30 серебра.'), 'good'); }
-  }
-  // откуп закончился — отступившие налётчики возвращаются
-  if (g.time >= g.truceUntil) {
-    let back = 0;
-    for (const u of g.units) if (!u.dead && u.team === 'enemy' && u.flags.retreated) { u.flags.retreated = false; u.order = { type: 'raid', target: g.townhall }; u.path = []; back++; }
-    if (back) g.notify(_t('Откуп истёк — разбойники снова идут на поселение!'), 'bad');
-  }
-  // малые набеги разбойников (пока лагерь не разбит)
-  if (g.flags.seen_bandit || g.flags.seen_banditarcher || g.flags.seen_ataman) {
-    if (s.smallAt === -1) s.smallAt = Math.max(g.time + 240, 420);
-    if (s.smallAt > 0 && g.time >= s.smallAt && !g.over) {
-      const active = ((g.flags.smallRaiders as Unit[] | undefined) ?? []).some(u => !u.dead && u.order.type === 'raid') || (g.flags.raidSent && !g.flags.raidDone && g.time >= g.truceUntil);
-      if (g.flags.banditsDefeated || g.zones[7].owner === 1 || (!banditsAlive(g) && g.flags.banditsMet && !!g.flags.raidDone)) s.smallAt = -3;
-      else if (g.time < g.truceUntil) s.smallAt = g.truceUntil + 20;
-      else if (active || g.buildings.length < 4 || g.events.length > 0) s.smallAt = g.time + 30;
-      else {
-        s.smallAt = g.time + 260 + Math.random() * 120;
-        const n = 2 + (g.time > 900 ? 1 : 0) + (g.time > 1500 ? 1 : 0);
-        pushEvent(g, smallRaidEvent(g, n));
-      }
-    }
-  }
-  // разбойники побеждены: большой набег отражён либо их лагерь взят — и в живых никого не осталось
-  if (!g.flags.banditsDefeated && (g.flags.raidDone || g.zones[7].owner === 1)) {
-    if (!g.units.some(u => !u.dead && (u.kind === 'bandit' || u.kind === 'banditarcher' || u.kind === 'ataman'))) {
-      g.flags.banditsDefeated = true;
-    }
-  }
-  if (g.flags.banditsDefeated && !g.flags.shrineUnlocked) {
-    g.flags.shrineUnlocked = true;
-    (g.world.specials.barrier as any).visible = false; g.setShrineBlock(false);
-    g.notify(_t('Завеса вокруг древнего капища пала! Отправьте отряд к алтарю.'), 'good');
-    pushEvent(g, shrineOpenEvent(g));
-  }
-  // исследование капища
-  if (g.flags.shrineUnlocked && !g.flags.shrineExplored && !g.events.some(e => e.id === 'shrine')) {
-    const near = g.units.filter(u => !u.dead && u.team === 'player' && dist(u.x, u.z, 146, 62) < 8).length;
-    g.flags.shrineT = (g.flags.shrineT ?? 0) + Math.min(near, 3) * 0.5 / 8;
-    if (near === 0 && g.flags.shrineT > 0) g.flags.shrineT = Math.max(0, g.flags.shrineT - 0.1);
-    if (g.flags.shrineT >= 1) {
-      pushEvent(g, shrineEvent(g));
-    }
-  }
-  // случайные события
-  if (g.time > s.nextEvent && g.events.length < 2 && !g.over) {
+  // Случайные события: не во время кат-сцены и не пока идёт пожар. Хозяин Рощи, капище, дань и набеги разбойников в сюжете «Новой земли» пока не звучат.
+  if (!scene && !(g.flags.fireStarted && !g.flags.fireTalk) && g.time > s.nextEvent && g.events.length < 2 && !g.over) {
     s.nextEvent = g.time + EVENT_GAP();
     randomEvent(g);
   }
-  // условия победы
-  if (!g.over && VICTORY.every(v => v.check(g))) g.finish('win');
-  if (!g.over && g.pop === 0 && g.time > 5) g.finish('lose');
-  void orderMove; void CS;
+  void orderMove; void CS; void dist; void banditsAlive;
+}
+
+/* ---------- после пожара: совет деревень ---------- */
+function fireTalkEvent(g: Game): GameEvent {
+  return {
+    id: 'fireTalk', title: _t('После пожара'), icon: '🔥', kind: 'neutral', who: 'peasant',
+    text: _t('Нам нужно придумать, что делать дальше. С этими разбойниками жизни нам здесь не будет.'),
+    options: [{ label: _t('Продолжить'), act: () => pushEvent(g, councilTalkEvent(g)) }],
+  };
+}
+function councilTalkEvent(g: Game): GameEvent {
+  return {
+    id: 'councilTalk', title: _t('Совет деревень'), icon: '🏛️', kind: 'neutral', who: 'druzhinnik',
+    text: _t('Собираем совет деревень.'),
+    options: [{ label: _t('Отправимся на глобальную карту'), act: () => { g.flags.councilCalled = true; showMapNotice(g); } }],
+  };
+}
+/** окно по центру экрана: миссия «Выйдите на глобальную карту» */
+function showMapNotice(g: Game) {
+  g.notify(_t('Новая цель: выйдите на глобальную карту'), 'info', true);
+  const was = g.paused; g.paused = true; g.emit();
+  void noticeDialog(
+    _t('Глобальная карта'),
+    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте меню (Esc) и выберите «Вернуться на карту».'),
+  ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
+}
+
+/* ---------- Первый Град: миссия «Процветающий Град» ---------- */
+function updateFirstCity(g: Game, dt: number) {
+  const f = g.flags; f._s1T = (f._s1T ?? 0) + dt;
+  if (f._s1T < 0.5) return;
+  f._s1T = 0;
+  if (!f.s1Mission || !g.started || g.over) return;
+  const st = g.objectives[0]; if (!st) return;
+  let fresh = 0;
+  st.items.forEach((it, k) => {
+    const def = S1_STAGES[0].items[k];
+    it.vis = true;
+    if (def.dyn) it.text = def.dyn(g);
+    if (!it.done && def.check(g)) { it.done = true; fresh++; }
+  });
+  const all = st.items.every(it => it.done);
+  g.stageIdx = all ? 1 : 0;
+  if (fresh) { sfx.onQuest(); if (all) { sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); } }
 }

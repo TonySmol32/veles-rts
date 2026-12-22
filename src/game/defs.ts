@@ -17,7 +17,7 @@ export const RES_LIST: { id: Res; name: string; color: string; hint: string }[] 
 export const RES_NAME: Record<Res, string> = Object.fromEntries(RES_LIST.map(r => [r.id, r.name])) as any;
 
 export const START_RES: Record<Res, number> = {
-  food: 80, wood: 100, stone: 30, iron: 10, silver: 50, honey: 5, fur: 0, spirit: 0, tools: 3,
+  food: 80, wood: 100, stone: 30, iron: 10, silver: 70, honey: 5, fur: 0, spirit: 0, tools: 3,
 };
 export const BASE_CAP = 200;
 
@@ -258,9 +258,16 @@ export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.
  *  НА МЕСТЕ, поэтому, когда в том же окне потом играют обычное поселение (вход с карты земель
  *  без перезагрузки страницы), её нужно вернуть — иначе большой мир построится по карте обучения. */
 const BASE_ZONES = ZONES.slice();
+/** Районы сюжетной «Новой земли». Хозяина Рощи и древнего капища в кампании пока нет, поэтому районы 6 и 8 описаны без них;
+ *  в песочнице «Участок с рощей» остаются полные описания (BASE_ZONES). */
+const CAMPAIGN_ZONES: ZoneDef[] = BASE_ZONES.map(z => z.id === 6
+  ? { ...z, desc: _t('Исполинские дубы и тенистая чаща. Много дерева, но вглубь леса без нужды лучше не ходить.'), threat: _t('Тихо'), features: [_t('Дубрава'), _t('Дерево'), _t('Духовная сила ×1.4')] }
+  : z.id === 8
+    ? { ...z, name: _t('Закрытые земли'), desc: _t('Земли за плотной завесой тумана. Путь туда пока закрыт.'), threat: _t('Путь закрыт'), features: [_t('Туман')] }
+    : z);
 
 /** Обычный большой мир: снимаем настройки обучающего лагеря. */
 export function resetMapConfig() {
   MAPCFG.tutorial = false; MAPCFG.free = false; MAPCFG.sandbox = null;
-  ZONES.splice(0, ZONES.length, ...BASE_ZONES);
+  ZONES.splice(0, ZONES.length, ...CAMPAIGN_ZONES);
 }

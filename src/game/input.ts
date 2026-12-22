@@ -534,7 +534,7 @@ export class Input {
 
   /* ---------- события мыши ---------- */
   onDown = (e: MouseEvent) => {
-    if (this.g.tut?.locked) return;
+    if (this.g.inputLocked) return;
     this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true; this.mouse.seen = true;
     if (e.button === 0) {
       this.lmb = { down: true, x: e.clientX, y: e.clientY, box: false };
@@ -619,7 +619,7 @@ export class Input {
     this.clearSel();
   }
   onWheel = (e: WheelEvent) => {
-    if (this.g.tut?.locked) { e.preventDefault(); return; }
+    if (this.g.inputLocked) { e.preventDefault(); return; }
     e.preventDefault();
     // пока держим призрак здания — колесо поворачивает его на 90°, а не приближает камеру
     if (this.placing) { const now = performance.now(); if (now - this.wheelT > 90) { this.wheelT = now; this.rotatePlacing(e.deltaY > 0 ? 1 : -1); } return; }
@@ -637,7 +637,7 @@ export class Input {
   /** Масштаб панорамирования «палец = карта» */
   touchPanK() { const r = this.rect(); return (2 * Math.tan((this.g.camera.fov * Math.PI) / 360)) / (0.0021 * r.height); }
   onTouchStart = (e: TouchEvent) => {
-    if (this.g.tut?.locked) { e.preventDefault(); return; }
+    if (this.g.inputLocked) { e.preventDefault(); return; }
     e.preventDefault(); this.touchMode = true; this.mouse.inside = false;
     for (const t of Array.from(e.changedTouches)) this.tpts.set(t.identifier, { x: t.clientX, y: t.clientY });
     if (this.tpts.size === 1) {
@@ -720,7 +720,7 @@ export class Input {
   confirmPlace() { if (this.placing) { this.updateGhost(); this.tryPlace(); } }
   wheelT = 0;
   onKey = (e: KeyboardEvent) => {
-    if (this.g.tut?.locked) return;
+    if (this.g.inputLocked) return;
     const t = e.target as HTMLElement;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     this.keys.add(e.code);
@@ -744,7 +744,7 @@ export class Input {
 
   /* ---------- каждый кадр ---------- */
   update(dt: number) {
-    if (this.g.tut?.locked) return;
+    if (this.g.inputLocked) return;
     const c = this.g.cam, k = this.keys;
     let mx = 0, mz = 0;
     if (k.has('KeyW')) mz += 1;

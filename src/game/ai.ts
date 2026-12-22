@@ -225,7 +225,7 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
     u.y = Math.max(0, g.world.heightAt(u.x, u.z));
   }
   if (u.dead) return;
-  u.flags.alt = null; if (u.state !== 'attack') { u.flags.tp = 0; u.flags.tt = false; } // факел / ведро в руке — выставляет только ИИ в этом кадре
+  u.flags.alt = u.flags.scriptAlt ?? null; if (u.state !== 'attack') { u.flags.tp = 0; u.flags.tt = false; } // факел / ведро в руке — выставляет только ИИ в этом кадре
   if (u.flags.towerOf) { towerArcherAI(g, u, dt); if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); return; } // лучник на вышке
   const cph = u.cb.phase;
   if (cph === 'fly' || cph === 'down' || cph === 'getup') { u.state = 'idle'; u.lastHit += dt; return; } // сбитый с ног лежит / встаёт — ИИ не двигает его
@@ -235,7 +235,7 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
   u.lastHit += dt;
   if (u.flags.hold && u.team === 'player') { u.state = 'idle'; u.path = []; return; } // «замри»: заставки обучения — войска и жители стоят там, где стояли
   if (u.team === 'player') { if (u.kind === 'villager') villagerAI(g, u, dt); else soldierAI(g, u, dt); }
-  else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } if (u.flags.scripted) { if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; } else u.state = 'idle'; } else enemyAI(g, u, dt); } // scripted — «постановочные» разбойники обучения: идут по пути и никого не трогают, пока идёт заставка // тотем разбойников только стоит
+  else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } if (u.flags.scripted) { if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; } else u.state = (u.flags.scriptState as string | undefined) ?? 'idle'; } else enemyAI(g, u, dt); } // scripted — «постановочные» разбойники обучения: идут по пути и никого не трогают, пока идёт заставка // тотем разбойников только стоит
   else wildAI(g, u, dt);
   if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); // серия прервана (цель сменилась, приказ отдан) — возвращаемся в стойку
   // расталкивание

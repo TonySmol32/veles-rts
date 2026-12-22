@@ -1,5 +1,5 @@
 import type { Game } from './game';
-import { banditZoneId, type Cost } from './defs';
+import { MAPCFG, banditZoneId, type Cost } from './defs';
 import { offerLeshy } from './story';
 import { dist } from './util';
 import { _t } from '../i18n';
@@ -110,7 +110,7 @@ export function appeaseLeshy(g: Game): boolean {
 export function talkLeshy(g: Game) { offerLeshy(g); }
 
 /* ---------- Разбойники ---------- */
-export function banditsKnown(g: Game) { return !!(g.flags.seen_bandit || g.flags.seen_banditarcher || g.flags.seen_ataman || g.flags.raidSent); }
+export function banditsKnown(g: Game) { if (!MAPCFG.sandbox) return false; /* в сюжете откупа от разбойников нет */ return !!(g.flags.seen_bandit || g.flags.seen_banditarcher || g.flags.seen_ataman || g.flags.raidSent); }
 export function banditsGone(g: Game) { return !!g.flags.banditsDefeated || g.zones[banditZoneId()].owner === 1; }
 export const BRIBES = [
   { id: 'b1', name: _t('Малый откуп'), silver: 40, dur: 180, desc: _t('Набегов не будет 3 минуты') },
