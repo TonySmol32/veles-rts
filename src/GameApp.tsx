@@ -13,7 +13,9 @@ import { AttackAlert, EndScreen, EventCard, EventDialog, Notices, Objectives, Pl
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
 import { allBuildingFiles, IDOL_FILE } from './game/buildings';
-import { applySave, autosave, autosaveGuard, LOAD_KEY, readSave, writeSave, type SaveData } from './game/save';
+import { applySave, autosave, autosaveGuard, crashSave, LOAD_KEY, readSave, writeSave, AUTO_ID, type SaveData } from './game/save';
+import { crashHooks } from './game/errors';
+import { Boundary } from './ui/Boundary';
 import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
@@ -38,6 +40,16 @@ import './ui/hud.css';
 const NEW_KEY = 'veles-new-game';
 const FAIL_KEY = 'veles-load-failed';
 
+/* Действия запасного экрана Boundary: «Сохранить» и «В меню». Страница перезагружается только после того, как запись реально завершилась. */
+function boundaryProps(g: Game) {
+  return {
+    onSave: g.tut ? undefined : async () => (await writeSave(g, g.sid ?? AUTO_ID, false)).ok,
+    onMenu: () => {
+      void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); });
+    },
+  };
+}
+
 /* intro — идёт вступительная катсцена новой игры (ui/IntroCutscene.tsx): обучение стартует только после неё */
 function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean }) {
   useGame(g);
@@ -48,6 +60,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
   const wasPaused = useRef(true);
   type Panel = { k: 'res'; r: Res } | { k: 'pop' } | { k: 'lands' } | { k: 'dip' } | null;
   const [panel, setPanel] = useState<Panel>(null);
+  const bp = boundaryProps(g);
   useEffect(() => {
     try {
       sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT_KEY); sessionStorage.removeItem(SID_KEY); sessionStorage.removeItem(SB_KEY);
@@ -114,44 +127,44 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
       {g.tut?.cinematic ? null : g.uiHidden ? (
         <button className="ui-restore pointer-events-auto" title={_t('Показать интерфейс (U)')} onClick={() => g.toggleUi()}><Eye size={17} /></button>
       ) : mobile ? (
-        <MobileHud g={g} parties={parties} onMenu={openMenu}
-          onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} />
+        <Boundary name="MobileHUD" {...bp}><MobileHud g={g} parties={parties} onMenu={openMenu}
+          onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} /></Boundary>
       ) : (
         <>
-          <TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
-            openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
-          <div className="absolute left-2 top-[92px]"><Notices g={g} /></div>
-          <div className="absolute right-2 top-[84px]">{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</div>
+          <Boundary name="TopBar" {...bp}><TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
+            openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} /></Boundary>
+          <div className="absolute left-2 top-[92px]"><Boundary name="Notices" {...bp}><Notices g={g} /></Boundary></div>
+          <div className="absolute right-2 top-[84px]"><Boundary name="Objectives" {...bp}>{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</Boundary></div>
           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
-            <AttackAlert g={g} />
-            {cardEv && g.started && !talkEv && <EventCard g={g} ev={cardEv} />}
+            <Boundary name="AttackAlert" {...bp}><AttackAlert g={g} /></Boundary>
+            {cardEv && g.started && !talkEv && <Boundary name="EventCard" {...bp}><EventCard g={g} ev={cardEv} /></Boundary>}
             {g.paused && g.started && !g.over && !ev && <div className="panel panel-slim px-6 py-1.5 font-title text-xl text-amber-200 tracking-[.3em]">{_t('ПАУЗА')}</div>}
           </div>
-          {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><PlacementBanner g={g} /></div>}
+          {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><Boundary name="PlacementBanner" {...bp}><PlacementBanner g={g} /></Boundary></div>}
           {g.input.attackMode && <div className="absolute left-1/2 -translate-x-1/2 panel panel-slim px-4 py-2 text-sm text-red-300 font-semibold" style={{ bottom: DOCK_H + 18 }}>{_t('⚔ Атака-марш: кликните ЛКМ по цели на карте (ПКМ — отмена)')}</div>}
           <div className="absolute bottom-0 inset-x-0 p-2 flex items-end justify-between gap-2">
             <div className="flex flex-col gap-1.5 w-[238px] shrink-0">
-              <SpeedStrip g={g} />
-              <Minimap g={g} />
+              <Boundary name="SpeedStrip" {...bp}><SpeedStrip g={g} /></Boundary>
+              <Boundary name="Minimap" {...bp}><Minimap g={g} /></Boundary>
             </div>
-            {talkEv && g.started ? <EventDialog g={g} ev={talkEv} dock /> : <SelectionPanel g={g} />}
-            <BuildPanel g={g} />
+            <Boundary name={talkEv && g.started ? 'EventDialog' : 'SelectionPanel'} {...bp}>{talkEv && g.started ? <EventDialog g={g} ev={talkEv} dock /> : <SelectionPanel g={g} />}</Boundary>
+            <Boundary name="BuildPanel" {...bp}><BuildPanel g={g} /></Boundary>
           </div>
         </>
       )}
-      {g.started && !g.uiHidden && panel?.k === 'res' && <ResourceModal g={g} r={panel.r} onClose={() => setPanel(null)} />}
-      {g.started && !g.uiHidden && panel?.k === 'pop' && <PopulationModal g={g} onClose={() => setPanel(null)} />}
-      {g.started && !g.uiHidden && panel?.k === 'lands' && <LandsModal g={g} onClose={() => setPanel(null)} />}
-      {g.started && !g.uiHidden && panel?.k === 'dip' && <DiplomacyModal g={g} onClose={() => setPanel(null)} />}
-      <TutorialLayer g={g} />
-      {briefing && <StartScreen onStart={startGame} />}
-      {g.over && <EndScreen g={g} />}
-      {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
+      {g.started && !g.uiHidden && panel?.k === 'res' && <Boundary name="ResourceModal" variant="screen" {...bp} onClose={() => setPanel(null)}><ResourceModal g={g} r={panel.r} onClose={() => setPanel(null)} /></Boundary>}
+      {g.started && !g.uiHidden && panel?.k === 'pop' && <Boundary name="PopulationModal" variant="screen" {...bp} onClose={() => setPanel(null)}><PopulationModal g={g} onClose={() => setPanel(null)} /></Boundary>}
+      {g.started && !g.uiHidden && panel?.k === 'lands' && <Boundary name="LandsModal" variant="screen" {...bp} onClose={() => setPanel(null)}><LandsModal g={g} onClose={() => setPanel(null)} /></Boundary>}
+      {g.started && !g.uiHidden && panel?.k === 'dip' && <Boundary name="DiplomacyModal" variant="screen" {...bp} onClose={() => setPanel(null)}><DiplomacyModal g={g} onClose={() => setPanel(null)} /></Boundary>}
+      <Boundary name="Tutorial" {...bp}><TutorialLayer g={g} /></Boundary>
+      {briefing && <Boundary name="StartScreen" variant="screen" {...bp}><StartScreen onStart={startGame} /></Boundary>}
+      {g.over && <Boundary name="EndScreen" variant="screen" {...bp}><EndScreen g={g} /></Boundary>}
+      {menu && <div className="pointer-events-auto"><Boundary name="Menu" variant="screen" {...bp}><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
         onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}
-        onHome={MAPCFG.sandbox && g.started ? () => { autosave(g); autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); } : undefined}
-        onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
-      {g.mapPrompt && g.sid && <ReturnToMapDialog g={g} />}
+        onHome={MAPCFG.sandbox && g.started ? () => { void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); }); } : undefined}
+        onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></Boundary></div>}
+      {g.mapPrompt && g.sid && <Boundary name="ReturnToMap" variant="screen" {...bp}><ReturnToMapDialog g={g} /></Boundary>}
     </div>
   );
 }
@@ -221,13 +234,19 @@ export default function GameApp() {
     const prevent = (e: Event) => e.preventDefault();
     document.addEventListener('gesturestart', prevent as any);
     // автосохранение: при закрытии / сворачивании вкладки и раз в две минуты (только идущая партия — см. autosave)
-    const auto = () => { if (g) autosave(g); };
-    const onVis = () => { if (document.visibilityState === 'hidden') auto(); };
-    window.addEventListener('pagehide', auto); document.addEventListener('visibilitychange', onVis);
-    const iv = window.setInterval(auto, 120000);
+    // результат autosave() проверяет сама функция: при ok:false — тост и красная точка на кнопке меню (см. save.ts)
+    const auto = (unloading = false) => { if (g) void autosave(g, { unloading }); };
+    const onHide = () => auto(true); // вкладка закрывается / сворачивается: транзакции уже не дождаться — указатель переключаем сразу
+    const onVis = () => { if (document.visibilityState === 'hidden') auto(true); };
+    window.addEventListener('pagehide', onHide); document.addEventListener('visibilitychange', onVis);
+    const iv = window.setInterval(() => auto(false), 120000);
+    // первая ошибка за сессию: слот 'crash' (сбой юнита / подсистемы / границы) и автосохранение (граница) — см. errors.ts
+    crashHooks.crash = () => { if (g) void crashSave(g); };
+    crashHooks.boundary = () => { if (g) void autosave(g); };
     return () => {
       document.removeEventListener('gesturestart', prevent as any);
-      window.removeEventListener('pagehide', auto); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
+      window.removeEventListener('pagehide', onHide); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
+      crashHooks.crash = undefined; crashHooks.boundary = undefined;
       // возврат на карту размонтирует поселение в том же окне — сбой в разборе GPU-ресурсов
       // не должен утащить за собой переключение экрана
       try { g?.dispose(); } catch (e) { console.warn('dispose', e); }
@@ -238,8 +257,8 @@ export default function GameApp() {
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
       <div ref={ref} className="absolute inset-0" />
-      {game && <Hud g={game} resume={resumed} intro={intro} />}
-      <FpsCounter g={game} />
+      {game && <Boundary name="HUD" variant="screen" {...boundaryProps(game)} onCatch={() => { game.hideScene = false; }}><Hud g={game} resume={resumed} intro={intro} /></Boundary>}
+      <Boundary name="FPS" {...(game ? boundaryProps(game) : {})}><FpsCounter g={game} /></Boundary>
       {(!ready || !game || !shown || (intro && !covered)) && !err && <Loading prog={prog} text={ready ? _t('Создаём мир…') : _t('Начинаем приключение…')} />}
       {intro && game && shown && !err && <IntroCutscene onCovered={() => setCovered(true)} onDone={() => { game.tut?.start(); setIntroDone(true); }} />}
       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
+import { errReport, getErrLog, sessionErrors } from './errors';
+import { saveHealth, storageMode } from './saveStore';
 
 /* =====================================================================
    PERFORMANCE MONITOR (клавиша F3)
@@ -288,7 +290,12 @@ class Perf {
     L.push(`Юнитов ${c.units}${c.unitsDead ? ` (+${c.unitsDead} павших)` : ''} · зданий ${c.buildings} · pixelRatio ${pr.toFixed(2)} · ${g.renderer.domElement.width}×${g.renderer.domElement.height}`);
     L.push(`Шаг симуляции: ${opt.fixed ? '30 Гц + интерполяция' : 'прежний (2 подшага/кадр)'} · скорость ×${g.speed}${g.paused ? ' · ПАУЗА' : ''}`);
     L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice}`);
+    // журнал ошибок (errors.ts, localStorage veles-errlog): в панели — счётчик и две последние, в отчёте («Копировать отчёт») — все 30
+    const errs = getErrLog();
+    L.push(`— Ошибки: ${errs.length} в журнале (за сессию ${sessionErrors.count}) · сохранения: ${storageMode()}${saveHealth.failed ? ' · ⚠ ЗАПИСЬ НЕ УДАЛАСЬ' : ''} —`);
+    if (!full) for (const e of errs.slice(-2)) L.push(`  ${e.kind}${e.where ? ' @' + e.where : ''}${e.n && e.n > 1 ? ' ×' + e.n : ''}: ${e.msg}`.slice(0, 74));
     if (full) {
+      L.push(errReport());
       L.push(`GPU: ${this.gpuInfo}`); L.push(`UA: ${navigator.userAgent}`); L.push(`Время: ${new Date().toISOString()}`);
       if (this.captures.length) { L.push('— Захваты —'); for (const k of this.captures) L.push(k.text); }
     }

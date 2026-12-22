@@ -1,0 +1,1412 @@
+diff --git a/src/GameApp.tsx b/src/GameApp.tsx
+index 5a2c5b9..1d92cf9 100644
+--- a/src/GameApp.tsx
++++ b/src/GameApp.tsx
+@@ -13,7 +13,9 @@ import { AttackAlert, EndScreen, EventCard, EventDialog, Notices, Objectives, Pl
+ import { MainMenu } from './ui/MainMenu';
+ import { loadModels, CORE_MODELS } from './game/assets';
+ import { allBuildingFiles, IDOL_FILE } from './game/buildings';
+-import { applySave, autosave, autosaveGuard, LOAD_KEY, readSave, writeSave, type SaveData } from './game/save';
++import { applySave, autosave, autosaveGuard, crashSave, LOAD_KEY, readSave, writeSave, AUTO_ID, type SaveData } from './game/save';
++import { crashHooks } from './game/errors';
++import { Boundary } from './ui/Boundary';
+ import { Loading } from './ui/Loading';
+ import { MobileHud, useIsMobile } from './ui/Mobile';
+ import { stylizeBuildingIcons } from './game/icons';
+@@ -38,6 +40,16 @@ import './ui/hud.css';
+ const NEW_KEY = 'veles-new-game';
+ const FAIL_KEY = 'veles-load-failed';
+ 
++/* Действия запасного экрана Boundary: «Сохранить» и «В меню». Страница перезагружается только после того, как запись реально завершилась. */
++function boundaryProps(g: Game) {
++  return {
++    onSave: g.tut ? undefined : async () => (await writeSave(g, g.sid ?? AUTO_ID, false)).ok,
++    onMenu: () => {
++      void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); });
++    },
++  };
++}
++
+ /* intro — идёт вступительная катсцена новой игры (ui/IntroCutscene.tsx): обучение стартует только после неё */
+ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean }) {
+   useGame(g);
+@@ -48,6 +60,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
+   const wasPaused = useRef(true);
+   type Panel = { k: 'res'; r: Res } | { k: 'pop' } | { k: 'lands' } | { k: 'dip' } | null;
+   const [panel, setPanel] = useState<Panel>(null);
++  const bp = boundaryProps(g);
+   useEffect(() => {
+     try {
+       sessionStorage.removeItem(NEW_KEY); sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT_KEY); sessionStorage.removeItem(SID_KEY); sessionStorage.removeItem(SB_KEY);
+@@ -114,44 +127,44 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
+       {g.tut?.cinematic ? null : g.uiHidden ? (
+         <button className="ui-restore pointer-events-auto" title={_t('Показать интерфейс (U)')} onClick={() => g.toggleUi()}><Eye size={17} /></button>
+       ) : mobile ? (
+-        <MobileHud g={g} parties={parties} onMenu={openMenu}
+-          onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} />
++        <Boundary name="MobileHUD" {...bp}><MobileHud g={g} parties={parties} onMenu={openMenu}
++          onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })} /></Boundary>
+       ) : (
+         <>
+-          <TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
+-            openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} />
+-          <div className="absolute left-2 top-[92px]"><Notices g={g} /></div>
+-          <div className="absolute right-2 top-[84px]">{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</div>
++          <Boundary name="TopBar" {...bp}><TopBar g={g} parties={parties} onMenu={openMenu} onRes={r => toggle({ k: 'res', r })} onPop={() => toggle({ k: 'pop' })} onLands={() => toggle({ k: 'lands' })} onDip={() => toggle({ k: 'dip' })}
++            openRes={panel?.k === 'res' ? panel.r : null} popOpen={panel?.k === 'pop'} landsOpen={panel?.k === 'lands'} dipOpen={panel?.k === 'dip'} /></Boundary>
++          <div className="absolute left-2 top-[92px]"><Boundary name="Notices" {...bp}><Notices g={g} /></Boundary></div>
++          <div className="absolute right-2 top-[84px]"><Boundary name="Objectives" {...bp}>{g.tut ? <TutorialTask g={g} /> : <Objectives g={g} />}</Boundary></div>
+           {/* верх по центру: красное уведомление о нападении, ниже — событие или пауза */}
+           <div className="absolute top-[62px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
+-            <AttackAlert g={g} />
+-            {cardEv && g.started && !talkEv && <EventCard g={g} ev={cardEv} />}
++            <Boundary name="AttackAlert" {...bp}><AttackAlert g={g} /></Boundary>
++            {cardEv && g.started && !talkEv && <Boundary name="EventCard" {...bp}><EventCard g={g} ev={cardEv} /></Boundary>}
+             {g.paused && g.started && !g.over && !ev && <div className="panel panel-slim px-6 py-1.5 font-title text-xl text-amber-200 tracking-[.3em]">{_t('ПАУЗА')}</div>}
+           </div>
+-          {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><PlacementBanner g={g} /></div>}
++          {g.input.placing && <div className="absolute left-1/2 -translate-x-1/2" style={{ bottom: DOCK_H + 18 }}><Boundary name="PlacementBanner" {...bp}><PlacementBanner g={g} /></Boundary></div>}
+           {g.input.attackMode && <div className="absolute left-1/2 -translate-x-1/2 panel panel-slim px-4 py-2 text-sm text-red-300 font-semibold" style={{ bottom: DOCK_H + 18 }}>{_t('⚔ Атака-марш: кликните ЛКМ по цели на карте (ПКМ — отмена)')}</div>}
+           <div className="absolute bottom-0 inset-x-0 p-2 flex items-end justify-between gap-2">
+             <div className="flex flex-col gap-1.5 w-[238px] shrink-0">
+-              <SpeedStrip g={g} />
+-              <Minimap g={g} />
++              <Boundary name="SpeedStrip" {...bp}><SpeedStrip g={g} /></Boundary>
++              <Boundary name="Minimap" {...bp}><Minimap g={g} /></Boundary>
+             </div>
+-            {talkEv && g.started ? <EventDialog g={g} ev={talkEv} dock /> : <SelectionPanel g={g} />}
+-            <BuildPanel g={g} />
++            <Boundary name={talkEv && g.started ? 'EventDialog' : 'SelectionPanel'} {...bp}>{talkEv && g.started ? <EventDialog g={g} ev={talkEv} dock /> : <SelectionPanel g={g} />}</Boundary>
++            <Boundary name="BuildPanel" {...bp}><BuildPanel g={g} /></Boundary>
+           </div>
+         </>
+       )}
+-      {g.started && !g.uiHidden && panel?.k === 'res' && <ResourceModal g={g} r={panel.r} onClose={() => setPanel(null)} />}
+-      {g.started && !g.uiHidden && panel?.k === 'pop' && <PopulationModal g={g} onClose={() => setPanel(null)} />}
+-      {g.started && !g.uiHidden && panel?.k === 'lands' && <LandsModal g={g} onClose={() => setPanel(null)} />}
+-      {g.started && !g.uiHidden && panel?.k === 'dip' && <DiplomacyModal g={g} onClose={() => setPanel(null)} />}
+-      <TutorialLayer g={g} />
+-      {briefing && <StartScreen onStart={startGame} />}
+-      {g.over && <EndScreen g={g} />}
+-      {menu && <div className="pointer-events-auto"><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
++      {g.started && !g.uiHidden && panel?.k === 'res' && <Boundary name="ResourceModal" variant="screen" {...bp} onClose={() => setPanel(null)}><ResourceModal g={g} r={panel.r} onClose={() => setPanel(null)} /></Boundary>}
++      {g.started && !g.uiHidden && panel?.k === 'pop' && <Boundary name="PopulationModal" variant="screen" {...bp} onClose={() => setPanel(null)}><PopulationModal g={g} onClose={() => setPanel(null)} /></Boundary>}
++      {g.started && !g.uiHidden && panel?.k === 'lands' && <Boundary name="LandsModal" variant="screen" {...bp} onClose={() => setPanel(null)}><LandsModal g={g} onClose={() => setPanel(null)} /></Boundary>}
++      {g.started && !g.uiHidden && panel?.k === 'dip' && <Boundary name="DiplomacyModal" variant="screen" {...bp} onClose={() => setPanel(null)}><DiplomacyModal g={g} onClose={() => setPanel(null)} /></Boundary>}
++      <Boundary name="Tutorial" {...bp}><TutorialLayer g={g} /></Boundary>
++      {briefing && <Boundary name="StartScreen" variant="screen" {...bp}><StartScreen onStart={startGame} /></Boundary>}
++      {g.over && <Boundary name="EndScreen" variant="screen" {...bp}><EndScreen g={g} /></Boundary>}
++      {menu && <div className="pointer-events-auto"><Boundary name="Menu" variant="screen" {...bp}><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
+         onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}
+-        onHome={MAPCFG.sandbox && g.started ? () => { autosave(g); autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); } : undefined}
+-        onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></div>}
+-      {g.mapPrompt && g.sid && <ReturnToMapDialog g={g} />}
++        onHome={MAPCFG.sandbox && g.started ? () => { void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); }); } : undefined}
++        onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></Boundary></div>}
++      {g.mapPrompt && g.sid && <Boundary name="ReturnToMap" variant="screen" {...bp}><ReturnToMapDialog g={g} /></Boundary>}
+     </div>
+   );
+ }
+@@ -221,13 +234,19 @@ export default function GameApp() {
+     const prevent = (e: Event) => e.preventDefault();
+     document.addEventListener('gesturestart', prevent as any);
+     // автосохранение: при закрытии / сворачивании вкладки и раз в две минуты (только идущая партия — см. autosave)
+-    const auto = () => { if (g) autosave(g); };
+-    const onVis = () => { if (document.visibilityState === 'hidden') auto(); };
+-    window.addEventListener('pagehide', auto); document.addEventListener('visibilitychange', onVis);
+-    const iv = window.setInterval(auto, 120000);
++    // результат autosave() проверяет сама функция: при ok:false — тост и красная точка на кнопке меню (см. save.ts)
++    const auto = (unloading = false) => { if (g) void autosave(g, { unloading }); };
++    const onHide = () => auto(true); // вкладка закрывается / сворачивается: транзакции уже не дождаться — указатель переключаем сразу
++    const onVis = () => { if (document.visibilityState === 'hidden') auto(true); };
++    window.addEventListener('pagehide', onHide); document.addEventListener('visibilitychange', onVis);
++    const iv = window.setInterval(() => auto(false), 120000);
++    // первая ошибка за сессию: слот 'crash' (сбой юнита / подсистемы / границы) и автосохранение (граница) — см. errors.ts
++    crashHooks.crash = () => { if (g) void crashSave(g); };
++    crashHooks.boundary = () => { if (g) void autosave(g); };
+     return () => {
+       document.removeEventListener('gesturestart', prevent as any);
+-      window.removeEventListener('pagehide', auto); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
++      window.removeEventListener('pagehide', onHide); document.removeEventListener('visibilitychange', onVis); window.clearInterval(iv);
++      crashHooks.crash = undefined; crashHooks.boundary = undefined;
+       // возврат на карту размонтирует поселение в том же окне — сбой в разборе GPU-ресурсов
+       // не должен утащить за собой переключение экрана
+       try { g?.dispose(); } catch (e) { console.warn('dispose', e); }
+@@ -238,8 +257,8 @@ export default function GameApp() {
+   return (
+     <div className="relative w-full h-full overflow-hidden bg-black">
+       <div ref={ref} className="absolute inset-0" />
+-      {game && <Hud g={game} resume={resumed} intro={intro} />}
+-      <FpsCounter g={game} />
++      {game && <Boundary name="HUD" variant="screen" {...boundaryProps(game)} onCatch={() => { game.hideScene = false; }}><Hud g={game} resume={resumed} intro={intro} /></Boundary>}
++      <Boundary name="FPS" {...(game ? boundaryProps(game) : {})}><FpsCounter g={game} /></Boundary>
+       {(!ready || !game || !shown || (intro && !covered)) && !err && <Loading prog={prog} text={ready ? _t('Создаём мир…') : _t('Начинаем приключение…')} />}
+       {intro && game && shown && !err && <IntroCutscene onCovered={() => setCovered(true)} onDone={() => { game.tut?.start(); setIntroDone(true); }} />}
+       {err && <pre className="absolute inset-0 z-[100] bg-black text-red-300 p-6 text-xs overflow-auto">{err}</pre>}
+diff --git a/src/game/enter.ts b/src/game/enter.ts
+index b8b4f6f..d7fd454 100644
+--- a/src/game/enter.ts
++++ b/src/game/enter.ts
+@@ -1,5 +1,5 @@
+ /* Вход в поселение с карты мира и сброс прогресса. Лёгкий модуль (без three.js) — им пользуется карта, пока игра ещё не загружена. */
+-import { key, LOAD_KEY, deleteSave } from './saveStore';
++import { hasSave, LOAD_KEY, deleteSave } from './saveStore';
+ import { SID_KEY, VIEW_KEY, clearMap, groveVisitedIn, readMap, writeMap, type Sid } from './mapState';
+ import { enterSettlement } from './worldSim';
+ 
+@@ -7,7 +7,7 @@ import { enterSettlement } from './worldSim';
+ export const NEW_KEY = 'veles-new-game';
+ export const SKIP_TUT = 'veles-skip-tutorial'; // то же значение, что SKIP_TUT_KEY в tutorial.ts (тот модуль тяжёлый — сюда его не тянем)
+ 
+-export const hasSettlementSave = (sid: Sid) => { try { return localStorage.getItem(key(sid, 'data')) !== null; } catch { return false; } };
++export const hasSettlementSave = (sid: Sid) => hasSave(sid);
+ /** Побывал ли игрок на участке с рощей: до этого карта не заговаривает о рынке, а после выхода из рощи просит назвать град */
+ export const groveVisited = (): boolean => groveVisitedIn(readMap(), hasSettlementSave('s2'));
+ 
+diff --git a/src/game/errors.ts b/src/game/errors.ts
+new file mode 100644
+index 0000000..5c068c4
+--- /dev/null
++++ b/src/game/errors.ts
+@@ -0,0 +1,79 @@
++/* Журнал ошибок и глобальный сборщик. Модуль лёгкий — не импортирует игру (подключается из main.tsx первым).
++
++   • Кольцевой буфер последних 30 ошибок живёт в localStorage (`veles-errlog`) и переживает перезагрузку страницы.
++     Подряд идущие одинаковые ошибки склеиваются (счётчик n) — покадровый сбой не вымывает из журнала всё остальное.
++   • window 'error' и 'unhandledrejection' пишутся в тот же журнал.
++   • Первая «игровая» ошибка за сессию (сбой юнита / подсистемы / границы React) дёргает зарегистрированные крючки:
++     crash — запись в отдельный слот 'crash', boundary — обычное автосохранение. Крючки ставит GameApp. */
++
++export interface ErrEntry { t: number; kind: string; msg: string; stack?: string; where?: string; n?: number }
++
++export const ERRLOG_KEY = 'veles-errlog';
++const MAX = 30;
++
++let mem: ErrEntry[] | null = null;
++function load(): ErrEntry[] {
++  if (mem) return mem;
++  try { const r = localStorage.getItem(ERRLOG_KEY); const a = r ? JSON.parse(r) : []; mem = Array.isArray(a) ? a.slice(-MAX) : []; } catch { mem = []; }
++  return mem!;
++}
++function persist() { try { localStorage.setItem(ERRLOG_KEY, JSON.stringify(mem ?? [])); } catch { /* квота: журнал — не повод ломать игру */ } }
++
++const text = (e: unknown): { msg: string; stack?: string } => {
++  if (e instanceof Error) return { msg: `${e.name}: ${e.message}`, stack: e.stack?.split('\n').slice(0, 6).join('\n') };
++  try { return { msg: typeof e === 'string' ? e : JSON.stringify(e) ?? String(e) }; } catch { return { msg: String(e) }; }
++};
++
++/** Записать ошибку в журнал (без побочных эффектов, кроме localStorage) */
++export function logError(kind: string, err: unknown, where?: string): void {
++  try {
++    const a = load(), { msg, stack } = text(err), last = a[a.length - 1];
++    if (last && last.kind === kind && last.msg === msg && last.where === where) { last.n = (last.n ?? 1) + 1; last.t = Date.now(); }
++    else { a.push({ t: Date.now(), kind, msg: msg.slice(0, 400), stack, where }); while (a.length > MAX) a.shift(); }
++    persist();
++  } catch { /* ignore */ }
++}
++export const getErrLog = (): ErrEntry[] => load().slice();
++export function clearErrLog(): void { mem = []; try { localStorage.removeItem(ERRLOG_KEY); } catch { /* ignore */ } }
++
++/** Текст для отчёта (F3 → «Копировать отчёт») */
++export function errReport(limit = MAX): string {
++  const a = load().slice(-limit);
++  if (!a.length) return 'Ошибок нет';
++  return a.map(e => `[${new Date(e.t).toISOString()}] ${e.kind}${e.where ? ' @ ' + e.where : ''}${e.n && e.n > 1 ? ` ×${e.n}` : ''}: ${e.msg}${e.stack ? '\n' + e.stack.split('\n').slice(1, 4).join('\n') : ''}`).join('\n');
++}
++
++/* ---------- первая ошибка за сессию ---------- */
++export const crashHooks: { crash?: () => void; boundary?: () => void } = {};
++const fired = { crash: false, boundary: false };
++export const sessionErrors = { count: 0 };
++
++/** Ошибка игровой логики (юнит, подсистема шага, анимация): в журнал + при самой первой за сессию — запись в слот 'crash' */
++export function reportGameError(kind: string, err: unknown, where?: string): void {
++  sessionErrors.count++;
++  logError(kind, err, where);
++  if (!fired.crash) {
++    fired.crash = true;
++    try { crashHooks.crash?.(); } catch (e) { console.error('crash save failed', e); }
++  }
++}
++/** Сбой в границе React: в журнал + при первом срабатывании — обычное автосохранение (и слот 'crash', если ещё не писали) */
++export function reportBoundaryError(name: string, err: unknown): void {
++  sessionErrors.count++;
++  logError('boundary', err, name);
++  if (!fired.crash) { fired.crash = true; try { crashHooks.crash?.(); } catch { /* ignore */ } }
++  if (!fired.boundary) { fired.boundary = true; try { crashHooks.boundary?.(); } catch (e) { console.error('boundary autosave failed', e); } }
++}
++
++let installed = false;
++export function installGlobalErrorHandlers(): void {
++  if (installed || typeof window === 'undefined') return;
++  installed = true;
++  window.addEventListener('error', ev => {
++    const m = String(ev.message ?? '');
++    if (/ResizeObserver loop/i.test(m)) return; // безобидное предупреждение браузера
++    if (!ev.error && !m) return; // ошибка загрузки ресурса, не скрипта
++    logError('error', ev.error ?? m, ev.filename ? `${ev.filename.split('/').pop()}:${ev.lineno}` : undefined);
++  });
++  window.addEventListener('unhandledrejection', ev => { logError('promise', ev.reason); });
++}
+diff --git a/src/game/game.ts b/src/game/game.ts
+index be35869..e4fcc75 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -39,6 +39,7 @@ import { makeBeacon, updateBeacon } from './beacon';
+ import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
+ import { perf, S, opt } from './perf';
+ import { SpatialHash } from './spatial';
++import { reportGameError } from './errors';
+ import { _t } from '../i18n';
+ 
+ /** Фиксированный шаг симуляции: 30 Гц (в игровых секундах). Отрисовка идёт с частотой монитора, положения юнитов интерполируются между шагами. */
+@@ -1436,50 +1437,109 @@ export class Game {
+     if (this.over) return;
+     if (r === 'win') { if (this.flags.wonShown) return; this.flags.wonShown = true; if (this.sid === 's2') markS2Won(); } // победа объявляется один раз; после «Продолжить играть» экран не возвращается
+     this.over = r; this.paused = true; sfx.onFinish(r === 'win'); this.emit(); }
++  /* ---------- защита шага симуляции от сбоев ----------
++     Исключение в одном юните / здании / подсистеме не должно останавливать остальное: сбой сюжета не гасит экономику, сломанный юнит не вешает кадр.
++     Сообщения в консоль — по одному на юнита и редко на подсистему; все сбои пишутся в журнал (errors.ts), первый за сессию — аварийное сохранение. */
++  private sysErr = new Map<string, number>();
++  /** выполнить подсистему отдельно от остальных */
++  private sys(name: string, fn: () => void) {
++    try { fn(); } catch (e) {
++      const n = (this.sysErr.get(name) ?? 0) + 1; this.sysErr.set(name, n);
++      if (n === 1 || n % 500 === 0) console.error(`[step:${name}] сбой подсистемы (раз: ${n})`, e);
++      reportGameError('system', e, name);
++    }
++  }
++  /** updateUnit с ловушкой. flags.err — счётчик сбоев юнита: с 3-го — безопасное состояние (без пути и приказа, стоит), на 10-м — юнит выводится из симуляции */
++  private safeUnit(u: Unit, dt: number) {
++    if (u.flags.retired) return;
++    try { updateUnit(this, u, dt); } catch (e) {
++      const n = u.flags.err = (u.flags.err ?? 0) + 1;
++      if (n === 1) console.error(`updateUnit: сбой у юнита #${u.id} (${u.kind})`, e); // один console.error на юнита
++      reportGameError('unit', e, `#${u.id} ${u.kind}`);
++      if (n >= 10) this.retireUnit(u);
++      else if (n >= 3) { u.path = []; u.pi = 0; u.order = { type: 'none' }; u.state = 'idle'; u.target = null; }
++    }
++  }
++  /** юнит выводится из симуляции: он «мёртв» для всей логики, модель убирается; из массива units его удалит обычная чистка в step */
++  private retireUnit(u: Unit) {
++    if (u.flags.retired) return;
++    u.flags.retired = true;
++    try { if (u.selected) { u.selected = false; this.input?.removeSel(u); } this.unassign(u, true); } catch { /* ссылки на сломанного юнита уже неважны */ }
++    u.dead = true; u.state = 'dead'; u.hp = 0; u.path = []; u.target = null; u.order = { type: 'none' };
++    try { u.bar.visible = false; this.scene.remove(u.group); u.dispose(); } catch { /* ignore */ }
++    (u as any).gone = true;
++    console.error(`юнит #${u.id} (${u.kind}) выведен из симуляции после повторных сбоев`);
++    if (u.team === 'player') this.notify(_t('Сбой: {0} выведен из игры', u.name), 'warn', true);
++  }
++  /** сбой анимации одного юнита в visuals(): кадр не страдает; после серии сбоев модель юнита скрывается */
++  private unitVisFail(u: Unit, e: unknown) {
++    const n = u.flags.verr = (u.flags.verr ?? 0) + 1;
++    if (n === 1) console.error(`visuals: сбой анимации юнита #${u.id} (${u.kind})`, e);
++    reportGameError('visuals', e, `#${u.id} ${u.kind}`);
++    if (n >= 10) { u.flags.vbad = true; try { u.group.visible = false; } catch { /* ignore */ } }
++  }
++
+   step(dt: number) {
+     this.time += dt;
+     this.econT += dt;
+     const tAI = perf.t();
+-    this.sh.rebuild(this.units); // один раз за шаг: соседи ищутся по сетке, а не перебором всех юнитов
+-    for (const u of this.units) updateUnit(this, u, dt);
++    this.sys('grid', () => this.sh.rebuild(this.units)); // один раз за шаг: соседи ищутся по сетке, а не перебором всех юнитов
++    for (const u of this.units) this.safeUnit(u, dt);
+     perf.add(S.AI, tAI);
+     const tW = perf.t();
+     // удаляем мёртвых после анимации (новый массив — только когда кто-то реально ушёл, а не на каждом шаге)
+-    let anyGone = false;
+-    for (const u of this.units) {
+-      if (!u.dead) continue;
+-      if (!u.flags.corpse) { if (u.deadT > 4) { this.scene.remove(u.group); u.dispose(); (u as any).gone = true; anyGone = true; } }
+-      // «вечный» труп (обстановка обучения): после того как отрисовка уложила его в позу — выводим из общего списка юнитов: ИИ, сетка соседей, анимация и поиск целей его больше не перебирают
+-      else if (u.flags._posed) { this.corpses.push(u); (u as any).gone = true; anyGone = true; }
+-    }
+-    if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
+-    for (const b of this.buildings) this.updateBuilding(b, dt);
+-    updateCamp(this, dt);
++    this.sys('cleanup', () => {
++      let anyGone = false;
++      for (const u of this.units) {
++        if ((u as any).gone) { anyGone = true; continue; } // выведен из симуляции (retireUnit)
++        if (!u.dead) continue;
++        if (!u.flags.corpse) { if (u.deadT > 4) { this.scene.remove(u.group); u.dispose(); (u as any).gone = true; anyGone = true; } }
++        // «вечный» труп (обстановка обучения): после того как отрисовка уложила его в позу — выводим из общего списка юнитов: ИИ, сетка соседей, анимация и поиск целей его больше не перебирают
++        else if (u.flags._posed) { this.corpses.push(u); (u as any).gone = true; anyGone = true; }
++      }
++      if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
++    });
++    this.sys('buildings', () => {
++      for (const b of this.buildings) {
++        try { this.updateBuilding(b, dt); } catch (e) { this.sysFailKey(`building:${b.type}`, e); } // сломанная постройка не останавливает остальные
++      }
++    });
++    this.sys('camp', () => updateCamp(this, dt));
+     // при фиксированном шаге полёт стрел и факелов идёт покадрово (см. loop) — иначе они двигались бы рывками по 30 раз в секунду
+-    if (!opt.fixed) { this.burn.update(dt); this.updateProjectiles(dt); }
+-    while (this.econT >= 1) { this.econT -= 1; this.econTick(); }
++    if (!opt.fixed) this.sys('projectiles', () => { this.burn.update(dt); this.updateProjectiles(dt); });
++    this.sys('economy', () => { while (this.econT >= 1) { this.econT -= 1; this.econTick(); } });
+     // захват зон
+-    for (const z of this.zones) {
+-      if (z.capUnit) {
+-        if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify(_t('Поселенец погиб — захват сорван'), 'bad'); }
+-        else if (z.capUnit.flags.capturing) {
+-          z.capT += dt / (this.tut ? 3 : 8); // в обучении захват втрое быстрее
+-          if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
++    this.sys('capture', () => {
++      for (const z of this.zones) {
++        if (z.capUnit) {
++          if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify(_t('Поселенец погиб — захват сорван'), 'bad'); }
++          else if (z.capUnit.flags.capturing) {
++            z.capT += dt / (this.tut ? 3 : 8); // в обучении захват втрое быстрее
++            if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
++          }
+         }
+       }
+-    }
++    });
+     // регенерация вне боя
+-    for (const u of this.units) if (!u.dead && u.team === 'player' && u.hp < u.maxHp) {
+-      const nearTown = dist(u.x, u.z, this.townhall.x, this.townhall.z) < 14;
+-      if (u.lastHit > 6 && (u.state === 'idle' || nearTown)) u.hp = Math.min(u.maxHp, u.hp + dt * (nearTown ? 1.2 : 0.4));
+-    }
++    this.sys('regen', () => {
++      for (const u of this.units) if (!u.dead && u.team === 'player' && u.hp < u.maxHp) {
++        const nearTown = dist(u.x, u.z, this.townhall.x, this.townhall.z) < 14;
++        if (u.lastHit > 6 && (u.state === 'idle' || nearTown)) u.hp = Math.min(u.maxHp, u.hp + dt * (nearTown ? 1.2 : 0.4));
++      }
++    });
+     this.fogT -= dt;
+-    if (this.fogT <= 0) { this.fogT = 0.35; this.updateFog(); }
+-    updateStory(this, dt);
+-    checkWarehouse(this); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
+-    this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.updateInvaders(); }
++    if (this.fogT <= 0) { this.fogT = 0.35; this.sys('fog', () => this.updateFog()); }
++    this.sys('story', () => updateStory(this, dt));
++    this.sys('warehouse', () => checkWarehouse(this)); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
++    this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.sys('alarm', () => this.updateInvaders()); }
+     perf.add(S.World, tW);
+   }
++  /** сбой отдельного объекта внутри подсистемы (здание): счётчик по ключу, консоль — редко */
++  private sysFailKey(name: string, e: unknown) {
++    const n = (this.sysErr.get(name) ?? 0) + 1; this.sysErr.set(name, n);
++    if (n === 1 || n % 500 === 0) console.error(`[step:${name}] сбой (раз: ${n})`, e);
++    reportGameError('system', e, name);
++  }
+   /** запомнить состояние юнитов перед шагом симуляции: между «до» и «после» отрисовка интерполирует положение */
+   private snapshotUnits() { for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pr = u.rot; } }
+ 
+@@ -1657,7 +1717,7 @@ export class Game {
+        а мышь считается «не показывавшейся», пока игрок сам её не двинет (см. Input.mouse.seen). */
+     if (!this.shown) { this.snapCamera(); this.input.mouse.seen = false; this.input.mouse.inside = false; }
+     this.input.update(real);
+-    this.tut?.tick(real);
++    if (this.tut) this.sys('tutorial', () => this.tut!.tick(real));
+     if (!this.paused && !this.over) {
+       const tS = perf.t();
+       if (opt.fixed) {
+@@ -1678,9 +1738,9 @@ export class Game {
+     }
+     const sdt = this.paused ? 0 : real * this.speed;
+     this.alpha = opt.fixed && this.wasFixed ? this.simAcc / SIM_DT : 1;
+-    if (opt.fixed && sdt > 0 && !this.over) { this.burn.update(sdt); this.updateProjectiles(sdt); } // стрелы и факелы — плавно, каждый кадр
+-    this.visuals(real, sdt);
+-    const tSfx = perf.t(); sfx.update(this, real); perf.add(S.Sfx, tSfx); // слушатель-камера, звуки работы, природа
++    if (opt.fixed && sdt > 0 && !this.over) this.sys('projectiles', () => { this.burn.update(sdt); this.updateProjectiles(sdt); }); // стрелы и факелы — плавно, каждый кадр
++    this.sys('visuals', () => this.visuals(real, sdt));
++    const tSfx = perf.t(); this.sys('sfx', () => sfx.update(this, real)); perf.add(S.Sfx, tSfx); // слушатель-камера, звуки работы, природа
+     this.updateShadowSchedule(real);
+     this.renderFrame(real);
+     if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать
+@@ -1738,6 +1798,8 @@ export class Game {
+     _tv.subVectors(this.sun.position, this.sun.target.position);
+     const shReach = this.sun.castShadow ? Math.min(4, Math.hypot(_tv.x, _tv.z) / Math.max(0.12, _tv.y)) : 0;
+     for (const u of this.units) {
++     if (u.flags.vbad) { u.group.visible = false; continue; } // анимация юнита ломалась 10 раз — модель скрыта
++     try { // сбой одной модели не должен ронять весь кадр
+       // положение для отрисовки: при фиксированном шаге — между состоянием до и после последнего шага; телепорт (> 3 ед. за шаг) не «растягиваем»
+       let rx = u.x, ry = u.y, rz = u.z, rr = u.rot;
+       if (al < 1) {
+@@ -1826,6 +1888,7 @@ export class Game {
+         _q.setFromAxisAngle(_yAxis, u.rot).invert(); u.bar.quaternion.copy(cam.quaternion).premultiply(_q);
+       }
+       if (u.kind === 'leshy' && u.parts.glow) (u.parts.glow as THREE.PointLight).intensity = 0.5 + (1 - this.lightLevel) * 1.5;
++     } catch (e) { this.unitVisFail(u, e); }
+     }
+     perf.add(S.Units, tU);
+     this.dynNow = dyn;
+diff --git a/src/game/nav.ts b/src/game/nav.ts
+index 77f14a5..5a9b086 100644
+--- a/src/game/nav.ts
++++ b/src/game/nav.ts
+@@ -54,9 +54,12 @@ export function returnToMap(g: Game): void {
+     syncGlobalUnlocks(g); // пристань и склад, открытые здесь, станут доступны и в других градах
+     syncJournalBuilds(g.sid, g.stats.built, g.year); // что построили — уходит из «Актуального» дневника в архив
+     if (g.sid === 's2' && g.flags.councilDone) closeJournal('council:s2', _t('Совет созван'), g.year);
+-    autosave(g); writeMap({ current: g.sid });
++    const saved = autosave(g); writeMap({ current: g.sid }); // запись асинхронна; чтение сразу видит новое состояние
+     // календарь мира догоняет время, проведённое в поселении; остальные деревни проживают эти годы без игрока (worldSim.ts)
+     leaveSettlement(g.sid, g.time + g.calOff);
++    // карту открываем, когда запись завершена: если придётся перезагружать страницу, сохранение не потеряется
++    void saved.catch(() => undefined).finally(goMap);
++    return;
+   }
+   goMap();
+ }
+@@ -72,7 +75,7 @@ export function finishTutorial(g: Game | null): void {
+   deleteSave('s1'); deleteSave('s2');
+   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
+   writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [] });
+-  if (g) { g.sid = 's1'; writeSave(g, 's1', true); }
++  const saved = g ? (g.sid = 's1', writeSave(g, 's1', true)) : Promise.resolve(null);
+   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
+-  goMap();
++  void saved.catch(() => undefined).finally(goMap);
+ }
+diff --git a/src/game/perf.ts b/src/game/perf.ts
+index 6557f65..63074c6 100644
+--- a/src/game/perf.ts
++++ b/src/game/perf.ts
+@@ -1,5 +1,7 @@
+ import * as THREE from 'three';
+ import type { Game } from './game';
++import { errReport, getErrLog, sessionErrors } from './errors';
++import { saveHealth, storageMode } from './saveStore';
+ 
+ /* =====================================================================
+    PERFORMANCE MONITOR (клавиша F3)
+@@ -288,7 +290,12 @@ class Perf {
+     L.push(`Юнитов ${c.units}${c.unitsDead ? ` (+${c.unitsDead} павших)` : ''} · зданий ${c.buildings} · pixelRatio ${pr.toFixed(2)} · ${g.renderer.domElement.width}×${g.renderer.domElement.height}`);
+     L.push(`Шаг симуляции: ${opt.fixed ? '30 Гц + интерполяция' : 'прежний (2 подшага/кадр)'} · скорость ×${g.speed}${g.paused ? ' · ПАУЗА' : ''}`);
+     L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice}`);
++    // журнал ошибок (errors.ts, localStorage veles-errlog): в панели — счётчик и две последние, в отчёте («Копировать отчёт») — все 30
++    const errs = getErrLog();
++    L.push(`— Ошибки: ${errs.length} в журнале (за сессию ${sessionErrors.count}) · сохранения: ${storageMode()}${saveHealth.failed ? ' · ⚠ ЗАПИСЬ НЕ УДАЛАСЬ' : ''} —`);
++    if (!full) for (const e of errs.slice(-2)) L.push(`  ${e.kind}${e.where ? ' @' + e.where : ''}${e.n && e.n > 1 ? ' ×' + e.n : ''}: ${e.msg}`.slice(0, 74));
+     if (full) {
++      L.push(errReport());
+       L.push(`GPU: ${this.gpuInfo}`); L.push(`UA: ${navigator.userAgent}`); L.push(`Время: ${new Date().toISOString()}`);
+       if (this.captures.length) { L.push('— Захваты —'); for (const k of this.captures) L.push(k.text); }
+     }
+diff --git a/src/game/save.ts b/src/game/save.ts
+index 2bd0146..46bb5f9 100644
+--- a/src/game/save.ts
++++ b/src/game/save.ts
+@@ -7,7 +7,10 @@ import { spawnCamp, clearCamp } from './camp';
+ import { releaseName, reserveName } from './names';
+ import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
+ import { calendarOffset } from './worldSim';
+-import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, readMeta, type SaveMeta } from './saveStore';
++import { SAVE_VERSION, GEN_VER, AUTO_ID, CRASH_ID, autosaveGuard, commitSave, readMeta, setSaveHealth, type SaveMeta } from './saveStore';
++import { treeKey, treeIndex, worldHash } from './worldKeys';
++import type { Tree } from './world';
++import { logError } from './errors';
+ import { _t } from '../i18n';
+ export * from './saveStore';
+ 
+@@ -19,8 +22,12 @@ export * from './saveStore';
+    запасы рудных камней, разведанная часть карты и камера. Мир сам (рельеф, деревья, камни) строится по тому же зерну,
+    поэтому в сохранение попадают только отличия.
+ 
+-   Где хранится: localStorage, по два ключа на сохранение — `veles-save:<id>:meta` (короткая сводка для списка)
+-   и `veles-save:<id>:data` (само состояние). id: `auto` — автосохранение, `1`…`SLOT_COUNT` — ячейки.
++   Где хранится: см. saveStore.ts — тело в IndexedDB (запасной путь localStorage) в двух буферах `<id>.a` / `<id>.b`, короткая сводка
++   `veles-save:<id>:meta` (с указателем на целый буфер) в localStorage. id: `auto` — автосохранение, `crash` — аварийное, `1`…`SLOT_COUNT` — ячейки.
++
++   Деревья: срубленные пишутся по СТАБИЛЬНОМУ КЛЮЧУ (координаты, см. worldKeys.ts), а не по индексу. В сохранении лежат genVer (GEN_VER из saveStore.ts —
++   вручную поднимать при любой правке генерации мира) и worldHash (хэш числа деревьев и первых 64). Не совпал хэш — игрок получает уведомление,
++   а применяются только деревья, ключ которых нашёлся.
+ 
+    Загрузка: игра перезагружает страницу и кладёт id в sessionStorage (LOAD_KEY); GameApp создаёт мир как обычно
+    и применяет сохранение поверх (applySave). Так нет «хвостов» от прежней партии.
+@@ -37,6 +44,10 @@ interface BuildingSave {
+ }
+ export interface SaveData {
+   v: number; uid: number;
++  /** версия генерации мира (GEN_VER) и хэш деревьев на момент записи; legacyTrees — деревья ещё записаны индексами (сохранение версии 1) */
++  genVer: number; worldHash: number; legacyTrees?: boolean;
++  /** метка записи (= meta.ts): по ней readSave отличает целый свежий буфер от отставшего */
++  savedAt?: number;
+   /** лагерь разбойников: начало, состояние каждой постройки (прочность, огонь, сгорела ли) */
+   camp?: { ox: number; oz: number; pieces: { piece: string; id: number; hp: number; torches: number; burning: boolean; dead: boolean }[] };
+   /** календарь мира (с) на момент записи: по нему деревня встаёт на общий год при входе (worldSim.calendarOffset). В обучении не пишется. */
+@@ -61,7 +72,9 @@ const NUM_KEYS = [
+ ] as const;
+ 
+ /* ---------- ссылки на объекты внутри JSON: юнит {$u}, здание {$b}, дерево {$t}, рудный камень {$n} ---------- */
+-function enc(v: any, depth = 0): any {
++/** служебные флаги защиты от сбоев (game.ts) — в сохранение не попадают */
++const TRANSIENT_FLAGS = new Set(['verr', 'vbad']);
++function enc(v: any, depth = 0, skip?: Set<string>): any {
+   if (v === null) return null;
+   const t = typeof v;
+   if (v === undefined || t === 'function' || t === 'symbol') return undefined;
+@@ -70,21 +83,21 @@ function enc(v: any, depth = 0): any {
+   if (v instanceof Unit) return { $u: v.id };
+   if (v instanceof Building) return { $b: v.id };
+   if (v.isObject3D || v.isMaterial || v.isTexture) return undefined;
+-  if (typeof v.gi === 'number' && typeof v.max === 'number' && 'sp' in v) return { $t: v.gi }; // дерево
++  if (typeof v.gi === 'number' && typeof v.max === 'number' && 'sp' in v) return { $t: treeKey(v.x, v.z) }; // дерево — по стабильному ключу
+   if (v.group && typeof v.max === 'number' && typeof v.id === 'number' && 'kind' in v) return { $n: v.id }; // рудный камень
+   if (depth > 8) return undefined;
+   if (Array.isArray(v)) { const out: any[] = []; for (const x of v) { const e = enc(x, depth + 1); if (e !== undefined) out.push(e); } return out; }
+   const o: any = {};
+-  for (const k in v) { const e = enc(v[k], depth + 1); if (e !== undefined) o[k] = e; }
++  for (const k in v) { if (skip?.has(k)) continue; const e = enc(v[k], depth + 1); if (e !== undefined) o[k] = e; }
+   return o;
+ }
+-interface Maps { U: Map<number, Unit>; B: Map<number, Building>; g: Game }
++interface Maps { U: Map<number, Unit>; B: Map<number, Building>; g: Game; trees: Map<number, Tree>; legacy: boolean }
+ function dec(v: any, m: Maps): any {
+   if (v === null || typeof v !== 'object') return v;
+   if (Array.isArray(v)) { const out: any[] = []; for (const x of v) { const d = dec(x, m); if (d !== undefined) out.push(d); } return out; }
+   if ('$u' in v) return m.U.get(v.$u);
+   if ('$b' in v) return m.B.get(v.$b);
+-  if ('$t' in v) return m.g.world.trees[v.$t];
++  if ('$t' in v) return m.legacy ? m.g.world.trees[v.$t] : m.trees.get(v.$t); // старые сохранения: индекс, новые: ключ
+   if ('$n' in v) return m.g.world.nodes.find(n => n.id === v.$n);
+   const o: any = {};
+   for (const k in v) { const d = dec(v[k], m); if (d !== undefined) o[k] = d; }
+@@ -117,7 +130,7 @@ export function snapshot(g: Game): SaveData {
+       job: u.job && !u.job.dead ? u.job.id : null, path: u.path.map(p => [p.x, p.z] as [number, number]), pi: u.pi,
+       order: enc(u.order), target: enc(u.target) ?? null, cd: u.cd, stance: u.stance, ws: u.ws, wt: u.wt, carry: enc(u.carry) ?? null, site: enc(u.site) ?? null,
+       home: { x: u.home.x, z: u.home.z }, wanderT: u.wanderT, state: u.state, provoked: enc(u.provoked) ?? null, fleeT: u.fleeT, lastHit: u.lastHit,
+-      carcass: u.carcass, loot: u.loot, speedMul: u.speedMul, zoneT: u.zoneT, flags: enc(u.flags),
++      carcass: u.carcass, loot: u.loot, speedMul: u.speedMul, zoneT: u.zoneT, flags: enc(u.flags, 0, TRANSIENT_FLAGS),
+     });
+   }
+   const buildings: BuildingSave[] = g.buildings.filter(b => !b.dead).map(b => ({
+@@ -127,7 +140,7 @@ export function snapshot(g: Game): SaveData {
+   }));
+   // деревья: только те, что срублены / надрублены; рудные камни — только тронутые
+   const trees: [number, number][] = [];
+-  g.world.trees.forEach((t, i) => { if (t.amt !== t.max) trees.push([i, t.amt]); });
++  for (const t of g.world.trees) if (t.amt !== t.max) trees.push([treeKey(t.x, t.z), t.amt]);
+   const nodes: [number, number][] = [];
+   for (const n of g.world.nodes) if (n.amt !== n.max) nodes.push([n.id, n.amt]);
+   // разведанная карта: длины серий 0/1 по очереди (начиная с нулей)
+@@ -138,7 +151,7 @@ export function snapshot(g: Game): SaveData {
+   for (const k of NUM_KEYS) nums[k] = (g as any)[k];
+   const c = g.cam;
+   return {
+-    v: SAVE_VERSION, clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
++    v: SAVE_VERSION, genVer: GEN_VER, worldHash: worldHash(g.world.trees), clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
+     stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
+     objectives: g.objectives.map(o => o.items.map(i => i.done)),
+     events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
+@@ -173,7 +186,7 @@ export function applySave(g: Game, d: SaveData): void {
+   for (const k of NUM_KEYS) if (typeof d.nums?.[k] === 'number') (g as any)[k] = d.nums[k];
+   g.stats = { ...g.stats, ...d.stats };
+   const U = new Map<number, Unit>(), B = new Map<number, Building>();
+-  const maps: Maps = { U, B, g };
++  const maps: Maps = { U, B, g, trees: treeIndex(g.world.trees), legacy: !!d.legacyTrees };
+   g.zones.forEach((z, i) => {
+     const s = d.zones[i]; if (!s) return;
+     z.owner = s.owner; z.ownBlend = s.owner === 1 ? 1 : 0; z.capT = s.capT; z.buildCount = s.buildCount; z.seen = s.seen; z.capUnit = null;
+@@ -249,9 +262,18 @@ export function applySave(g: Game, d: SaveData): void {
+   g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
+ 
+   // 6. мир: деревья, камни, завеса капища, туман войны
+-  const tm = new Map(d.trees);
++  // деревья: ищем по ключу (индексом — только старые сохранения версии 1); чего не нашли — пропускаем и говорим об этом игроку
+   const sf = g.seasonF % 4;
+-  for (const t of g.world.trees) { const want = tm.get(t.gi) ?? t.max; if (t.amt !== want) { t.amt = want; g.world.updateTree(t, sf); } }
++  const want = new Map<Tree, number>();
++  let treesMissing = 0;
++  for (const [k, amt] of d.trees ?? []) {
++    const t = d.legacyTrees ? g.world.trees[k] : maps.trees.get(k);
++    if (t && !t.prot && Number.isFinite(amt)) want.set(t, Math.max(0, Math.min(t.max, amt))); else treesMissing++;
++  }
++  const hashNow = worldHash(g.world.trees);
++  const worldChanged = !d.legacyTrees && (d.genVer !== GEN_VER || d.worldHash !== hashNow);
++  if (worldChanged || treesMissing) console.warn(`save: мир изменился (genVer ${d.genVer}→${GEN_VER}, hash ${d.worldHash}→${hashNow}), деревьев не найдено: ${treesMissing}`);
++  for (const t of g.world.trees) { const w = want.get(t) ?? t.max; if (t.amt !== w) { t.amt = w; g.world.updateTree(t, sf); } }
+   const nm = new Map(d.nodes);
+   for (const n of g.world.nodes) {
+     const want = nm.get(n.id) ?? n.max; n.amt = want;
+@@ -282,15 +304,17 @@ export function applySave(g: Game, d: SaveData): void {
+   g.updateInvaders();
+   applyOffscreenWork(g); // что деревня добыла, пока игрока не было (лес, жилы)
+   g.notify(_t('Игра загружена'), 'good', true);
++  if (worldChanged || treesMissing) g.notify(_t('Мир обновлён, часть леса восстановлена'), 'warn', true);
+   g.emit();
+ }
+ 
+ /* ---------- запись ---------- */
+ /** Маленький снимок экрана для списка сохранений (рисуется прямо сейчас — до показа кадра браузером) */
++const THUMB_W = 160; // для списка хватает 160 px (было 256): меньше места в квоте
+ function thumbnail(g: Game): string | undefined {
+   try {
+     g.renderFrame(0.016);
+-    const src = g.renderer.domElement, w = 256, h = Math.max(1, Math.round((w * src.height) / Math.max(1, src.width)));
++    const src = g.renderer.domElement, w = THUMB_W, h = Math.max(1, Math.round((w * src.height) / Math.max(1, src.width)));
+     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+     cv.getContext('2d')!.drawImage(src, 0, 0, w, h);
+     const url = cv.toDataURL('image/jpeg', 0.6);
+@@ -299,24 +323,55 @@ function thumbnail(g: Game): string | undefined {
+ }
+ 
+ export type SaveResult = { ok: true; meta: SaveMeta } | { ok: false; error: string };
+-export function writeSave(g: Game, id: string, withThumb = true): SaveResult {
++/**
++ * Записать сохранение. Снимок и сериализация делаются сразу (состояние игры — на этот момент), сама запись идёт асинхронно: промис
++ * завершается, когда тело записано и указатель в meta переключён. Перед location.reload() его нужно дождаться.
++ * Результат всегда нужно проверять: ok:false — прогресс НЕ сохранён.
++ */
++export function writeSave(g: Game, id: string, withThumb = true, opts: { unloading?: boolean } = {}): Promise<SaveResult> {
++  let meta: SaveMeta, json: string;
+   try {
+-    const meta = metaOf(g, id);
++    meta = metaOf(g, id);
+     if (withThumb) meta.thumb = thumbnail(g);
+     const rep = (_k: string, v: any) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v);
+-    const data = JSON.stringify(snapshot(g), rep);
+-    localStorage.setItem(key(id, 'data'), data);
+-    try { localStorage.setItem(key(id, 'meta'), JSON.stringify(meta)); }
+-    catch { meta.thumb = undefined; localStorage.setItem(key(id, 'meta'), JSON.stringify(meta)); }
+-    return { ok: true, meta };
++    const snap = snapshot(g); snap.savedAt = meta.ts;
++    json = JSON.stringify(snap, rep);
+   } catch (e: any) {
+-    console.warn('save failed', e);
+-    const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
+-    return { ok: false, error: quota ? _t('Не хватает места в хранилище браузера — удалите старые сохранения') : _t('Не удалось сохранить игру') };
++    console.warn('save failed', e); logError('save', e, id);
++    const error = _t('Не удалось сохранить игру');
++    setSaveHealth(true, error);
++    return Promise.resolve({ ok: false, error });
+   }
++  return commitSave(id, meta, json, opts).then((r): SaveResult => {
++    if (r.ok) { setSaveHealth(false); return { ok: true, meta: readMeta(id) ?? meta }; }
++    console.warn('save failed', r.error); setSaveHealth(true, r.error);
++    return { ok: false, error: r.error };
++  });
+ }
+-/** Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге */
+-export function autosave(g: Game): void {
+-  if (autosaveGuard.off || !g.started || g.over || g.disposed) return;
+-  writeSave(g, g.sid ?? AUTO_ID, false); // у поселения свой слот (s1 / s2), у старой партии без карты — прежнее автосохранение
++
++let lastFailToast = -1e9;
++/**
++ * Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге.
++ * Результат проверяется: при ok:false — тост «Автосохранение не удалось: освободите место» (не чаще раза в 5 минут) и красная точка
++ * на кнопке меню (saveHealth). null — автосохранение сейчас не положено (guard).
++ */
++export function autosave(g: Game, opts: { unloading?: boolean } = {}): Promise<SaveResult | null> {
++  if (autosaveGuard.off || !g.started || g.over || g.disposed) return Promise.resolve(null);
++  return writeSave(g, g.sid ?? AUTO_ID, false, opts).then(r => { // у поселения свой слот (s1 / s2), у старой партии без карты — прежнее автосохранение
++    if (!r.ok && !g.disposed && performance.now() - lastFailToast > 300000) {
++      lastFailToast = performance.now();
++      g.notify(_t('Автосохранение не удалось: освободите место'), 'bad');
++    }
++    g.emit();
++    return r;
++  });
++}
++
++/** Аварийная запись в отдельный слот 'crash' (первая ошибка за сессию). Миниатюры нет: рендерер мог пострадать. */
++export function crashSave(g: Game): Promise<SaveResult | null> {
++  if (!g.started || g.over || g.disposed || g.tut) return Promise.resolve(null);
++  return writeSave(g, CRASH_ID, false).then(r => {
++    if (!g.disposed) g.notify(r.ok ? _t('Произошла ошибка, прогресс сохранён') : _t('Произошла ошибка, сохранить прогресс не удалось'), r.ok ? 'warn' : 'bad');
++    return r;
++  });
+ }
+diff --git a/src/game/saveDb.ts b/src/game/saveDb.ts
+new file mode 100644
+index 0000000..3b01f5f
+--- /dev/null
++++ b/src/game/saveDb.ts
+@@ -0,0 +1,71 @@
++/* Тонкая обёртка над IndexedDB для тел сохранений (строки JSON). Без зависимостей от игры.
++   Если IndexedDB недоступна (приватный режим старых браузеров, ошибка открытия, таймаут) — openDb() даёт null,
++   и saveStore.ts работает через localStorage, как раньше. Все операции возвращают промисы и никогда не «висят»:
++   у открытия есть таймаут. */
++
++const DB_NAME = 'veles-saves';
++const STORE = 'data';
++const OPEN_TIMEOUT = 4000;
++
++let dbp: Promise<IDBDatabase | null> | null = null;
++
++export function openDb(): Promise<IDBDatabase | null> {
++  if (dbp) return dbp;
++  dbp = new Promise<IDBDatabase | null>(resolve => {
++    let done = false;
++    const fin = (v: IDBDatabase | null) => { if (!done) { done = true; resolve(v); } };
++    try {
++      if (typeof indexedDB === 'undefined') { fin(null); return; }
++      const req = indexedDB.open(DB_NAME, 1);
++      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE); };
++      req.onsuccess = () => {
++        const db = req.result;
++        db.onversionchange = () => { db.close(); dbp = null; };
++        db.onclose = () => { dbp = null; };
++        fin(db);
++      };
++      req.onerror = () => fin(null);
++      req.onblocked = () => fin(null);
++      setTimeout(() => fin(null), OPEN_TIMEOUT);
++    } catch { fin(null); }
++  });
++  return dbp;
++}
++
++function tx<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (st: IDBObjectStore) => void, result?: () => T): Promise<T> {
++  return new Promise<T>((resolve, reject) => {
++    try {
++      const t = db.transaction(STORE, mode);
++      run(t.objectStore(STORE));
++      t.oncomplete = () => resolve(result ? result() : (undefined as T));
++      t.onerror = () => reject(t.error ?? new Error('IndexedDB: ошибка транзакции'));
++      t.onabort = () => reject(t.error ?? new Error('IndexedDB: транзакция отменена'));
++    } catch (e) { reject(e); }
++  });
++}
++
++/** Все записи хранилища (имя → строка JSON). null — IndexedDB недоступна. */
++export async function idbGetAll(): Promise<Map<string, string> | null> {
++  const db = await openDb(); if (!db) return null;
++  const out = new Map<string, string>();
++  try {
++    return await tx(db, 'readonly', st => {
++      const c = st.openCursor();
++      c.onsuccess = () => { const cur = c.result; if (cur) { if (typeof cur.value === 'string') out.set(String(cur.key), cur.value); cur.continue(); } };
++    }, () => out);
++  } catch { return null; }
++}
++/** Записать строку. Бросает исключение при ошибке (в том числе QuotaExceededError); если IndexedDB недоступна — тоже. */
++export async function idbPut(name: string, value: string): Promise<void> {
++  const db = await openDb(); if (!db) throw new Error('IndexedDB недоступна');
++  await tx<void>(db, 'readwrite', st => { st.put(value, name); });
++}
++export async function idbDelete(names: string[]): Promise<void> {
++  const db = await openDb(); if (!db || !names.length) return;
++  try { await tx<void>(db, 'readwrite', st => { for (const n of names) st.delete(n); }); } catch { /* ignore */ }
++}
++export async function idbClear(): Promise<void> {
++  const db = await openDb(); if (!db) return;
++  try { await tx<void>(db, 'readwrite', st => { st.clear(); }); } catch { /* ignore */ }
++}
++export const isQuotaError = (e: any) => !!e && (e.name === 'QuotaExceededError' || e.code === 22 || e.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+diff --git a/src/game/saveStore.ts b/src/game/saveStore.ts
+index fce2010..2667e63 100644
+--- a/src/game/saveStore.ts
++++ b/src/game/saveStore.ts
+@@ -1,12 +1,30 @@
+-/* Хранилище сохранений (localStorage) без тяжёлых зависимостей: им пользуется лёгкое главное меню, пока код игры ещё не загружен. */
++/* Хранилище сохранений без тяжёлых зависимостей: им пользуется лёгкое главное меню, пока код игры ещё не загружен.
++
++   КАК УСТРОЕНО
++   • Тела сохранений (большие JSON) — в IndexedDB (saveDb.ts), записываются асинхронно и не блокируют кадр. localStorage — запасной путь,
++     если IndexedDB недоступна или не пишет, а также хранилище коротких «meta» для списка (синхронное чтение, нужно меню и карте мира).
++   • Двойная буферизация: у каждого сохранения id два буфера `id.a` и `id.b`. Новая запись идёт в тот буфер, на который meta НЕ указывает,
++     и только после того, как тело записано, указатель `meta.buf` переключается. Если запись оборвалась на полпути — остаётся предыдущее целое сохранение.
++     Для страховки в теле хранится `savedAt` (= meta.ts): если указатель и тело разошлись, readSave берёт тот буфер, который целый и свежий.
++   • Чтение синхронное (readSave / readMeta): тела при старте приложения один раз загружаются в память (initSaveStorage), запись — «сквозная»
++     (сразу в память, затем в IndexedDB). Пока запись не завершена, readMeta/readSave уже отдают новое состояние.
++   • Версии и миграции: SAVE_VERSION — формат; MIGRATIONS[v] превращает данные версии v в v+1, readSave применяет цепочку до SAVE_VERSION.
++     GEN_VER — «версия генерации мира»: её нужно вручную увеличивать при ЛЮБОМ изменении генерации (деревья, камни, рельеф). */
+ import { SEASONS } from './defs';
+ import { MAP_KEY, type Sid } from './mapState';
+ import type { Eco } from './worldTypes';
+ import { _t, locale } from '../i18n';
++import { idbClear, idbDelete, idbGetAll, idbPut, isQuotaError } from './saveDb';
++import { logError } from './errors';
+ 
+-export const SAVE_VERSION = 1;
++/** Формат сохранения. 2: деревья — по стабильному ключу (а не индексу), добавлены genVer / worldHash / savedAt. */
++export const SAVE_VERSION = 2;
++/** ВЕРСИЯ ГЕНЕРАЦИИ МИРА. Увеличивайте вручную при любом изменении того, как строятся деревья, камни и рельеф (world.ts, flora.ts, trees…). */
++export const GEN_VER = 1;
+ export const SLOT_COUNT = 5;
+ export const AUTO_ID = 'auto';
++/** слот аварийного сохранения: пишется при первой ошибке за сессию */
++export const CRASH_ID = 'crash';
+ export const LOAD_KEY = 'veles-load';
+ const PREFIX = 'veles-save:';
+ export const key = (id: string, part: 'meta' | 'data') => `${PREFIX}${id}:${part}`;
+@@ -20,6 +38,8 @@ export interface SaveMeta {
+   time: number; day: number; season: number; year: number;
+   pop: number; buildings: number; zones: number;
+   thumb?: string;
++  /** какой из двух буферов данных (`id.a` / `id.b`) — последнее целое сохранение; нет поля — старое сохранение в одном буфере `id` */
++  buf?: 'a' | 'b';
+   /** какому поселению принадлежит партия и как оно названо (подпись в списке) */
+   sid?: Sid | null; label?: string;
+   /** партия песочницы (карта) — «Продолжить» в главном меню ведёт сюда, а не на карту земель */
+@@ -31,29 +51,167 @@ export interface SaveMeta {
+ }
+ 
+ 
++
++/* ---------- здоровье записи: красная точка на кнопке меню ---------- */
++export const saveHealth = { failed: false, error: '' };
++const healthSubs = new Set<() => void>();
++export function setSaveHealth(failed: boolean, error = ''): void {
++  if (saveHealth.failed === failed && saveHealth.error === error) return;
++  saveHealth.failed = failed; saveHealth.error = error;
++  healthSubs.forEach(f => { try { f(); } catch { /* ignore */ } });
++}
++export const subscribeSaveHealth = (f: () => void) => { healthSubs.add(f); return () => { healthSubs.delete(f); }; };
++export const saveFailedSnapshot = () => saveHealth.failed;
++
++/* ---------- миграции ---------- */
++/** MIGRATIONS[v] превращает данные версии v в версию v+1. Добавляя формат, поднимите SAVE_VERSION и допишите шаг. */
++export const MIGRATIONS: Record<number, (d: any) => any> = {
++  // v1 → v2: деревья хранились индексом в массиве мира. Индекс ↔ дерево можно сопоставить только имея мир, поэтому шаг лишь помечает
++  // данные (legacyTrees), а applySave переводит индексы в ключи по текущему миру. genVer 0 / worldHash 0 — «неизвестно».
++  1: d => ({ ...d, v: 2, genVer: 0, worldHash: 0, legacyTrees: true }),
++};
++export function migrate(d: any): any | null {
++  if (!d || typeof d !== 'object' || typeof d.v !== 'number' || d.v < 1 || d.v > SAVE_VERSION) return null; // v > SAVE_VERSION — из более новой версии игры
++  try {
++    while (d.v < SAVE_VERSION) {
++      const step = MIGRATIONS[d.v]; if (!step) return null;
++      const from = d.v; d = step(d);
++      if (!d || d.v !== from + 1) return null;
++    }
++    return d;
++  } catch (e) { logError('migrate', e); return null; }
++}
++
++/* ---------- слой данных ---------- */
++/** имя буфера: `id.a` / `id.b`; без буфера — старое сохранение (`id`) */
++const nm = (id: string, buf?: 'a' | 'b') => (buf ? `${id}.${buf}` : id);
++const lsData = (name: string) => `${PREFIX}${name}:data`;
++const cache = new Map<string, string>();       // тела сохранений в памяти
++const metaMem = new Map<string, SaveMeta>();    // meta, записанные, но ещё не зафиксированные в localStorage
++let idbOk = false;
++const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
++const lsDel = (k: string) => { try { localStorage.removeItem(k); } catch { /* ignore */ } };
++
++let initP: Promise<void> | null = null;
++/** Один раз при старте приложения: поднимает IndexedDB, грузит тела в память, переносит старые сохранения из localStorage. Не падает и не висит. */
++export function initSaveStorage(): Promise<void> {
++  return (initP ??= Promise.race([
++    (async () => {
++      const all = await idbGetAll();
++      if (!all) return;
++      idbOk = true;
++      for (const [k, v] of all) cache.set(k, v);
++      const legacy: [string, string][] = [];
++      try {
++        for (let i = 0; i < localStorage.length; i++) {
++          const k = localStorage.key(i), m = k && /^veles-save:(.+):data$/.exec(k);
++          if (m) legacy.push([k as string, m[1]]);
++        }
++      } catch { /* ignore */ }
++      for (const [k, name] of legacy) {
++        const v = lsGet(k); if (v === null) continue;
++        if (cache.has(name)) { lsDel(k); continue; } // уже в IndexedDB
++        try { await idbPut(name, v); cache.set(name, v); lsDel(k); } catch { cache.set(name, v); /* оставляем в localStorage */ }
++      }
++    })().catch(e => logError('saveinit', e)),
++    new Promise<void>(r => setTimeout(r, 8000)),
++  ]).then(() => undefined));
++}
++export const storageMode = () => (idbOk ? 'indexeddb' : 'localstorage');
++
++const readRaw = (name: string): string | null => cache.get(name) ?? lsGet(lsData(name));
++function dropNames(names: string[]) {
++  for (const n of names) { cache.delete(n); lsDel(lsData(n)); }
++  void idbDelete(names);
++}
++
+ export function readMeta(id: string): SaveMeta | null {
++  const m = metaMem.get(id); if (m) return m;
+   try { const r = localStorage.getItem(key(id, 'meta')); return r ? (JSON.parse(r) as SaveMeta) : null; } catch { return null; }
+ }
++function writeMetaLS(m: SaveMeta): boolean {
++  try { localStorage.setItem(key(m.id, 'meta'), JSON.stringify(m)); return true; }
++  catch {
++    if (!m.thumb) return false;
++    const t = m.thumb; m.thumb = undefined; // миниатюра — первое, чем жертвуем
++    try { localStorage.setItem(key(m.id, 'meta'), JSON.stringify(m)); return true; } catch { m.thumb = t; return false; }
++  }
++}
++
++/** Прочитать и довести до актуального формата. Берёт буфер, на который указывает meta; если он пуст / повреждён / отстаёт от meta — другой. */
+ export function readSave<T = any>(id: string): (T & { v: number }) | null {
+-  try {
+-    const r = localStorage.getItem(key(id, 'data')); if (!r) return null;
+-    const d = JSON.parse(r) as T & { v: number };
+-    return d && d.v === SAVE_VERSION ? d : null;
+-  } catch { return null; }
++  const meta = readMeta(id);
++  const order: (('a' | 'b') | undefined)[] = meta?.buf ? [meta.buf, meta.buf === 'a' ? 'b' : 'a'] : [undefined, 'a', 'b'];
++  let best: any = null;
++  for (const b of order) {
++    const raw = readRaw(nm(id, b)); if (!raw) continue;
++    let d: any;
++    try { d = migrate(JSON.parse(raw)); } catch (e) { logError('readSave', e, `${id}${b ? '.' + b : ''}`); continue; }
++    if (!d) continue;
++    if (!meta || typeof d.savedAt !== 'number' || d.savedAt === meta.ts) return d as T & { v: number }; // целое и совпадает с указателем
++    if (!best || (d.savedAt ?? 0) > (best.savedAt ?? 0)) best = d; // иначе запоминаем более свежее из целых
++  }
++  return best;
+ }
++/** есть ли у сохранения тело (в любом из буферов) */
++export const hasSave = (id: string): boolean => ([undefined, 'a', 'b'] as const).some(b => readRaw(nm(id, b)) !== null);
++
++export type StoreResult = { ok: true } | { ok: false; error: string; quota: boolean };
++const chains = new Map<string, Promise<unknown>>();
++/**
++ * Записать сохранение: тело — в свободный буфер, затем (после фиксации тела) переключить указатель в meta.
++ * Синхронная часть выполняется сразу: память и readMeta/readSave уже видят новое состояние. Промис завершается, когда запись зафиксирована
++ * (перед location.reload() его нужно дождаться). json = null — обновить только meta (тело остаётся прежним).
++ * unloading: страница закрывается — указатель переключаем немедленно (завершения транзакции уже не дождаться), защищает savedAt.
++ */
++export function commitSave(id: string, meta: SaveMeta, json: string | null, opts: { unloading?: boolean } = {}): Promise<StoreResult> {
++  const prev = readMeta(id);
++  const target: 'a' | 'b' = prev?.buf === 'a' ? 'b' : 'a';
++  const m: SaveMeta = { ...meta, id, buf: json === null ? prev?.buf : target };
++  const name = json === null ? '' : nm(id, target);
++  const old = json === null ? undefined : cache.get(name);
++  if (json !== null) cache.set(name, json);
++  metaMem.set(id, m);
++  if (opts.unloading) writeMetaLS(m);
++
++  const run = async (): Promise<StoreResult> => {
++    const fail = (e: any, fallbackQuota = false): StoreResult => {
++      if (json !== null) { if (old === undefined) cache.delete(name); else cache.set(name, old); }
++      if (metaMem.get(id) === m) metaMem.delete(id);
++      const quota = fallbackQuota || isQuotaError(e);
++      logError('save', e, id);
++      return { ok: false, quota, error: quota ? _t('Не хватает места в хранилище браузера — удалите старые сохранения') : _t('Не удалось сохранить игру') };
++    };
++    if (json !== null) {
++      let stored = false, err: any = null;
++      if (idbOk) { try { await idbPut(name, json); stored = true; lsDel(lsData(name)); } catch (e) { err = e; } }
++      if (!stored) { try { localStorage.setItem(lsData(name), json); stored = true; } catch (e) { err ??= e; } }
++      if (!stored) return fail(err);
++    }
++    if (!writeMetaLS(m)) return fail(new Error('meta: нет места'), true); // указатель — последним
++    if (metaMem.get(id) === m) metaMem.delete(id);
++    if (json !== null && prev && !prev.buf) dropNames([id]); // старый одиночный буфер больше не нужен
++    return { ok: true };
++  };
++  const p = (chains.get(id) ?? Promise.resolve()).then(run, run);
++  chains.set(id, p);
++  return p;
++}
++
+ export const slotIds = () => Array.from({ length: SLOT_COUNT }, (_, i) => String(i + 1));
+-/** все существующие сохранения: автосохранение первым, затем ячейки по порядку */
+-export function listSaves(): SaveMeta[] { return [AUTO_ID, ...slotIds()].map(readMeta).filter((m): m is SaveMeta => !!m); }
++/** все существующие сохранения: автосохранение первым, затем аварийное, затем ячейки по порядку */
++export function listSaves(): SaveMeta[] { return [AUTO_ID, CRASH_ID, ...slotIds()].map(readMeta).filter((m): m is SaveMeta => !!m); }
+ export const hasSaves = () => listSaves().length > 0;
+-/** самое свежее сохранение (для «Продолжить») */
++/** самое свежее сохранение (для «Продолжить»); аварийный слот не в счёт — его выбирают вручную */
+ export function latestSaveId(): string | null {
+   let best: SaveMeta | null = null;
+-  for (const m of listSaves()) if (!best || m.ts > best.ts) best = m;
++  for (const m of listSaves()) if (m.id !== CRASH_ID && (!best || m.ts > best.ts)) best = m;
+   return best ? best.id : null;
+ }
+ 
+ export function deleteSave(id: string): void {
+-  try { localStorage.removeItem(key(id, 'meta')); localStorage.removeItem(key(id, 'data')); } catch { /* ignore */ }
++  metaMem.delete(id); lsDel(key(id, 'meta'));
++  dropNames([id, nm(id, 'a'), nm(id, 'b')]);
+ }
+ /** Удаление всего прогресса: автосохранение и все ячейки */
+ export function clearAllSaves(): void {
+@@ -63,6 +221,8 @@ export function clearAllSaves(): void {
+     rm.forEach(k => localStorage.removeItem(k));
+     localStorage.removeItem(MAP_KEY); // и прогресс на карте мира
+   } catch { /* ignore */ }
++  metaMem.clear(); cache.clear(); void idbClear();
++  setSaveHealth(false);
+ }
+ 
+ /** Подписи для списка */
+diff --git a/src/game/worldKeys.ts b/src/game/worldKeys.ts
+new file mode 100644
+index 0000000..2e58f53
+--- /dev/null
++++ b/src/game/worldKeys.ts
+@@ -0,0 +1,28 @@
++import type { Tree } from './world';
++
++/* Стабильные ключи деревьев для сохранений.
++   Раньше срубленные деревья писались индексом в массиве world.trees — любая правка генерации леса сдвигала индексы и «перепутывала» деревья
++   во всех старых сохранениях. Теперь дерево опознаётся по своему положению: округлённые до сотых координаты, свёрнутые в одно число.
++   Деревья ставятся не ближе ~1 ед. друг от друга, так что ключи не пересекаются (при редком совпадении побеждает первое). */
++
++const OFF = 1 << 20; // сдвиг: координаты за краем карты бывают отрицательными
++const SPAN = 1 << 22; // z-часть ключа: 2^21 · 2^22 = 2^43 — целое без потери точности
++
++export const treeKey = (x: number, z: number): number => (Math.round(x * 100) + OFF) * SPAN + (Math.round(z * 100) + OFF);
++
++/** Карта «ключ → дерево» для загрузки: в мир обращаемся только по ней, не по индексу */
++export function treeIndex(trees: readonly Tree[]): Map<number, Tree> {
++  const m = new Map<number, Tree>();
++  for (const t of trees) { const k = treeKey(t.x, t.z); if (!m.has(k)) m.set(k, t); }
++  return m;
++}
++
++/** Быстрый хэш мира (FNV-1a, 32 бита) от числа деревьев и координат первых 64: меняется при любой правке генерации леса */
++export function worldHash(trees: readonly Tree[]): number {
++  let h = 0x811c9dc5;
++  const mix = (n: number) => { h ^= n | 0; h = Math.imul(h, 0x01000193); };
++  mix(trees.length);
++  const n = Math.min(64, trees.length);
++  for (let i = 0; i < n; i++) { mix(Math.round(trees[i].x * 100)); mix(Math.round(trees[i].z * 100)); }
++  return h >>> 0;
++}
+diff --git a/src/game/worldSim.ts b/src/game/worldSim.ts
+index a2db1fd..a0adf06 100644
+--- a/src/game/worldSim.ts
++++ b/src/game/worldSim.ts
+@@ -17,7 +17,7 @@
+    ===================================================================== */
+ import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
+ import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
+-import { key, readMeta, readSave, type SaveMeta } from './saveStore';
++import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
+ import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
+ import { _t } from '../i18n';
+ 
+@@ -195,11 +195,9 @@ function closeDoc(d: Doc): void {
+   m.res = Object.fromEntries(RES_LIST.map(r => [r.id, Math.round(v.res[r.id])]));
+   m.pop = v.pop; m.army = armyTotal(v.army); m.armyBy = { ...v.army }; m.housing = v.housing;
+   if (v.eco) m.eco = v.eco;
+-  try { localStorage.setItem(key(d.sid, 'meta'), JSON.stringify(m)); } catch { /* ignore */ }
+-  if (d.save) {
+-    d.save.res = { ...d.save.res, ...m.res };
+-    try { localStorage.setItem(key(d.sid, 'data'), JSON.stringify(d.save)); } catch (e) { console.warn('world save failed', e); }
+-  }
++  // meta и тело пишутся одной операцией через общее хранилище (двойной буфер, указатель последним); тело — только если оно было прочитано
++  const json = d.save ? (() => { d.save.res = { ...d.save.res, ...m.res }; try { return JSON.stringify(d.save); } catch (e) { console.warn('world save failed', e); return null; } })() : null;
++  void commitSave(d.sid, m, json).then(r => { if (!r.ok) console.warn('world save failed', r.error); });
+ }
+ 
+ const rnd = () => Math.random();
+diff --git a/src/locales/en.json b/src/locales/en.json
+index d17df18..21395b4 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1613,15 +1613,27 @@
+  "Заголовки — древнерусские, а мелкий текст и описания — обычным, хорошо читаемым шрифтом": "Headings are in the Old Russian typeface; small text and descriptions use an ordinary, easy-to-read font",
+  "Весь текст — древнерусским шрифтом": "All text is set in the Old Russian typeface",
+  "Обычный шрифт без древнерусских начертаний — для тех, кому сложно читать древнерусский": "An ordinary font without Old Russian letterforms — for those who find the Old Russian typeface hard to read",
+-  "Промотать год {0} → {1}": "Skip a year {0} → {1}",
+-  "Прошёл год: {0} → {1}": "A year has passed: {0} → {1}",
+-  "📦 В очереди есть поставки: перед входом они доедут — пройдёт год, и вы увидите, как изменились грады.": "📦 Deliveries are queued: they will arrive before you enter — a year passes, and you will see how the cities changed.",
+-  "📦 Сначала доедут поставки: пройдёт год": "📦 Deliveries arrive first: a year passes",
+-  "В очереди есть поставки: сначала они доедут — пройдёт год, все грады проживут его, обозы придут, и только потом вы войдёте": "Deliveries are queued: they arrive first — a year passes, every city lives through it, the convoys get there, and only then do you enter",
+-  "Так вы оставили град. Запасы и люди меняются, пока вы играете в другом граде и когда на карте проматывается год — на ту же цифру в таблице ниже.": "This is how you left the city. Stocks and people change while you play in another city and when a year is skipped on the map — by the figures in the table below.",
+-  "Календарь мира: идёт, пока вы играете в градах, и когда на карте проматывается год": "World calendar: it runs while you play in the cities and when a year is skipped on the map",
+-  ". Пока вы в других местах, деревня живёт без вас такой, какой вы её оставили. В таблице — прогноз ровно на год вперёд с учётом сезонов (зимой расход еды выше, нужны дрова, поля почти не дают урожая). Эти же цифры вы увидите на карте, когда год пройдёт.": ". While you are elsewhere, the village lives on without you, just as you left it. The table is a forecast for exactly one year ahead, seasons included (in winter food use is higher, firewood is needed, fields yield almost nothing). You will see the same figures on the map when the year passes.",
+-  "не хватит еды — жители будут голодать": "not enough food — people will go hungry",
+-  ", умрёт: {0}": ", deaths: {0}",
+-  "не хватит дров — люди будут мёрзнуть, добыча упадёт": "not enough firewood — people will freeze and output will drop"
+-}
++ "Промотать год {0} → {1}": "Skip a year {0} → {1}",
++ "Прошёл год: {0} → {1}": "A year has passed: {0} → {1}",
++ "📦 В очереди есть поставки: перед входом они доедут — пройдёт год, и вы увидите, как изменились грады.": "📦 Deliveries are queued: they will arrive before you enter — a year passes, and you will see how the cities changed.",
++ "📦 Сначала доедут поставки: пройдёт год": "📦 Deliveries arrive first: a year passes",
++ "В очереди есть поставки: сначала они доедут — пройдёт год, все грады проживут его, обозы придут, и только потом вы войдёте": "Deliveries are queued: they arrive first — a year passes, every city lives through it, the convoys get there, and only then do you enter",
++ "Так вы оставили град. Запасы и люди меняются, пока вы играете в другом граде и когда на карте проматывается год — на ту же цифру в таблице ниже.": "This is how you left the city. Stocks and people change while you play in another city and when a year is skipped on the map — by the figures in the table below.",
++ "Календарь мира: идёт, пока вы играете в градах, и когда на карте проматывается год": "World calendar: it runs while you play in the cities and when a year is skipped on the map",
++ ". Пока вы в других местах, деревня живёт без вас такой, какой вы её оставили. В таблице — прогноз ровно на год вперёд с учётом сезонов (зимой расход еды выше, нужны дрова, поля почти не дают урожая). Эти же цифры вы увидите на карте, когда год пройдёт.": ". While you are elsewhere, the village lives on without you, just as you left it. The table is a forecast for exactly one year ahead, seasons included (in winter food use is higher, firewood is needed, fields yield almost nothing). You will see the same figures on the map when the year passes.",
++ "не хватит еды — жители будут голодать": "not enough food — people will go hungry",
++ ", умрёт: {0}": ", deaths: {0}",
++ "не хватит дров — люди будут мёрзнуть, добыча упадёт": "not enough firewood — people will freeze and output will drop",
++ "Мир обновлён, часть леса восстановлена": "The world has been updated; part of the forest was restored",
++ "Автосохранение не удалось: освободите место": "Autosave failed: free up some space",
++ "Произошла ошибка, прогресс сохранён": "An error occurred, progress saved",
++ "Произошла ошибка, сохранить прогресс не удалось": "An error occurred, progress could not be saved",
++ "Сбой: {0} выведен из игры": "Fault: {0} was removed from the game",
++ "Сбой интерфейса: {0}": "Interface fault: {0}",
++ "Игра продолжается. Можно сохраниться и вернуться в меню или попробовать продолжить.": "The game keeps running. You can save and return to the menu, or try to continue.",
++ "✓ Сохранено": "✓ Saved",
++ "✗ Не удалось": "✗ Failed",
++ "В меню": "To menu",
++ "Аварийное сохранение": "Crash save",
++ "сбой": "crash"
++}
+\ No newline at end of file
+diff --git a/src/main.tsx b/src/main.tsx
+index 81f2f8c..2159796 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -2,12 +2,16 @@ import { createRoot } from "react-dom/client";
+ import { installFonts, fontsReady } from "./fonts";
+ import "./index.css";
+ import App from "./App";
++import { Boundary } from "./ui/Boundary";
+ import { initMusic } from "./game/music";
+ import { sfx } from "./game/sfx";
+ import { warmupImages } from "./game/imageWarmup";
++import { installGlobalErrorHandlers } from "./game/errors";
++import { initSaveStorage } from "./game/saveStore";
+ 
+ // шрифты: по умолчанию Podkova / Philosopher / Inter; древний облик (Monomakh / Ponomar) — для древнерусского языка
+ // и по переключателю «Древнерусский шрифт» в настройках. Ставим до первой отрисовки.
++installGlobalErrorHandlers(); // window error / unhandledrejection → кольцевой журнал veles-errlog
+ installFonts();
+ // шрифты начинают качаться сразу, не дожидаясь, пока интерфейс впервые нарисует текст
+ void fontsReady();
+@@ -16,4 +20,8 @@ sfx.init();
+ // Картинки интерфейса (фон меню, портреты, иконки зданий) качаются сразу, параллельно со стартом игры:
+ // к моменту показа они уже готовы, а заставка из index.html и экран загрузки игры это ожидание прикрывают.
+ warmupImages();
+-createRoot(document.getElementById("root")!).render(<App />);
++// Тела сохранений лежат в IndexedDB: сначала один раз грузим их в память (и переносим старые из localStorage), потом показываем интерфейс —
++// так остальной код читает сохранения синхронно, как раньше. Заставка из index.html это ожидание прикрывает; при сбое IndexedDB — localStorage.
++void initSaveStorage().catch(() => undefined).then(() => {
++  createRoot(document.getElementById("root")!).render(<Boundary name="App" variant="screen"><App /></Boundary>);
++});
+diff --git a/src/ui/Boundary.tsx b/src/ui/Boundary.tsx
+new file mode 100644
+index 0000000..1b72c76
+--- /dev/null
++++ b/src/ui/Boundary.tsx
+@@ -0,0 +1,65 @@
++import { Component, type ErrorInfo, type ReactNode } from 'react';
++import { reportBoundaryError } from '../game/errors';
++import { _t } from '../i18n';
++
++/* Граница ошибок React. Исключение при рендере одной панели раньше размонтировало весь интерфейс: игра шла и звучала под пустым экраном,
++   сохраниться было нельзя. Теперь HUD, каждая панель и каждое окно обёрнуты отдельно — сломанная часть заменяется запасным экраном,
++   остальное живёт. Игровой цикл вообще не зависит от React и продолжает работать.
++
++   Запасной экран: «Сохранить», «В меню», «Продолжить» (перемонтировать поддерево). Первое срабатывание границы за сессию
++   делает автосохранение (errors.ts → crashHooks.boundary). Игровые действия приходят пропсами — компонент ничего не знает об игре
++   и поэтому годится и для лёгких экранов (меню, карта), где код игры ещё не загружен. */
++interface Props {
++  name: string;
++  /** screen — по центру с затемнением (HUD, окна); panel — компактная плашка на месте панели */
++  variant?: 'screen' | 'panel';
++  onSave?: () => Promise<boolean> | boolean;
++  onMenu?: () => void;
++  /** вызывается при срабатывании границы (например, закрыть окно или снять скрытие сцены) */
++  onCatch?: () => void;
++  /** для окон: кнопка «Закрыть» вместо тихого исчезновения */
++  onClose?: () => void;
++  children?: ReactNode;
++}
++interface State { err: Error | null; epoch: number; saved: 'none' | 'busy' | 'ok' | 'fail' }
++
++export class Boundary extends Component<Props, State> {
++  state: State = { err: null, epoch: 0, saved: 'none' };
++  static getDerivedStateFromError(err: unknown): Partial<State> { return { err: err instanceof Error ? err : new Error(String(err)), saved: 'none' }; }
++  componentDidCatch(err: Error, info: ErrorInfo) {
++    console.error(`[Boundary ${this.props.name}]`, err, info.componentStack);
++    reportBoundaryError(this.props.name, err);
++    try { this.props.onCatch?.(); } catch { /* ignore */ }
++  }
++  private save = async () => {
++    if (!this.props.onSave) return;
++    this.setState({ saved: 'busy' });
++    let ok = false;
++    try { ok = !!(await this.props.onSave()); } catch { ok = false; }
++    this.setState({ saved: ok ? 'ok' : 'fail' });
++  };
++  private menu = () => { if (this.props.onMenu) this.props.onMenu(); else location.reload(); };
++  private retry = () => this.setState(s => ({ err: null, epoch: s.epoch + 1, saved: 'none' })); // новый key — поддерево монтируется заново
++
++  render() {
++    const { err, epoch, saved } = this.state, { name, variant = 'panel', onSave, onClose } = this.props;
++    if (!err) return <div key={epoch} style={{ display: 'contents' }}>{this.props.children}</div>;
++    const msg = String(err.message || err).split('\n')[0].slice(0, 140);
++    const btn = 'vm-cbtn sm';
++    const card = (
++      <div className="panel panel-slim pointer-events-auto flex flex-col gap-2 px-3 py-2.5 text-left" style={{ maxWidth: variant === 'screen' ? 420 : 290, color: '#f1e6c8' }} role="alert">
++        <div className="font-title text-base text-amber-200">{_t('Сбой интерфейса: {0}', name)}</div>
++        <div className="text-xs text-slate-300 break-words" style={{ opacity: .85 }}>{_t('Игра продолжается. Можно сохраниться и вернуться в меню или попробовать продолжить.')}</div>
++        <div className="text-[11px] text-slate-400 break-words font-mono">{msg}</div>
++        <div className="flex flex-wrap gap-1.5">
++          {onSave && <button className={btn} disabled={saved === 'busy'} onClick={this.save}>{saved === 'ok' ? _t('✓ Сохранено') : saved === 'fail' ? _t('✗ Не удалось') : _t('Сохранить')}</button>}
++          <button className={`${btn} dark`} onClick={this.menu}>{_t('В меню')}</button>
++          {onClose && <button className={`${btn} dark`} onClick={onClose}>{_t('Закрыть')}</button>}
++          <button className={btn} onClick={this.retry}>{_t('Продолжить')}</button>
++        </div>
++      </div>
++    );
++    if (variant === 'panel') return card;
++    return <div className="absolute inset-0 flex items-center justify-center pointer-events-auto" style={{ background: 'rgba(4,6,9,.55)', zIndex: 60 }}>{card}</div>;
++  }
++}
+diff --git a/src/ui/HUD.tsx b/src/ui/HUD.tsx
+index 986a786..d5a5799 100644
+--- a/src/ui/HUD.tsx
++++ b/src/ui/HUD.tsx
+@@ -8,6 +8,7 @@ import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff }
+ import { OrnBand, SvgDefs } from './MainMenu';
+ import { IcBook, IcFir, IcGear, IcPause, IcPeople, IcPin, IcPlay, IcPlay2, IcPlay3, IcSwords, SeasonEmblem } from './hudIcons';
+ import { DialogueBox } from './DialogueBox';
++import { SaveDot } from './SaveDot';
+ import { DOCK_H } from './Panels';
+ import { _t } from '../i18n';
+ 
+@@ -81,7 +82,7 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
+ 
+           <div className="hud-sep" />
+           <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={18} /></button>
+-          <button className="tb-btn dim" title={_t('Меню (Esc)')} onClick={onMenu}><IcGear size={23} /></button>
++          <button className="tb-btn dim" style={{ position: 'relative' }} title={_t('Меню (Esc)')} onClick={onMenu}><IcGear size={23} /><SaveDot /></button>
+         </div>
+       </div>
+     </div>
+diff --git a/src/ui/MainMenu.tsx b/src/ui/MainMenu.tsx
+index 3322054..2d9652b 100644
+--- a/src/ui/MainMenu.tsx
++++ b/src/ui/MainMenu.tsx
+@@ -10,7 +10,7 @@ import { sfx } from '../game/sfx';
+ import { Trash2 } from 'lucide-react';
+ // только хранилище (без движка): главное меню остаётся лёгким, пока код игры не загружен
+ import { hasMapProgress } from '../game/mapState';
+-import { latestSaveId, readMeta, listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, slotIds, type SaveMeta } from '../game/saveStore';
++import { latestSaveId, readMeta, listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, CRASH_ID, slotIds, type SaveMeta } from '../game/saveStore';
+ import type { SaveResult } from '../game/save';
+ import { SandboxPicker } from './SandboxPicker';
+ import type { SbMap } from '../game/sandboxInfo';
+@@ -204,24 +204,27 @@ function CreditsModal({ onClose }: { onClose: () => void }) {
+   );
+ }
+ 
+-function SlotInfo({ m, label, auto }: { m: SaveMeta; label: string; auto?: boolean }) {
++function SlotInfo({ m, label, auto, tag }: { m: SaveMeta; label: string; auto?: boolean; tag?: string }) {
+   const d = describeMeta(m);
+   return (
+     <>
+       <div className="thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}>{!m.thumb && '◈'}</div>
+-      <div className="info"><b>{label}{auto && <span className="tag">{_t('авто')}</span>}</b><div className="t">{d.title}</div><small>{d.stats}</small><small>{d.date}</small></div>
++      <div className="info"><b>{label}{auto && <span className="tag">{tag ?? _t('авто')}</span>}</b><div className="t">{d.title}</div><small>{d.stats}</small><small>{d.date}</small></div>
+     </>
+   );
+ }
+ 
+ /** Сохранение: пять ячеек; занятую можно перезаписать (с подтверждением) */
+-function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: string) => SaveResult }) {
++function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: string) => SaveResult | Promise<SaveResult> }) {
+   const [list, setList] = useState<SaveMeta[]>(() => listSaves());
+   const [ask, setAsk] = useState<string | null>(null);
+   const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
+-  const doSave = (id: string) => {
+-    setAsk(null);
+-    const r = onSave(id);
++  const [busy, setBusy] = useState(false);
++  const doSave = async (id: string) => {
++    setAsk(null); setBusy(true);
++    let r: SaveResult;
++    try { r = await onSave(id); } catch { r = { ok: false, error: _t('Не удалось сохранить игру') }; }
++    setBusy(false);
+     setMsg(r.ok ? { t: _t('✓ Игра сохранена в ячейку {0}', id) } : { t: r.error, err: true });
+     setList(listSaves());
+   };
+@@ -235,8 +238,8 @@ function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: stri
+             {m ? <SlotInfo m={m} label={_t('Ячейка {0}', id)} /> : <><div className="thumb">◈</div><div className="info"><b>{_t('Ячейка')} {id}</b><div className="t">{_t('Пусто')}</div></div></>}
+             <div className="acts">
+               {ask === id
+-                ? <><span className="ask">{_t('Перезаписать?')}</span><button className="vm-cbtn sm" onClick={() => doSave(id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
+-                : <button className="vm-cbtn sm" onClick={() => (m ? setAsk(id) : doSave(id))}>{m ? _t('Перезаписать') : _t('Сохранить')}</button>}
++                ? <><span className="ask">{_t('Перезаписать?')}</span><button className="vm-cbtn sm" onClick={() => void doSave(id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
++                : <button className="vm-cbtn sm" disabled={busy} onClick={() => (m ? setAsk(id) : void doSave(id))}>{m ? _t('Перезаписать') : _t('Сохранить')}</button>}
+             </div>
+           </div>
+         );
+@@ -258,10 +261,10 @@ function LoadModal({ onClose, onLoad, confirmLoad }: { onClose: () => void; onLo
+         <div className="vm-sv empty"><div className="thumb">◈</div><div className="info"><b>{_t('Сохранений пока нет')}</b><small>{_t('Сохраните игру через меню (Esc → «Сохранить игру»). При выходе игра сохраняется автоматически.')}</small></div></div>
+       )}
+       {list.map(m => {
+-        const auto = m.id === AUTO_ID, mine = ask?.id === m.id;
++        const auto = m.id === AUTO_ID, crash = m.id === CRASH_ID, mine = ask?.id === m.id;
+         return (
+           <div key={m.id} className={`vm-sv ${auto ? 'auto' : ''}`}>
+-            <SlotInfo m={m} label={auto ? _t('Автосохранение') : _t('Ячейка {0}', m.id)} auto={auto} />
++            <SlotInfo m={m} label={auto ? _t('Автосохранение') : crash ? _t('Аварийное сохранение') : _t('Ячейка {0}', m.id)} auto={auto || crash} tag={crash ? _t('сбой') : undefined} />
+             <div className="acts">
+               {mine && ask!.k === 'del' ? (
+                 <><span className="ask">{_t('Удалить сохранение?')}</span><button className="vm-cbtn sm danger" onClick={() => del(m.id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
+@@ -300,11 +303,12 @@ export interface MainMenuProps {
+   /** загрузить сохранение по id (в игре — с перезагрузкой страницы) */
+   onLoad: (id: string) => void;
+   /** сохранить партию в ячейку (есть только в игре) */
+-  onSave?: (id: string) => SaveResult;
++  onSave?: (id: string) => SaveResult | Promise<SaveResult>;
+   /** вернуться на карту мира (есть только в игре, когда поселение привязано к карте) */
+   onMap?: () => void;
+   /** игрок выходит — сохранить автосохранение */
+-  onQuit?: () => void;
++  /** автосохранение перед выходом; запись асинхронна — перезагрузку и закрытие делаем после её завершения */
++  onQuit?: () => void | Promise<unknown>;
+   /** весь прогресс удалён, а партия идёт — начать заново */
+   onWipe?: () => void;
+   /** запустить песочницу на выбранной карте (есть только в главном меню) */
+@@ -381,17 +385,17 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
+     void confirmDialog({
+       title: _t('Сменить язык?'), yes: _t('Перезагрузить'),
+       text: _t('Игра будет сохранена, а страница перезагружена, чтобы применить язык. Продолжить?'),
+-    }).then(ok => {
++    }).then(async ok => {
+       if (!ok) return;
+       updateSettings({ lang: l });
+-      onQuit?.(); // автосохранение
++      try { await onQuit?.(); } catch { /* автосохранение — по возможности */ }
+       const id = latestSaveId(), m = id ? readMeta(id) : null;
+       if (id && m && Date.now() - m.ts < 20000) onLoad(id);
+       else note(_t('Язык изменится после перезапуска игры'));
+     });
+   };
+ 
+-  const exit = () => { onQuit?.(); setModal('bye'); try { window.close(); } catch { /* ignore */ } };
++  const exit = () => { void Promise.resolve(onQuit?.()).catch(() => undefined).then(() => { setModal('bye'); try { window.close(); } catch { /* ignore */ } }); };
+   const doWipe = () => { clearAllSaves(); setModal(null); if (started) onWipe?.(); else note(_t('Прогресс удалён')); };
+ 
+   return (
+diff --git a/src/ui/Mobile.tsx b/src/ui/Mobile.tsx
+index cbb988d..b6bc3e4 100644
+--- a/src/ui/Mobile.tsx
++++ b/src/ui/Mobile.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useState } from 'react';
++import { SaveDot } from './SaveDot';
+ import type { Game } from '../game/game';
+ import { BDEFS, BUILD_ORDER, CAT_NAME, RES_LIST, SEASONS, type BCat, type Res } from '../game/defs';
+ import { useGame, CostRow, ResIcon, fmtRate } from './common';
+@@ -66,7 +67,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }:
+       {/* ---------- верх ---------- */}
+       <div className="absolute top-0 inset-x-0 p-1.5 flex flex-col gap-1.5" style={{ paddingTop: 'max(6px, env(safe-area-inset-top))', paddingLeft: 'max(6px, env(safe-area-inset-left))', paddingRight: 'max(6px, env(safe-area-inset-right))' }}>
+         <div className="flex flex-wrap items-center gap-1.5">
+-          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={onMenu} aria-label={_t('Меню')}><Menu size={22} /></button>
++          <button className={`${box} h-11 w-11 flex items-center justify-center relative`} onClick={onMenu} aria-label={_t('Меню')}><Menu size={22} /><SaveDot /></button>
+           <div className={`${box} h-11 flex items-center gap-1.5 px-2.5`}>
+             <SI size={20} color={SEASON_COLOR[g.season]} />
+             <div className="leading-none">
+diff --git a/src/ui/SaveDot.tsx b/src/ui/SaveDot.tsx
+new file mode 100644
+index 0000000..771d540
+--- /dev/null
++++ b/src/ui/SaveDot.tsx
+@@ -0,0 +1,10 @@
++import { useSyncExternalStore } from 'react';
++import { saveFailedSnapshot, saveHealth, subscribeSaveHealth } from '../game/saveStore';
++import { _t } from '../i18n';
++
++/** Красная точка на кнопке меню: автосохранение не удалось (обычно — не хватает места в хранилище). Кнопка должна быть position: relative. */
++export function SaveDot() {
++  const failed = useSyncExternalStore(subscribeSaveHealth, saveFailedSnapshot);
++  if (!failed) return null;
++  return <span className="save-dot" role="status" aria-label={_t('Автосохранение не удалось: освободите место')} title={saveHealth.error || _t('Автосохранение не удалось: освободите место')} />;
++}
+diff --git a/src/ui/hud.css b/src/ui/hud.css
+index d4d5737..23a1184 100644
+--- a/src/ui/hud.css
++++ b/src/ui/hud.css
+@@ -347,3 +347,7 @@
+ .hud-season { transition: filter .15s; }
+ .hud-season:hover { filter: brightness(1.12); }
+ .hud-season.ov-on .medal { box-shadow: 0 0 0 1px rgba(10, 6, 3, .9), 0 0 12px rgba(231, 185, 101, .6), inset 0 0 0 1px rgba(0, 0, 0, .65), inset 0 0 12px rgba(0, 0, 0, .6); }
++
++/* красная точка на кнопке меню: автосохранение не удалось (ui/SaveDot.tsx) */
++.save-dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #e5322d; box-shadow: 0 0 0 2px rgba(0, 0, 0, .65), 0 0 8px #ff4a40; pointer-events: none; animation: save-dot-pulse 1.6s ease-in-out infinite; }
++@keyframes save-dot-pulse { 50% { transform: scale(1.25); } }

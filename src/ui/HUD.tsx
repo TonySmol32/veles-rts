@@ -8,6 +8,7 @@ import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff } 
 import { OrnBand, SvgDefs } from './MainMenu';
 import { IcBook, IcFir, IcGear, IcPause, IcPeople, IcPin, IcPlay, IcPlay2, IcPlay3, IcSwords, SeasonEmblem } from './hudIcons';
 import { DialogueBox } from './DialogueBox';
+import { SaveDot } from './SaveDot';
 import { DOCK_H } from './Panels';
 import { _t } from '../i18n';
 
@@ -81,7 +82,7 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
 
           <div className="hud-sep" />
           <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={18} /></button>
-          <button className="tb-btn dim" title={_t('Меню (Esc)')} onClick={onMenu}><IcGear size={23} /></button>
+          <button className="tb-btn dim" style={{ position: 'relative' }} title={_t('Меню (Esc)')} onClick={onMenu}><IcGear size={23} /><SaveDot /></button>
         </div>
       </div>
     </div>

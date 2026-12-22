@@ -7,7 +7,10 @@ import { spawnCamp, clearCamp } from './camp';
 import { releaseName, reserveName } from './names';
 import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
 import { calendarOffset } from './worldSim';
-import { SAVE_VERSION, AUTO_ID, autosaveGuard, key, readMeta, type SaveMeta } from './saveStore';
+import { SAVE_VERSION, GEN_VER, AUTO_ID, CRASH_ID, autosaveGuard, commitSave, readMeta, setSaveHealth, type SaveMeta } from './saveStore';
+import { treeKey, treeIndex, worldHash } from './worldKeys';
+import type { Tree } from './world';
+import { logError } from './errors';
 import { _t } from '../i18n';
 export * from './saveStore';
 
@@ -19,8 +22,12 @@ export * from './saveStore';
    запасы рудных камней, разведанная часть карты и камера. Мир сам (рельеф, деревья, камни) строится по тому же зерну,
    поэтому в сохранение попадают только отличия.
 
-   Где хранится: localStorage, по два ключа на сохранение — `veles-save:<id>:meta` (короткая сводка для списка)
-   и `veles-save:<id>:data` (само состояние). id: `auto` — автосохранение, `1`…`SLOT_COUNT` — ячейки.
+   Где хранится: см. saveStore.ts — тело в IndexedDB (запасной путь localStorage) в двух буферах `<id>.a` / `<id>.b`, короткая сводка
+   `veles-save:<id>:meta` (с указателем на целый буфер) в localStorage. id: `auto` — автосохранение, `crash` — аварийное, `1`…`SLOT_COUNT` — ячейки.
+
+   Деревья: срубленные пишутся по СТАБИЛЬНОМУ КЛЮЧУ (координаты, см. worldKeys.ts), а не по индексу. В сохранении лежат genVer (GEN_VER из saveStore.ts —
+   вручную поднимать при любой правке генерации мира) и worldHash (хэш числа деревьев и первых 64). Не совпал хэш — игрок получает уведомление,
+   а применяются только деревья, ключ которых нашёлся.
 
    Загрузка: игра перезагружает страницу и кладёт id в sessionStorage (LOAD_KEY); GameApp создаёт мир как обычно
    и применяет сохранение поверх (applySave). Так нет «хвостов» от прежней партии.
@@ -37,6 +44,10 @@ interface BuildingSave {
 }
 export interface SaveData {
   v: number; uid: number;
+  /** версия генерации мира (GEN_VER) и хэш деревьев на момент записи; legacyTrees — деревья ещё записаны индексами (сохранение версии 1) */
+  genVer: number; worldHash: number; legacyTrees?: boolean;
+  /** метка записи (= meta.ts): по ней readSave отличает целый свежий буфер от отставшего */
+  savedAt?: number;
   /** лагерь разбойников: начало, состояние каждой постройки (прочность, огонь, сгорела ли) */
   camp?: { ox: number; oz: number; pieces: { piece: string; id: number; hp: number; torches: number; burning: boolean; dead: boolean }[] };
   /** календарь мира (с) на момент записи: по нему деревня встаёт на общий год при входе (worldSim.calendarOffset). В обучении не пишется. */
@@ -61,7 +72,9 @@ const NUM_KEYS = [
 ] as const;
 
 /* ---------- ссылки на объекты внутри JSON: юнит {$u}, здание {$b}, дерево {$t}, рудный камень {$n} ---------- */
-function enc(v: any, depth = 0): any {
+/** служебные флаги защиты от сбоев (game.ts) — в сохранение не попадают */
+const TRANSIENT_FLAGS = new Set(['verr', 'vbad']);
+function enc(v: any, depth = 0, skip?: Set<string>): any {
   if (v === null) return null;
   const t = typeof v;
   if (v === undefined || t === 'function' || t === 'symbol') return undefined;
@@ -70,21 +83,21 @@ function enc(v: any, depth = 0): any {
   if (v instanceof Unit) return { $u: v.id };
   if (v instanceof Building) return { $b: v.id };
   if (v.isObject3D || v.isMaterial || v.isTexture) return undefined;
-  if (typeof v.gi === 'number' && typeof v.max === 'number' && 'sp' in v) return { $t: v.gi }; // дерево
+  if (typeof v.gi === 'number' && typeof v.max === 'number' && 'sp' in v) return { $t: treeKey(v.x, v.z) }; // дерево — по стабильному ключу
   if (v.group && typeof v.max === 'number' && typeof v.id === 'number' && 'kind' in v) return { $n: v.id }; // рудный камень
   if (depth > 8) return undefined;
   if (Array.isArray(v)) { const out: any[] = []; for (const x of v) { const e = enc(x, depth + 1); if (e !== undefined) out.push(e); } return out; }
   const o: any = {};
-  for (const k in v) { const e = enc(v[k], depth + 1); if (e !== undefined) o[k] = e; }
+  for (const k in v) { if (skip?.has(k)) continue; const e = enc(v[k], depth + 1); if (e !== undefined) o[k] = e; }
   return o;
 }
-interface Maps { U: Map<number, Unit>; B: Map<number, Building>; g: Game }
+interface Maps { U: Map<number, Unit>; B: Map<number, Building>; g: Game; trees: Map<number, Tree>; legacy: boolean }
 function dec(v: any, m: Maps): any {
   if (v === null || typeof v !== 'object') return v;
   if (Array.isArray(v)) { const out: any[] = []; for (const x of v) { const d = dec(x, m); if (d !== undefined) out.push(d); } return out; }
   if ('$u' in v) return m.U.get(v.$u);
   if ('$b' in v) return m.B.get(v.$b);
-  if ('$t' in v) return m.g.world.trees[v.$t];
+  if ('$t' in v) return m.legacy ? m.g.world.trees[v.$t] : m.trees.get(v.$t); // старые сохранения: индекс, новые: ключ
   if ('$n' in v) return m.g.world.nodes.find(n => n.id === v.$n);
   const o: any = {};
   for (const k in v) { const d = dec(v[k], m); if (d !== undefined) o[k] = d; }
@@ -117,7 +130,7 @@ export function snapshot(g: Game): SaveData {
       job: u.job && !u.job.dead ? u.job.id : null, path: u.path.map(p => [p.x, p.z] as [number, number]), pi: u.pi,
       order: enc(u.order), target: enc(u.target) ?? null, cd: u.cd, stance: u.stance, ws: u.ws, wt: u.wt, carry: enc(u.carry) ?? null, site: enc(u.site) ?? null,
       home: { x: u.home.x, z: u.home.z }, wanderT: u.wanderT, state: u.state, provoked: enc(u.provoked) ?? null, fleeT: u.fleeT, lastHit: u.lastHit,
-      carcass: u.carcass, loot: u.loot, speedMul: u.speedMul, zoneT: u.zoneT, flags: enc(u.flags),
+      carcass: u.carcass, loot: u.loot, speedMul: u.speedMul, zoneT: u.zoneT, flags: enc(u.flags, 0, TRANSIENT_FLAGS),
     });
   }
   const buildings: BuildingSave[] = g.buildings.filter(b => !b.dead).map(b => ({
@@ -127,7 +140,7 @@ export function snapshot(g: Game): SaveData {
   }));
   // деревья: только те, что срублены / надрублены; рудные камни — только тронутые
   const trees: [number, number][] = [];
-  g.world.trees.forEach((t, i) => { if (t.amt !== t.max) trees.push([i, t.amt]); });
+  for (const t of g.world.trees) if (t.amt !== t.max) trees.push([treeKey(t.x, t.z), t.amt]);
   const nodes: [number, number][] = [];
   for (const n of g.world.nodes) if (n.amt !== n.max) nodes.push([n.id, n.amt]);
   // разведанная карта: длины серий 0/1 по очереди (начиная с нулей)
@@ -138,7 +151,7 @@ export function snapshot(g: Game): SaveData {
   for (const k of NUM_KEYS) nums[k] = (g as any)[k];
   const c = g.cam;
   return {
-    v: SAVE_VERSION, clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
+    v: SAVE_VERSION, genVer: GEN_VER, worldHash: worldHash(g.world.trees), clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
     stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
     objectives: g.objectives.map(o => o.items.map(i => i.done)),
     events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
@@ -173,7 +186,7 @@ export function applySave(g: Game, d: SaveData): void {
   for (const k of NUM_KEYS) if (typeof d.nums?.[k] === 'number') (g as any)[k] = d.nums[k];
   g.stats = { ...g.stats, ...d.stats };
   const U = new Map<number, Unit>(), B = new Map<number, Building>();
-  const maps: Maps = { U, B, g };
+  const maps: Maps = { U, B, g, trees: treeIndex(g.world.trees), legacy: !!d.legacyTrees };
   g.zones.forEach((z, i) => {
     const s = d.zones[i]; if (!s) return;
     z.owner = s.owner; z.ownBlend = s.owner === 1 ? 1 : 0; z.capT = s.capT; z.buildCount = s.buildCount; z.seen = s.seen; z.capUnit = null;
@@ -249,9 +262,18 @@ export function applySave(g: Game, d: SaveData): void {
   g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
 
   // 6. мир: деревья, камни, завеса капища, туман войны
-  const tm = new Map(d.trees);
+  // деревья: ищем по ключу (индексом — только старые сохранения версии 1); чего не нашли — пропускаем и говорим об этом игроку
   const sf = g.seasonF % 4;
-  for (const t of g.world.trees) { const want = tm.get(t.gi) ?? t.max; if (t.amt !== want) { t.amt = want; g.world.updateTree(t, sf); } }
+  const want = new Map<Tree, number>();
+  let treesMissing = 0;
+  for (const [k, amt] of d.trees ?? []) {
+    const t = d.legacyTrees ? g.world.trees[k] : maps.trees.get(k);
+    if (t && !t.prot && Number.isFinite(amt)) want.set(t, Math.max(0, Math.min(t.max, amt))); else treesMissing++;
+  }
+  const hashNow = worldHash(g.world.trees);
+  const worldChanged = !d.legacyTrees && (d.genVer !== GEN_VER || d.worldHash !== hashNow);
+  if (worldChanged || treesMissing) console.warn(`save: мир изменился (genVer ${d.genVer}→${GEN_VER}, hash ${d.worldHash}→${hashNow}), деревьев не найдено: ${treesMissing}`);
+  for (const t of g.world.trees) { const w = want.get(t) ?? t.max; if (t.amt !== w) { t.amt = w; g.world.updateTree(t, sf); } }
   const nm = new Map(d.nodes);
   for (const n of g.world.nodes) {
     const want = nm.get(n.id) ?? n.max; n.amt = want;
@@ -282,15 +304,17 @@ export function applySave(g: Game, d: SaveData): void {
   g.updateInvaders();
   applyOffscreenWork(g); // что деревня добыла, пока игрока не было (лес, жилы)
   g.notify(_t('Игра загружена'), 'good', true);
+  if (worldChanged || treesMissing) g.notify(_t('Мир обновлён, часть леса восстановлена'), 'warn', true);
   g.emit();
 }
 
 /* ---------- запись ---------- */
 /** Маленький снимок экрана для списка сохранений (рисуется прямо сейчас — до показа кадра браузером) */
+const THUMB_W = 160; // для списка хватает 160 px (было 256): меньше места в квоте
 function thumbnail(g: Game): string | undefined {
   try {
     g.renderFrame(0.016);
-    const src = g.renderer.domElement, w = 256, h = Math.max(1, Math.round((w * src.height) / Math.max(1, src.width)));
+    const src = g.renderer.domElement, w = THUMB_W, h = Math.max(1, Math.round((w * src.height) / Math.max(1, src.width)));
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     cv.getContext('2d')!.drawImage(src, 0, 0, w, h);
     const url = cv.toDataURL('image/jpeg', 0.6);
@@ -299,24 +323,55 @@ function thumbnail(g: Game): string | undefined {
 }
 
 export type SaveResult = { ok: true; meta: SaveMeta } | { ok: false; error: string };
-export function writeSave(g: Game, id: string, withThumb = true): SaveResult {
+/**
+ * Записать сохранение. Снимок и сериализация делаются сразу (состояние игры — на этот момент), сама запись идёт асинхронно: промис
+ * завершается, когда тело записано и указатель в meta переключён. Перед location.reload() его нужно дождаться.
+ * Результат всегда нужно проверять: ok:false — прогресс НЕ сохранён.
+ */
+export function writeSave(g: Game, id: string, withThumb = true, opts: { unloading?: boolean } = {}): Promise<SaveResult> {
+  let meta: SaveMeta, json: string;
   try {
-    const meta = metaOf(g, id);
+    meta = metaOf(g, id);
     if (withThumb) meta.thumb = thumbnail(g);
     const rep = (_k: string, v: any) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v);
-    const data = JSON.stringify(snapshot(g), rep);
-    localStorage.setItem(key(id, 'data'), data);
-    try { localStorage.setItem(key(id, 'meta'), JSON.stringify(meta)); }
-    catch { meta.thumb = undefined; localStorage.setItem(key(id, 'meta'), JSON.stringify(meta)); }
-    return { ok: true, meta };
+    const snap = snapshot(g); snap.savedAt = meta.ts;
+    json = JSON.stringify(snap, rep);
   } catch (e: any) {
-    console.warn('save failed', e);
-    const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
-    return { ok: false, error: quota ? _t('Не хватает места в хранилище браузера — удалите старые сохранения') : _t('Не удалось сохранить игру') };
+    console.warn('save failed', e); logError('save', e, id);
+    const error = _t('Не удалось сохранить игру');
+    setSaveHealth(true, error);
+    return Promise.resolve({ ok: false, error });
   }
+  return commitSave(id, meta, json, opts).then((r): SaveResult => {
+    if (r.ok) { setSaveHealth(false); return { ok: true, meta: readMeta(id) ?? meta }; }
+    console.warn('save failed', r.error); setSaveHealth(true, r.error);
+    return { ok: false, error: r.error };
+  });
 }
-/** Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге */
-export function autosave(g: Game): void {
-  if (autosaveGuard.off || !g.started || g.over || g.disposed) return;
-  writeSave(g, g.sid ?? AUTO_ID, false); // у поселения свой слот (s1 / s2), у старой партии без карты — прежнее автосохранение
+
+let lastFailToast = -1e9;
+/**
+ * Автосохранение при выходе / сворачивании / по таймеру: только идущая партия, не законченная и не в брифинге.
+ * Результат проверяется: при ok:false — тост «Автосохранение не удалось: освободите место» (не чаще раза в 5 минут) и красная точка
+ * на кнопке меню (saveHealth). null — автосохранение сейчас не положено (guard).
+ */
+export function autosave(g: Game, opts: { unloading?: boolean } = {}): Promise<SaveResult | null> {
+  if (autosaveGuard.off || !g.started || g.over || g.disposed) return Promise.resolve(null);
+  return writeSave(g, g.sid ?? AUTO_ID, false, opts).then(r => { // у поселения свой слот (s1 / s2), у старой партии без карты — прежнее автосохранение
+    if (!r.ok && !g.disposed && performance.now() - lastFailToast > 300000) {
+      lastFailToast = performance.now();
+      g.notify(_t('Автосохранение не удалось: освободите место'), 'bad');
+    }
+    g.emit();
+    return r;
+  });
+}
+
+/** Аварийная запись в отдельный слот 'crash' (первая ошибка за сессию). Миниатюры нет: рендерер мог пострадать. */
+export function crashSave(g: Game): Promise<SaveResult | null> {
+  if (!g.started || g.over || g.disposed || g.tut) return Promise.resolve(null);
+  return writeSave(g, CRASH_ID, false).then(r => {
+    if (!g.disposed) g.notify(r.ok ? _t('Произошла ошибка, прогресс сохранён') : _t('Произошла ошибка, сохранить прогресс не удалось'), r.ok ? 'warn' : 'bad');
+    return r;
+  });
 }

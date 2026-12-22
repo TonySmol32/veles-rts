@@ -39,6 +39,7 @@ import { makeBeacon, updateBeacon } from './beacon';
 import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
 import { perf, S, opt } from './perf';
 import { SpatialHash } from './spatial';
+import { reportGameError } from './errors';
 import { _t } from '../i18n';
 
 /** Фиксированный шаг симуляции: 30 Гц (в игровых секундах). Отрисовка идёт с частотой монитора, положения юнитов интерполируются между шагами. */
@@ -1436,49 +1437,108 @@ export class Game {
     if (this.over) return;
     if (r === 'win') { if (this.flags.wonShown) return; this.flags.wonShown = true; if (this.sid === 's2') markS2Won(); } // победа объявляется один раз; после «Продолжить играть» экран не возвращается
     this.over = r; this.paused = true; sfx.onFinish(r === 'win'); this.emit(); }
+  /* ---------- защита шага симуляции от сбоев ----------
+     Исключение в одном юните / здании / подсистеме не должно останавливать остальное: сбой сюжета не гасит экономику, сломанный юнит не вешает кадр.
+     Сообщения в консоль — по одному на юнита и редко на подсистему; все сбои пишутся в журнал (errors.ts), первый за сессию — аварийное сохранение. */
+  private sysErr = new Map<string, number>();
+  /** выполнить подсистему отдельно от остальных */
+  private sys(name: string, fn: () => void) {
+    try { fn(); } catch (e) {
+      const n = (this.sysErr.get(name) ?? 0) + 1; this.sysErr.set(name, n);
+      if (n === 1 || n % 500 === 0) console.error(`[step:${name}] сбой подсистемы (раз: ${n})`, e);
+      reportGameError('system', e, name);
+    }
+  }
+  /** updateUnit с ловушкой. flags.err — счётчик сбоев юнита: с 3-го — безопасное состояние (без пути и приказа, стоит), на 10-м — юнит выводится из симуляции */
+  private safeUnit(u: Unit, dt: number) {
+    if (u.flags.retired) return;
+    try { updateUnit(this, u, dt); } catch (e) {
+      const n = u.flags.err = (u.flags.err ?? 0) + 1;
+      if (n === 1) console.error(`updateUnit: сбой у юнита #${u.id} (${u.kind})`, e); // один console.error на юнита
+      reportGameError('unit', e, `#${u.id} ${u.kind}`);
+      if (n >= 10) this.retireUnit(u);
+      else if (n >= 3) { u.path = []; u.pi = 0; u.order = { type: 'none' }; u.state = 'idle'; u.target = null; }
+    }
+  }
+  /** юнит выводится из симуляции: он «мёртв» для всей логики, модель убирается; из массива units его удалит обычная чистка в step */
+  private retireUnit(u: Unit) {
+    if (u.flags.retired) return;
+    u.flags.retired = true;
+    try { if (u.selected) { u.selected = false; this.input?.removeSel(u); } this.unassign(u, true); } catch { /* ссылки на сломанного юнита уже неважны */ }
+    u.dead = true; u.state = 'dead'; u.hp = 0; u.path = []; u.target = null; u.order = { type: 'none' };
+    try { u.bar.visible = false; this.scene.remove(u.group); u.dispose(); } catch { /* ignore */ }
+    (u as any).gone = true;
+    console.error(`юнит #${u.id} (${u.kind}) выведен из симуляции после повторных сбоев`);
+    if (u.team === 'player') this.notify(_t('Сбой: {0} выведен из игры', u.name), 'warn', true);
+  }
+  /** сбой анимации одного юнита в visuals(): кадр не страдает; после серии сбоев модель юнита скрывается */
+  private unitVisFail(u: Unit, e: unknown) {
+    const n = u.flags.verr = (u.flags.verr ?? 0) + 1;
+    if (n === 1) console.error(`visuals: сбой анимации юнита #${u.id} (${u.kind})`, e);
+    reportGameError('visuals', e, `#${u.id} ${u.kind}`);
+    if (n >= 10) { u.flags.vbad = true; try { u.group.visible = false; } catch { /* ignore */ } }
+  }
+
   step(dt: number) {
     this.time += dt;
     this.econT += dt;
     const tAI = perf.t();
-    this.sh.rebuild(this.units); // один раз за шаг: соседи ищутся по сетке, а не перебором всех юнитов
-    for (const u of this.units) updateUnit(this, u, dt);
+    this.sys('grid', () => this.sh.rebuild(this.units)); // один раз за шаг: соседи ищутся по сетке, а не перебором всех юнитов
+    for (const u of this.units) this.safeUnit(u, dt);
     perf.add(S.AI, tAI);
     const tW = perf.t();
     // удаляем мёртвых после анимации (новый массив — только когда кто-то реально ушёл, а не на каждом шаге)
-    let anyGone = false;
-    for (const u of this.units) {
-      if (!u.dead) continue;
-      if (!u.flags.corpse) { if (u.deadT > 4) { this.scene.remove(u.group); u.dispose(); (u as any).gone = true; anyGone = true; } }
-      // «вечный» труп (обстановка обучения): после того как отрисовка уложила его в позу — выводим из общего списка юнитов: ИИ, сетка соседей, анимация и поиск целей его больше не перебирают
-      else if (u.flags._posed) { this.corpses.push(u); (u as any).gone = true; anyGone = true; }
-    }
-    if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
-    for (const b of this.buildings) this.updateBuilding(b, dt);
-    updateCamp(this, dt);
+    this.sys('cleanup', () => {
+      let anyGone = false;
+      for (const u of this.units) {
+        if ((u as any).gone) { anyGone = true; continue; } // выведен из симуляции (retireUnit)
+        if (!u.dead) continue;
+        if (!u.flags.corpse) { if (u.deadT > 4) { this.scene.remove(u.group); u.dispose(); (u as any).gone = true; anyGone = true; } }
+        // «вечный» труп (обстановка обучения): после того как отрисовка уложила его в позу — выводим из общего списка юнитов: ИИ, сетка соседей, анимация и поиск целей его больше не перебирают
+        else if (u.flags._posed) { this.corpses.push(u); (u as any).gone = true; anyGone = true; }
+      }
+      if (anyGone) this.units = this.units.filter(u => !(u as any).gone);
+    });
+    this.sys('buildings', () => {
+      for (const b of this.buildings) {
+        try { this.updateBuilding(b, dt); } catch (e) { this.sysFailKey(`building:${b.type}`, e); } // сломанная постройка не останавливает остальные
+      }
+    });
+    this.sys('camp', () => updateCamp(this, dt));
     // при фиксированном шаге полёт стрел и факелов идёт покадрово (см. loop) — иначе они двигались бы рывками по 30 раз в секунду
-    if (!opt.fixed) { this.burn.update(dt); this.updateProjectiles(dt); }
-    while (this.econT >= 1) { this.econT -= 1; this.econTick(); }
+    if (!opt.fixed) this.sys('projectiles', () => { this.burn.update(dt); this.updateProjectiles(dt); });
+    this.sys('economy', () => { while (this.econT >= 1) { this.econT -= 1; this.econTick(); } });
     // захват зон
-    for (const z of this.zones) {
-      if (z.capUnit) {
-        if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify(_t('Поселенец погиб — захват сорван'), 'bad'); }
-        else if (z.capUnit.flags.capturing) {
-          z.capT += dt / (this.tut ? 3 : 8); // в обучении захват втрое быстрее
-          if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
+    this.sys('capture', () => {
+      for (const z of this.zones) {
+        if (z.capUnit) {
+          if (z.capUnit.dead) { z.capUnit = null; z.capT = 0; this.notify(_t('Поселенец погиб — захват сорван'), 'bad'); }
+          else if (z.capUnit.flags.capturing) {
+            z.capT += dt / (this.tut ? 3 : 8); // в обучении захват втрое быстрее
+            if (z.capT >= 1) { const u = z.capUnit; u.flags.capturing = false; u.order = { type: 'none' }; this.finishCapture(z.def.id); }
+          }
         }
       }
-    }
+    });
     // регенерация вне боя
-    for (const u of this.units) if (!u.dead && u.team === 'player' && u.hp < u.maxHp) {
-      const nearTown = dist(u.x, u.z, this.townhall.x, this.townhall.z) < 14;
-      if (u.lastHit > 6 && (u.state === 'idle' || nearTown)) u.hp = Math.min(u.maxHp, u.hp + dt * (nearTown ? 1.2 : 0.4));
-    }
+    this.sys('regen', () => {
+      for (const u of this.units) if (!u.dead && u.team === 'player' && u.hp < u.maxHp) {
+        const nearTown = dist(u.x, u.z, this.townhall.x, this.townhall.z) < 14;
+        if (u.lastHit > 6 && (u.state === 'idle' || nearTown)) u.hp = Math.min(u.maxHp, u.hp + dt * (nearTown ? 1.2 : 0.4));
+      }
+    });
     this.fogT -= dt;
-    if (this.fogT <= 0) { this.fogT = 0.35; this.updateFog(); }
-    updateStory(this, dt);
-    checkWarehouse(this); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
-    this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.updateInvaders(); }
+    if (this.fogT <= 0) { this.fogT = 0.35; this.sys('fog', () => this.updateFog()); }
+    this.sys('story', () => updateStory(this, dt));
+    this.sys('warehouse', () => checkWarehouse(this)); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
+    this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.sys('alarm', () => this.updateInvaders()); }
     perf.add(S.World, tW);
+  }
+  /** сбой отдельного объекта внутри подсистемы (здание): счётчик по ключу, консоль — редко */
+  private sysFailKey(name: string, e: unknown) {
+    const n = (this.sysErr.get(name) ?? 0) + 1; this.sysErr.set(name, n);
+    if (n === 1 || n % 500 === 0) console.error(`[step:${name}] сбой (раз: ${n})`, e);
+    reportGameError('system', e, name);
   }
   /** запомнить состояние юнитов перед шагом симуляции: между «до» и «после» отрисовка интерполирует положение */
   private snapshotUnits() { for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pr = u.rot; } }
@@ -1657,7 +1717,7 @@ export class Game {
        а мышь считается «не показывавшейся», пока игрок сам её не двинет (см. Input.mouse.seen). */
     if (!this.shown) { this.snapCamera(); this.input.mouse.seen = false; this.input.mouse.inside = false; }
     this.input.update(real);
-    this.tut?.tick(real);
+    if (this.tut) this.sys('tutorial', () => this.tut!.tick(real));
     if (!this.paused && !this.over) {
       const tS = perf.t();
       if (opt.fixed) {
@@ -1678,9 +1738,9 @@ export class Game {
     }
     const sdt = this.paused ? 0 : real * this.speed;
     this.alpha = opt.fixed && this.wasFixed ? this.simAcc / SIM_DT : 1;
-    if (opt.fixed && sdt > 0 && !this.over) { this.burn.update(sdt); this.updateProjectiles(sdt); } // стрелы и факелы — плавно, каждый кадр
-    this.visuals(real, sdt);
-    const tSfx = perf.t(); sfx.update(this, real); perf.add(S.Sfx, tSfx); // слушатель-камера, звуки работы, природа
+    if (opt.fixed && sdt > 0 && !this.over) this.sys('projectiles', () => { this.burn.update(sdt); this.updateProjectiles(sdt); }); // стрелы и факелы — плавно, каждый кадр
+    this.sys('visuals', () => this.visuals(real, sdt));
+    const tSfx = perf.t(); this.sys('sfx', () => sfx.update(this, real)); perf.add(S.Sfx, tSfx); // слушатель-камера, звуки работы, природа
     this.updateShadowSchedule(real);
     this.renderFrame(real);
     if (!this.shown) { this.shown = true; this.onShown?.(); } // первый настоящий кадр показан — экран загрузки можно снимать
@@ -1738,6 +1798,8 @@ export class Game {
     _tv.subVectors(this.sun.position, this.sun.target.position);
     const shReach = this.sun.castShadow ? Math.min(4, Math.hypot(_tv.x, _tv.z) / Math.max(0.12, _tv.y)) : 0;
     for (const u of this.units) {
+     if (u.flags.vbad) { u.group.visible = false; continue; } // анимация юнита ломалась 10 раз — модель скрыта
+     try { // сбой одной модели не должен ронять весь кадр
       // положение для отрисовки: при фиксированном шаге — между состоянием до и после последнего шага; телепорт (> 3 ед. за шаг) не «растягиваем»
       let rx = u.x, ry = u.y, rz = u.z, rr = u.rot;
       if (al < 1) {
@@ -1826,6 +1888,7 @@ export class Game {
         _q.setFromAxisAngle(_yAxis, u.rot).invert(); u.bar.quaternion.copy(cam.quaternion).premultiply(_q);
       }
       if (u.kind === 'leshy' && u.parts.glow) (u.parts.glow as THREE.PointLight).intensity = 0.5 + (1 - this.lightLevel) * 1.5;
+     } catch (e) { this.unitVisFail(u, e); }
     }
     perf.add(S.Units, tU);
     this.dynNow = dyn;

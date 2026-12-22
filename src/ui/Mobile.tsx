@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SaveDot } from './SaveDot';
 import type { Game } from '../game/game';
 import { BDEFS, BUILD_ORDER, CAT_NAME, RES_LIST, SEASONS, type BCat, type Res } from '../game/defs';
 import { useGame, CostRow, ResIcon, fmtRate } from './common';
@@ -66,7 +67,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
       {/* ---------- верх ---------- */}
       <div className="absolute top-0 inset-x-0 p-1.5 flex flex-col gap-1.5" style={{ paddingTop: 'max(6px, env(safe-area-inset-top))', paddingLeft: 'max(6px, env(safe-area-inset-left))', paddingRight: 'max(6px, env(safe-area-inset-right))' }}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button className={`${box} h-11 w-11 flex items-center justify-center`} onClick={onMenu} aria-label={_t('Меню')}><Menu size={22} /></button>
+          <button className={`${box} h-11 w-11 flex items-center justify-center relative`} onClick={onMenu} aria-label={_t('Меню')}><Menu size={22} /><SaveDot /></button>
           <div className={`${box} h-11 flex items-center gap-1.5 px-2.5`}>
             <SI size={20} color={SEASON_COLOR[g.season]} />
             <div className="leading-none">

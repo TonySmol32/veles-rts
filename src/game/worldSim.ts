@@ -17,7 +17,7 @@
    ===================================================================== */
 import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
 import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
-import { key, readMeta, readSave, type SaveMeta } from './saveStore';
+import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
 import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
 import { _t } from '../i18n';
 
@@ -195,11 +195,9 @@ function closeDoc(d: Doc): void {
   m.res = Object.fromEntries(RES_LIST.map(r => [r.id, Math.round(v.res[r.id])]));
   m.pop = v.pop; m.army = armyTotal(v.army); m.armyBy = { ...v.army }; m.housing = v.housing;
   if (v.eco) m.eco = v.eco;
-  try { localStorage.setItem(key(d.sid, 'meta'), JSON.stringify(m)); } catch { /* ignore */ }
-  if (d.save) {
-    d.save.res = { ...d.save.res, ...m.res };
-    try { localStorage.setItem(key(d.sid, 'data'), JSON.stringify(d.save)); } catch (e) { console.warn('world save failed', e); }
-  }
+  // meta и тело пишутся одной операцией через общее хранилище (двойной буфер, указатель последним); тело — только если оно было прочитано
+  const json = d.save ? (() => { d.save.res = { ...d.save.res, ...m.res }; try { return JSON.stringify(d.save); } catch (e) { console.warn('world save failed', e); return null; } })() : null;
+  void commitSave(d.sid, m, json).then(r => { if (!r.ok) console.warn('world save failed', r.error); });
 }
 
 const rnd = () => Math.random();

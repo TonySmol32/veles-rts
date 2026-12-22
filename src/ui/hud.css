@@ -347,3 +347,7 @@
 .hud-season { transition: filter .15s; }
 .hud-season:hover { filter: brightness(1.12); }
 .hud-season.ov-on .medal { box-shadow: 0 0 0 1px rgba(10, 6, 3, .9), 0 0 12px rgba(231, 185, 101, .6), inset 0 0 0 1px rgba(0, 0, 0, .65), inset 0 0 12px rgba(0, 0, 0, .6); }
+
+/* красная точка на кнопке меню: автосохранение не удалось (ui/SaveDot.tsx) */
+.save-dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #e5322d; box-shadow: 0 0 0 2px rgba(0, 0, 0, .65), 0 0 8px #ff4a40; pointer-events: none; animation: save-dot-pulse 1.6s ease-in-out infinite; }
+@keyframes save-dot-pulse { 50% { transform: scale(1.25); } }

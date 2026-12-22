@@ -10,7 +10,7 @@ import { sfx } from '../game/sfx';
 import { Trash2 } from 'lucide-react';
 // только хранилище (без движка): главное меню остаётся лёгким, пока код игры не загружен
 import { hasMapProgress } from '../game/mapState';
-import { latestSaveId, readMeta, listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, slotIds, type SaveMeta } from '../game/saveStore';
+import { latestSaveId, readMeta, listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, CRASH_ID, slotIds, type SaveMeta } from '../game/saveStore';
 import type { SaveResult } from '../game/save';
 import { SandboxPicker } from './SandboxPicker';
 import type { SbMap } from '../game/sandboxInfo';
@@ -204,24 +204,27 @@ function CreditsModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function SlotInfo({ m, label, auto }: { m: SaveMeta; label: string; auto?: boolean }) {
+function SlotInfo({ m, label, auto, tag }: { m: SaveMeta; label: string; auto?: boolean; tag?: string }) {
   const d = describeMeta(m);
   return (
     <>
       <div className="thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}>{!m.thumb && '◈'}</div>
-      <div className="info"><b>{label}{auto && <span className="tag">{_t('авто')}</span>}</b><div className="t">{d.title}</div><small>{d.stats}</small><small>{d.date}</small></div>
+      <div className="info"><b>{label}{auto && <span className="tag">{tag ?? _t('авто')}</span>}</b><div className="t">{d.title}</div><small>{d.stats}</small><small>{d.date}</small></div>
     </>
   );
 }
 
 /** Сохранение: пять ячеек; занятую можно перезаписать (с подтверждением) */
-function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: string) => SaveResult }) {
+function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: string) => SaveResult | Promise<SaveResult> }) {
   const [list, setList] = useState<SaveMeta[]>(() => listSaves());
   const [ask, setAsk] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
-  const doSave = (id: string) => {
-    setAsk(null);
-    const r = onSave(id);
+  const [busy, setBusy] = useState(false);
+  const doSave = async (id: string) => {
+    setAsk(null); setBusy(true);
+    let r: SaveResult;
+    try { r = await onSave(id); } catch { r = { ok: false, error: _t('Не удалось сохранить игру') }; }
+    setBusy(false);
     setMsg(r.ok ? { t: _t('✓ Игра сохранена в ячейку {0}', id) } : { t: r.error, err: true });
     setList(listSaves());
   };
@@ -235,8 +238,8 @@ function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: stri
             {m ? <SlotInfo m={m} label={_t('Ячейка {0}', id)} /> : <><div className="thumb">◈</div><div className="info"><b>{_t('Ячейка')} {id}</b><div className="t">{_t('Пусто')}</div></div></>}
             <div className="acts">
               {ask === id
-                ? <><span className="ask">{_t('Перезаписать?')}</span><button className="vm-cbtn sm" onClick={() => doSave(id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
-                : <button className="vm-cbtn sm" onClick={() => (m ? setAsk(id) : doSave(id))}>{m ? _t('Перезаписать') : _t('Сохранить')}</button>}
+                ? <><span className="ask">{_t('Перезаписать?')}</span><button className="vm-cbtn sm" onClick={() => void doSave(id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
+                : <button className="vm-cbtn sm" disabled={busy} onClick={() => (m ? setAsk(id) : void doSave(id))}>{m ? _t('Перезаписать') : _t('Сохранить')}</button>}
             </div>
           </div>
         );
@@ -258,10 +261,10 @@ function LoadModal({ onClose, onLoad, confirmLoad }: { onClose: () => void; onLo
         <div className="vm-sv empty"><div className="thumb">◈</div><div className="info"><b>{_t('Сохранений пока нет')}</b><small>{_t('Сохраните игру через меню (Esc → «Сохранить игру»). При выходе игра сохраняется автоматически.')}</small></div></div>
       )}
       {list.map(m => {
-        const auto = m.id === AUTO_ID, mine = ask?.id === m.id;
+        const auto = m.id === AUTO_ID, crash = m.id === CRASH_ID, mine = ask?.id === m.id;
         return (
           <div key={m.id} className={`vm-sv ${auto ? 'auto' : ''}`}>
-            <SlotInfo m={m} label={auto ? _t('Автосохранение') : _t('Ячейка {0}', m.id)} auto={auto} />
+            <SlotInfo m={m} label={auto ? _t('Автосохранение') : crash ? _t('Аварийное сохранение') : _t('Ячейка {0}', m.id)} auto={auto || crash} tag={crash ? _t('сбой') : undefined} />
             <div className="acts">
               {mine && ask!.k === 'del' ? (
                 <><span className="ask">{_t('Удалить сохранение?')}</span><button className="vm-cbtn sm danger" onClick={() => del(m.id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
@@ -300,11 +303,12 @@ export interface MainMenuProps {
   /** загрузить сохранение по id (в игре — с перезагрузкой страницы) */
   onLoad: (id: string) => void;
   /** сохранить партию в ячейку (есть только в игре) */
-  onSave?: (id: string) => SaveResult;
+  onSave?: (id: string) => SaveResult | Promise<SaveResult>;
   /** вернуться на карту мира (есть только в игре, когда поселение привязано к карте) */
   onMap?: () => void;
   /** игрок выходит — сохранить автосохранение */
-  onQuit?: () => void;
+  /** автосохранение перед выходом; запись асинхронна — перезагрузку и закрытие делаем после её завершения */
+  onQuit?: () => void | Promise<unknown>;
   /** весь прогресс удалён, а партия идёт — начать заново */
   onWipe?: () => void;
   /** запустить песочницу на выбранной карте (есть только в главном меню) */
@@ -381,17 +385,17 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
     void confirmDialog({
       title: _t('Сменить язык?'), yes: _t('Перезагрузить'),
       text: _t('Игра будет сохранена, а страница перезагружена, чтобы применить язык. Продолжить?'),
-    }).then(ok => {
+    }).then(async ok => {
       if (!ok) return;
       updateSettings({ lang: l });
-      onQuit?.(); // автосохранение
+      try { await onQuit?.(); } catch { /* автосохранение — по возможности */ }
       const id = latestSaveId(), m = id ? readMeta(id) : null;
       if (id && m && Date.now() - m.ts < 20000) onLoad(id);
       else note(_t('Язык изменится после перезапуска игры'));
     });
   };
 
-  const exit = () => { onQuit?.(); setModal('bye'); try { window.close(); } catch { /* ignore */ } };
+  const exit = () => { void Promise.resolve(onQuit?.()).catch(() => undefined).then(() => { setModal('bye'); try { window.close(); } catch { /* ignore */ } }); };
   const doWipe = () => { clearAllSaves(); setModal(null); if (started) onWipe?.(); else note(_t('Прогресс удалён')); };
 
   return (
