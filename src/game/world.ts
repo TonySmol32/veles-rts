@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN } from './defs';
+import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, S1_DEN, S1_BEAR } from './defs';
 import { clamp, dist, fbm, lerp, rng, smooth } from './util';
 import { add, boxG, cylG, sphG, coneG, M, cm } from './models';
 import {
@@ -1229,6 +1229,8 @@ export class World {
         [[132, 48], [139, 64], [146, 50]].forEach(([x, z]) => place('iron', x, z));
         [[134, 58], [145, 62], [60, 18], [72, 12], [62, 94], [72, 102], [36, 22], [38, 92], [100, 24]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
         [[68, 22], [60, 100]].forEach(([x, z]) => place('iron', x, z));
+      } else if (MAPCFG.free) { // Первый Град: в окрестных лесах немного камня (три россыпи), железа нет совсем. Добавлены в конец — номера прежних россыпей не меняются
+        [[60, 18], [62, 94], [38, 92]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
       }
       return;
     }
@@ -1370,14 +1372,14 @@ export class World {
   /* ---------- особые места ---------- */
   genSpecials() {
     const P = this.props;
-    const sbg = MAPCFG.sandbox === 'grad', DEN = sbg ? SB_GRAD_DEN : { x: 92, z: 86 }; // песочница: логова стоят в лесах карты Первого Града
+    const sbg = MAPCFG.sandbox === 'grad', s1 = MAPCFG.free && !MAPCFG.sandbox, DEN = sbg ? SB_GRAD_DEN : s1 ? S1_DEN : { x: 92, z: 86 }, BEAR = s1 ? S1_BEAR : { x: 94, z: 16 }; // песочница: логова стоят в лесах карты Первого Града
     const at = (o: THREE.Object3D, x: number, z: number, dy = 0) => { o.position.set(x, this.heightAt(x, z) + dy, z); P.add(o); return o; };
     // логово волков
     { const g = new THREE.Group(); for (let i = 0; i < 7; i++) { const a = i * 0.9; add(g, rockGeo(i), cm(0x6a6a70), Math.cos(a) * 2.5, 0.6, Math.sin(a) * 2.5 + 1, i, i, 0).scale.set(1.3, 1.1, 1.3); } add(g, boxG(2.4, 1.6, 1.5), cm(0x120e0c), 0, 0.8, -0.2);
       for (let i = 0; i < 5; i++) add(g, boxG(0.5, 0.08, 0.08), M.white, (i - 2) * 0.5, 0.1, 2.8 + (i % 2), 0, i, 0);
       add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3); at(g, DEN.x, DEN.z); this.specials.wolfDen = g; }
     // пещера медведя
-    { const g = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = i * 1.0; add(g, rockGeo(i + 20), cm(0x77706a), Math.cos(a) * 2.4, 0.8, Math.sin(a) * 2 + 0.6, i, i, 0).scale.set(1.5, 1.4, 1.4); } add(g, boxG(2.0, 1.8, 1.4), cm(0x0e0a08), 0, 0.9, 0); at(g, 94, 16); this.specials.bearCave = g; }
+    { const g = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = i * 1.0; add(g, rockGeo(i + 20), cm(0x77706a), Math.cos(a) * 2.4, 0.8, Math.sin(a) * 2 + 0.6, i, i, 0).scale.set(1.5, 1.4, 1.4); } add(g, boxG(2.0, 1.8, 1.4), cm(0x0e0a08), 0, 0.9, 0); at(g, BEAR.x, BEAR.z); this.specials.bearCave = g; }
     // священная роща Хозяина Рощи
     { const g = new THREE.Group();
       for (let i = 0; i < 11; i++) { const a = i * 6.28 / 11; const h = 1.4 + (i % 3) * 0.4; add(g, boxG(0.7, h, 0.5), cm(0x9aa49a), Math.cos(a) * 6.5, h / 2, Math.sin(a) * 6.5, 0, -a, (i % 2 - 0.5) * 0.1); add(g, boxG(0.3, 0.08, 0.1), M.rune, Math.cos(a) * 6.2, h * 0.7, Math.sin(a) * 6.2, 0, -a, 0); }
@@ -1402,7 +1404,7 @@ export class World {
     for (let i = 0; i < 14; i++) { const x = 104 + (i * 7.3) % 36, z = 80 + (i * 5.1) % 24; if (this.zoneAt(x, z) !== 5 || this.heightAt(x, z) < 0.2) continue; const p = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.4, 9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.2, transparent: true, opacity: 0.85 })); p.position.set(x, this.heightAt(x, z) + 0.03, z); P.add(p); }
     // рябь на воде (рыба) — тонкие мелкие кольца, бледные и прозрачные. Кольцо растёт максимум до ≈3.7 своих радиусов, и на всей этой площади
     // дно должно быть заметно глубже уреза (с запасом на накат волны): рябь остаётся на воде и не заходит на берег.
-    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = sbg && (k === 'wolfDen'); // логова, роща, лагерь и капище основной карты в обучении не нужны
+    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = sbg && (k === 'wolfDen'); // (в Первом Граде логово и берлога появляются, когда открываются окрестные земли — game/s1lands.ts) // логова, роща, лагерь и капище основной карты в обучении не нужны
     let rn = 0;
     for (let i = 0; i < 2500 && rn < 14; i++) {
       const x = 4 + Math.random() * 60, z = 70 + Math.random() * 38;

@@ -1,0 +1,398 @@
+diff --git "a/README-\320\230\320\241\320\237\320\240\320\220\320\222\320\233\320\225\320\235\320\230\320\257-8.md" "b/README-\320\230\320\241\320\237\320\240\320\220\320\222\320\233\320\225\320\235\320\230\320\257-8.md"
+new file mode 100644
+index 0000000..b9865e4
+--- /dev/null
++++ "b/README-\320\230\320\241\320\237\320\240\320\220\320\222\320\233\320\225\320\235\320\230\320\257-8.md"
+@@ -0,0 +1,21 @@
++# Велес — правки: окрестные земли Первого Града, «ресурс иссяк»
++
++## Первый Град после совета деревень (`game/s1lands.ts`, `defs.S1_ZONES`)
++- Когда игрок возвращается с карты мира после совета деревень (тот же момент, когда крестьянин говорит «Люди с побережья», `story.showFirstCityIntro`),
++  окрестные леса открываются для захвата: барьер на лесу снимается, туман войны работает как в обычной игре (районы надо разведать), флаг `g.flags.s1Open`.
++- Что в этих землях:
++  - **много леса** (все 7 лесных районов, до 5–6 мест под постройки, цена захвата 30–50 серебра);
++  - **волки** — стая из 5 в юго-восточном бору (район 6, видно логово), **медведь** — в северо-восточном (район 5, видна берлога). Оба района помечены `needsClear`: сначала звери, потом захват;
++  - **немного камня** — три россыпи (`world.genNodes`, добавлены в конец списка: номера прежних россыпей не меняются, старые сохранения совместимы);
++  - **железа нет**, **дичи в лесах нет** (охотничьи угодья в лесах не построить, олени не появляются), **цветущих лугов нет** (пасеку в лесу не поставить), **разбойников нет**.
++- Звери создаются один раз (`openFirstCityLands(g, true)`); при загрузке сохранения (`save.applySave`) только снимается барьер — сами звери лежат в сохранении.
++- Генерация деревьев не менялась (`GEN_VER` прежний): сохранения Первого Града остаются в силе.
++
++## Реплика «ресурс иссяк» (`story.checkDepletion`, события `depletedWood / depletedStone / depletedIron`)
++- Срабатывает, если на **наших** землях не осталось ни одного дерева / россыпи камня / жилы железа, а добывающая постройка (лесопилка / каменоломня / рудник) уже стоит.
++- Говорит крестьянин (один раз, пока ресурс снова не появится — например, после захвата новых земель; тогда при следующем истощении скажет опять). Не перебивает другие диалоги и кат-сцены.
++- Что он советует:
++  - **есть рынок** — купить на рынке (и попросить у соседей, если у них есть хотя бы 20 единиц);
++  - **рынка нет** — только просить у соседей (если у них есть);
++  - в обоих случаях — **занять земли, где этот ресурс ещё есть** (если такие доступны для захвата).
++- Кнопки: «Попросим у соседей» (окно «Вернуться на карту?»), «Купим на рынке» (подсказка про значок ресурса), «Поищем новые земли». Запись попадает в дневник.
+diff --git a/src/game/defs.ts b/src/game/defs.ts
+index f42e366..d19c402 100644
+--- a/src/game/defs.ts
++++ b/src/game/defs.ts
+@@ -226,6 +226,25 @@ export const TUT_ZONES: ZoneDef[] = [
+   tz(7, 'forestNW', _t('Прибрежная чаща (север)'), 34, 12, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
+   tz(8, 'forestSW', _t('Прибрежная чаща (юг)'), 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
+ ];
++/* ---------- Первый Град после возвращения с совета деревень ----------
++   Та же карта, что и в обучении, но окрестные леса уже можно занимать (g.flags.s1Open — см. game/s1lands.ts).
++   Что в этих землях: леса — много дерева; немного камня (три россыпи); железа нет; дичи в лесах нет; цветущих лугов под пасеку нет;
++   разбойников нет; в юго-восточном бору живёт волчья стая, в северо-восточном — медведь (оба района надо сначала очистить). */
++export const S1_DEN = { x: 108, z: 94 };
++export const S1_BEAR = { x: 106, z: 20 };
++export const S1_ZONES: ZoneDef[] = TUT_ZONES.map(z => {
++  const forest = (o: Partial<ZoneDef>): ZoneDef => ({ ...z, ...o });
++  switch (z.id) {
++    case 2: return forest({ slots: 6, cost: 30, desc: _t('Густой северный лес. Много дерева, в глубине — небольшая россыпь камня. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева'), _t('Немного камня')] });
++    case 3: return forest({ slots: 6, cost: 30, desc: _t('Густой южный лес. Много дерева, в глубине — небольшая россыпь камня. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева'), _t('Немного камня')] });
++    case 4: return forest({ slots: 6, cost: 40, desc: _t('Дремучий бор на востоке: только лес да лес. Железа здесь нет, дичи тоже.'), threat: _t('Тихо'), features: [_t('Много дерева')] });
++    case 5: return forest({ slots: 5, cost: 50, needsClear: true, desc: _t('Глухой бор с медвежьей берлогой. Пока зверь жив, здесь не пройти. Дерева много, дичи нет.'), threat: _t('Медведь'), features: [_t('Много дерева'), _t('Медвежья берлога')] });
++    case 6: return forest({ slots: 5, cost: 50, needsClear: true, desc: _t('Тёмный бор с волчьим логовом. Пока стая жива, занять эти земли нельзя. Дерева много, дичи нет.'), threat: _t('Волчья стая'), features: [_t('Много дерева'), _t('Волчье логово')] });
++    case 7: return forest({ slots: 5, cost: 30, desc: _t('Лес у северного берега: много дерева. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева')] });
++    case 8: return forest({ slots: 5, cost: 30, desc: _t('Лес у южного берега: много дерева и небольшая россыпь камня. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева'), _t('Немного камня')] });
++    default: return z;
++  }
++});
+ /* ---------- Песочница ----------
+    «grad» — карта Первого Града (побережье, поляна и лес вокруг), все районы открыты для захвата; в лесах — лагерь разбойников (район 5) и пещера волков (район 6).
+    «grove» — большая карта с рощей (Новая земля): те же районы, что в сюжетной игре, но без сюжета, только задачи. */
+@@ -252,7 +271,7 @@ export function enableSandbox(map: 'grad' | 'grove') {
+ }
+ 
+ /** подменить районы обучающими (вызывать до создания Game) */
+-export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }
++export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...(free ? S1_ZONES : TUT_ZONES)); }
+ 
+ /** Снимок большого мира, каким он был при загрузке модуля. Обстановка обучения подменяет ZONES
+  *  НА МЕСТЕ, поэтому, когда в том же окне потом играют обычное поселение (вход с карты земель
+diff --git a/src/game/game.ts b/src/game/game.ts
+index b36dd51..12da2fd 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -1199,7 +1199,7 @@ export class Game {
+     if (z.owner === 1) return _t('Уже ваша земля');
+     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
+     if (z.capUnit) return _t('Захват уже идёт');
+-    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
++    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox && !this.flags.s1Open) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
+     if (this.zoneLocked(zi)) return _t('Путь туда пока закрыт — эти земли откроются по ходу истории');
+     if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return MAPCFG.sandbox ? _t('Капище запечатано завесой') : _t('Путь дальше закрыт');
+     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
+@@ -1295,7 +1295,7 @@ export class Game {
+   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
+   updateFog(force = false) {
+     const f = this.world.fog;
+-    if (MAPCFG.tutorial && !MAPCFG.sandbox) { // в обучении (и в Первом Граде) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
++    if (MAPCFG.tutorial && !MAPCFG.sandbox && !this.flags.s1Open) { // в обучении (и в Первом Граде, пока окрестные леса не открыты — game/s1lands.ts) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
+       const zg = this.world.zoneGrid;
+       for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
+       f.refresh(force);
+diff --git a/src/game/journal.ts b/src/game/journal.ts
+index 0dffd54..2324eb2 100644
+--- a/src/game/journal.ts
++++ b/src/game/journal.ts
+@@ -82,6 +82,18 @@ export const JOURNAL_NOTES: Record<string, JournalNote> = {
+     kind: 'threat', title: _t('Набег разбойников'), closeOnPick: true, doneNote: _t('Ответ дан'),
+     meaning: _t('Кудеяр собрал всю шайку и идёт на град «{city}». Нужна дружина — или откуп, тогда придёт меньше разбойников.'),
+   },
++  depletedWood: {
++    kind: 'threat', title: _t('Не осталось дерева'), closeOnPick: true, doneNote: _t('Решение принято'),
++    meaning: _t('На землях града «{city}» кончилось дерево. Есть рынок — можно купить; можно попросить у соседей обозом по карте мира или занять земли, где ещё есть лес.'),
++  },
++  depletedStone: {
++    kind: 'threat', title: _t('Не осталось камня'), closeOnPick: true, doneNote: _t('Решение принято'),
++    meaning: _t('На землях града «{city}» кончился камень. Есть рынок — можно купить; можно попросить у соседей обозом по карте мира или занять земли, где ещё есть камень.'),
++  },
++  depletedIron: {
++    kind: 'threat', title: _t('Не осталось железа'), closeOnPick: true, doneNote: _t('Решение принято'),
++    meaning: _t('На землях града «{city}» иссякла железная руда. Есть рынок — можно купить; можно попросить у соседей обозом по карте мира или занять земли, где ещё есть руда.'),
++  },
+   councilTalk: {
+     kind: 'info', title: _t('Совет деревень'),
+     meaning: _t('С разбойниками одному граду «{city}» не справиться. Нужно выйти на глобальную карту и собрать совет деревень.'),
+diff --git a/src/game/s1lands.ts b/src/game/s1lands.ts
+new file mode 100644
+index 0000000..e279c3a
+--- /dev/null
++++ b/src/game/s1lands.ts
+@@ -0,0 +1,56 @@
++/* Первый Град: окрестные земли после возвращения с совета деревень.
++   Пока игрок не вернулся с карты мира, вокруг поляны стоит дремучий лес — пройти нельзя (tutorial.ts ставит на лес барьер, бит 4).
++   Когда крестьянин заговаривает о людях с побережья (story.showFirstCityIntro), леса открываются: их можно разведать и занять.
++   Что в этих землях (описание районов — defs.S1_ZONES): много леса, немного камня (три россыпи, world.genNodes), железа нет,
++   дичи в лесах нет, места под пасеку нет, разбойников нет; зато в юго-восточном бору — волчья стая, в северо-восточном — медведь.
++   Волки и медведь появляются ОДИН раз (fresh), при загрузке сохранения они приходят из самого сохранения — тогда открывается только проход. */
++import type { Game } from './game';
++import { MAPCFG, S1_BEAR, S1_DEN } from './defs';
++import { GW, GH } from './world';
++import { rng } from './util';
++import { _t } from '../i18n';
++
++const WOLVES = 5;
++
++/** Первый Град (не обучение и не песочница) */
++export const isFirstCity = () => MAPCFG.tutorial && MAPCFG.free && !MAPCFG.sandbox;
++
++/** расставить зверей в круге вокруг точки: только суша своего района и проходимое место */
++function scatter(g: Game, kind: string, team: 'enemy' | 'wild', n: number, cx: number, cz: number, rad: number, zone: number, r: () => number) {
++  for (let i = 0; i < n; i++) {
++    for (let k = 0; k < 40; k++) {
++      const a = r() * 6.28, rr = r() * rad, x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
++      if (g.world.heightAt(x, z) < 0.35 || g.world.zoneAt(x, z) !== zone || g.blockedFor(x, z, false)) continue;
++      const u = g.spawnUnit(kind, team, x, z); u.home = { x: cx, z: cz };
++      if (team === 'enemy') u.order = { type: 'guard' };
++      break;
++    }
++  }
++}
++
++/** у логова и берлоги стоят деревья — расчищаем пятачок (сохраняется как срубленные деревья) */
++function clearAround(g: Game, x: number, z: number, r: number) {
++  const w = g.world, sf = g.seasonF % 4;
++  for (const t of w.trees) if (t.amt > 0 && !t.prot && Math.hypot(t.x - x, t.z - z) < r) { t.amt = 0; w.updateTree(t, sf); }
++}
++
++/** Открыть окрестные земли Первого Града. fresh — первое открытие (появляются звери); false — загрузка сохранения (звери уже в сохранении). */
++export function openFirstCityLands(g: Game, fresh: boolean) {
++  if (!isFirstCity() || g.tut) return;
++  const w = g.world;
++  for (let i = 0; i < GW * GH; i++) if (w.landGrid[i] && w.zoneGrid[i] > 1) w.block[i] &= ~4; // лес больше не стена
++  g.flags.s1Open = true;
++  const den = w.specials.wolfDen, cave = w.specials.bearCave;
++  if (den) den.visible = true;
++  if (cave) cave.visible = true;
++  if (fresh) {
++    clearAround(g, S1_DEN.x, S1_DEN.z, 4.5);
++    clearAround(g, S1_BEAR.x, S1_BEAR.z, 4.2);
++    const r = rng(8841);
++    scatter(g, 'wolf', 'enemy', WOLVES, S1_DEN.x, S1_DEN.z, 7, 6, r); // волчья стая — юго-восточный бор (район 6)
++    scatter(g, 'bear', 'wild', 1, S1_BEAR.x, S1_BEAR.z, 3, 5, r);      // медведь — северо-восточный бор (район 5)
++    g.notify(_t('Окрестные леса открыты: их можно разведать и занять. Берегитесь волков и медведя!'), 'info', true);
++  }
++  g.updateFog(true);
++  g.emit();
++}
+diff --git a/src/game/save.ts b/src/game/save.ts
+index d5c1118..ad59399 100644
+--- a/src/game/save.ts
++++ b/src/game/save.ts
+@@ -9,6 +9,7 @@ import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
+ import { calendarOffset } from './worldSim';
+ import { SAVE_VERSION, GEN_VER, AUTO_ID, CRASH_ID, autosaveGuard, commitSave, readMeta, setSaveHealth, type SaveMeta } from './saveStore';
+ import { treeKey, treeIndex, worldHash } from './worldKeys';
++import { openFirstCityLands } from './s1lands';
+ import type { Tree } from './world';
+ import { logError } from './errors';
+ import { _t } from '../i18n';
+@@ -266,6 +267,7 @@ export function applySave(g: Game, d: SaveData): void {
+   }
+   g.zones.forEach((z, i) => { const id = d.zones[i]?.capUnit; if (id != null) z.capUnit = U.get(id) ?? null; });
+   g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
++  if (g.flags.s1Open) openFirstCityLands(g, false); // Первый Град: окрестные леса уже открыты — снимаем барьер (звери лежат в самом сохранении)
+   if (g.flags.woodFire && typeof g.flags.woodFire.x === 'number') spawnWoodFire(g, g.flags.woodFire.x, g.flags.woodFire.z); // костёр разбойников в лесу (вторая глава Новой земли)
+ 
+   // 6. мир: деревья, камни, завеса капища, туман войны
+diff --git a/src/game/story.ts b/src/game/story.ts
+index de40b06..7e34fba 100644
+--- a/src/game/story.ts
++++ b/src/game/story.ts
+@@ -4,6 +4,7 @@ import { liveOutlook } from './ecoSnapshot';
+ import { neighbors, readVState } from './worldSim';
+ import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, readMap, settlementName, writeMap } from './mapState';
+ import { Cutscene } from './cutscene';
++import { openFirstCityLands } from './s1lands';
+ import { spawnForestBandits } from './camp';
+ import { noticeDialog } from '../ui/dialog';
+ import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
+@@ -399,6 +400,7 @@ export function marketIntroEvent(g: Game): GameEvent {
+ export function showFirstCityIntro(g: Game) {
+   g0 = g;
+   if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().marketTip) return;
++  if (!g.flags.s1Open) openFirstCityLands(g, true); // вернулись с совета деревень: окрестные леса открыты для захвата (волки, медведь, немного камня — game/s1lands.ts)
+   if (g.flags.marketIntro) { // сохранение из прежней версии: разговор уже был — миссию включаем без повторного диалога
+     if (!g.flags.s1Mission && !g.events.some(e => e.id === 'marketIntro')) g.flags.s1Mission = true;
+     return;
+@@ -503,6 +505,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
+     case 'stoneTalk': return stoneEvent(g);
+     case 'councilTalk': return councilTalkEvent(g);
+     case 'cityGrows': return cityGrowsEvent(g);
++    case 'depletedWood': case 'depletedStone': case 'depletedIron': return depletedEvent(g, DEPL_BY_EVENT[id]);
+     case 'famine': return famineEvent(g);
+     case 'famineFarms': return famineFarmsEvent(g);
+     case 'helpEnough': return helpEnoughEvent(g);
+@@ -517,6 +520,7 @@ export function updateStory(g: Game, dt: number) {
+   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
+   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
+   checkFamine(g, dt); // «нам не выжить без еды» — во всех поселениях, кроме обучения и песочницы
++  checkDepletion(g, dt); // «рубить больше нечего»: дерево, камень или руда на наших землях кончились
+   if (g.tut) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
+   if (MAPCFG.tutorial) { updateFirstCity(g, dt); return; } // Первый Град: своя миссия (после совета деревень)
+   const s = (g as any).story as StoryState;
+@@ -754,6 +758,71 @@ function updateFirstCity(g: Game, dt: number) {
+   if (core && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
+ }
+ 
++/* ---------- ресурс иссяк: «рубить больше нечего» ---------- */
++type Depl = 'wood' | 'stone' | 'iron';
++/** какая постройка добывает ресурс и как он зовётся в речи */
++const DEPL: Record<Depl, { id: string; bld: string; name: () => string; intro: () => string }> = {
++  wood: { id: 'depletedWood', bld: 'sawmill', name: () => _t('дерево'), intro: () => _t('Беда, люд честной! Вокруг нашего града не осталось ни одного дерева: лесорубам рубить нечего, а без дерева ни избы не поставить, ни стену не возвести.') },
++  stone: { id: 'depletedStone', bld: 'quarry', name: () => _t('камень'), intro: () => _t('Беда, люд честной! Россыпи камня в наших землях выбраны подчистую: каменотёсам добывать больше нечего, а без камня крепкого дома не построить.') },
++  iron: { id: 'depletedIron', bld: 'mine', name: () => _t('железо'), intro: () => _t('Беда, люд честной! Железная руда в наших землях иссякла: рудокопам добывать больше нечего, а без железа нет ни оружия, ни добрых орудий.') },
++};
++const DEPL_BY_EVENT: Record<string, Depl> = { depletedWood: 'wood', depletedStone: 'stone', depletedIron: 'iron' };
++/** есть ли хоть одно дерево / жила этого ресурса на заданных землях (own: true — на наших, false — на ещё не занятых и доступных для захвата) */
++function resourceOn(g: Game, r: Depl, own: boolean): boolean {
++  const ok = (zi: number) => {
++    const z = g.zones[zi]; if (!z) return false;
++    if (own) return z.owner === 1;
++    if (z.owner === 1 || g.zoneLocked(zi)) return false;
++    if (MAPCFG.tutorial && !g.flags.s1Open && zi > 1) return false; // Первый Град: леса ещё закрыты
++    if (!MAPCFG.tutorial && zi === 8 && !g.flags.shrineUnlocked) return false;
++    return true;
++  };
++  if (r === 'wood') { for (const t of g.world.trees) if (t.amt > 0 && !t.prot && ok(t.zone)) return true; return false; }
++  for (const n of g.world.nodes) if (n.kind === r && n.amt > 0 && ok(n.zone)) return true;
++  return false;
++}
++const hasMarketBuilt = (g: Game) => g.buildings.some(b => b.type === 'market' && b.done && !b.dead);
++/** у кого-то из соседей есть чем поделиться (хотя бы 20 единиц) */
++function neighborHas(g: Game, r: Depl): boolean {
++  return !!g.sid && neighbors(g.sid).some(n => (readVState(n)?.res[r] ?? 0) >= 20);
++}
++/** Речь о том, что ресурс на наших землях кончился. Что посоветовать — зависит от града:
++ *   • есть рынок — купить на рынке (и просить у соседей, если у них есть);
++ *   • рынка нет — только просить у соседей;
++ *   • и в обоих случаях — занять новые земли, где этот ресурс ещё есть. */
++function depletedEvent(g: Game, r: Depl): GameEvent {
++  const d = DEPL[r], name = d.name();
++  const market = hasMarketBuilt(g), ask = neighborHas(g, r), lands = resourceOn(g, r, false);
++  let text = d.intro() + ' ';
++  if (market && ask) text += _t('Выход у нас такой: попросить {0} у соседей — обоз придёт по карте мира, — либо купить на рынке за серебро.', name);
++  else if (market) text += _t('Выход у нас такой: купить {0} на рынке за серебро.', name);
++  else if (ask) text += _t('Остаётся одно: попросить {0} у соседей — обоз придёт по карте мира.', name);
++  else if (!lands) text += _t('Худо наше дело: просить не у кого, а своего больше нет. Будем беречь, что осталось.');
++  if (lands) text += (market || ask ? ' ' : '') + _t('А ещё можно занять новые земли, где этого добра вдоволь.');
++  const options: EvOption[] = [];
++  if (ask) options.push({ label: _t('Попросим у соседей'), sub: _t('Окно «Земли» → «На карту мира» → «Передача»: отправьте обоз с ресурсом «{0}» из соседнего града.', name), act: () => { if (g.sid && g.started) { g.mapPrompt = true; g.emit(); } } });
++  if (market) options.push({ label: _t('Купим на рынке'), sub: _t('Нажмите на значок «{0}» на верхней панели: в окне ресурса можно купить за серебро.', name), act: () => g.notify(_t('Купить {0} можно на рынке: нажмите на значок ресурса на верхней панели.', name), 'info', true) });
++  if (lands) options.push({ label: _t('Поищем новые земли'), sub: _t('Окно «Земли»: займите район рядом с вашими, где ещё осталось {0}.', name), act: () => g.notify(_t('Откройте окно «Земли» и займите район, где ещё осталось {0}.', name), 'info', true) });
++  if (!options.length) options.push({ label: _t('Понятно'), act: () => g.notify(_t('Ресурс «{0}» на наших землях иссяк.', name), 'warn') });
++  return { id: d.id, title: _t('Ресурс иссяк'), icon: r === 'wood' ? '🪵' : r === 'stone' ? '🪨' : '⛏️', kind: 'bad', who: 'peasant', options, text };
++}
++/** Раз в несколько секунд: на наших землях не осталось ни деревьев, ни камня, ни руды, а добывающая постройка уже стоит — крестьянин говорит об этом (один раз, пока ресурс снова не появится). */
++function checkDepletion(g: Game, dt: number) {
++  if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
++  const f = g.flags; f._dpT = (f._dpT ?? 0) + dt;
++  if (f._dpT < 5) return;
++  f._dpT = 0;
++  const told: Record<string, boolean> = (f.deplTold ??= {});
++  for (const r of ['wood', 'stone', 'iron'] as Depl[]) {
++    const working = g.buildings.some(b => b.type === DEPL[r].bld && b.done && !b.dead);
++    if (!working || resourceOn(g, r, true)) { if (told[r] && working) told[r] = false; continue; } // ресурс снова есть (заняли новые земли) — в следующий раз скажем опять
++    if (told[r]) continue;
++    if (g.cut?.active || g.events.some(e => e.who)) return; // кто-то говорит — подождём
++    told[r] = true; g0 = g; pushEvent(g, depletedEvent(g, r));
++    return; // за раз — одна речь
++  }
++}
++
+ /* ---------- голод: «без еды нам не выжить» ---------- */
+ /** Что говорит крестьянин, зависит от времени года. Осенью и зимой запасать еду уже поздно — остаётся просить помощи у соседей (famineEvent).
+  *  Весной и летом ещё можно успеть вырастить хлеб: крестьянин говорит, что зиму мы не переживём, и зовёт строить фермы (famineFarmsEvent). */
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 86b8922..cef604a 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -1,6 +1,6 @@
+ import * as THREE from 'three';
+ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+-import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN } from './defs';
++import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, S1_DEN, S1_BEAR } from './defs';
+ import { clamp, dist, fbm, lerp, rng, smooth } from './util';
+ import { add, boxG, cylG, sphG, coneG, M, cm } from './models';
+ import {
+@@ -1229,6 +1229,8 @@ export class World {
+         [[132, 48], [139, 64], [146, 50]].forEach(([x, z]) => place('iron', x, z));
+         [[134, 58], [145, 62], [60, 18], [72, 12], [62, 94], [72, 102], [36, 22], [38, 92], [100, 24]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
+         [[68, 22], [60, 100]].forEach(([x, z]) => place('iron', x, z));
++      } else if (MAPCFG.free) { // Первый Град: в окрестных лесах немного камня (три россыпи), железа нет совсем. Добавлены в конец — номера прежних россыпей не меняются
++        [[60, 18], [62, 94], [38, 92]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
+       }
+       return;
+     }
+@@ -1370,14 +1372,14 @@ export class World {
+   /* ---------- особые места ---------- */
+   genSpecials() {
+     const P = this.props;
+-    const sbg = MAPCFG.sandbox === 'grad', DEN = sbg ? SB_GRAD_DEN : { x: 92, z: 86 }; // песочница: логова стоят в лесах карты Первого Града
++    const sbg = MAPCFG.sandbox === 'grad', s1 = MAPCFG.free && !MAPCFG.sandbox, DEN = sbg ? SB_GRAD_DEN : s1 ? S1_DEN : { x: 92, z: 86 }, BEAR = s1 ? S1_BEAR : { x: 94, z: 16 }; // песочница: логова стоят в лесах карты Первого Града
+     const at = (o: THREE.Object3D, x: number, z: number, dy = 0) => { o.position.set(x, this.heightAt(x, z) + dy, z); P.add(o); return o; };
+     // логово волков
+     { const g = new THREE.Group(); for (let i = 0; i < 7; i++) { const a = i * 0.9; add(g, rockGeo(i), cm(0x6a6a70), Math.cos(a) * 2.5, 0.6, Math.sin(a) * 2.5 + 1, i, i, 0).scale.set(1.3, 1.1, 1.3); } add(g, boxG(2.4, 1.6, 1.5), cm(0x120e0c), 0, 0.8, -0.2);
+       for (let i = 0; i < 5; i++) add(g, boxG(0.5, 0.08, 0.08), M.white, (i - 2) * 0.5, 0.1, 2.8 + (i % 2), 0, i, 0);
+       add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3); at(g, DEN.x, DEN.z); this.specials.wolfDen = g; }
+     // пещера медведя
+-    { const g = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = i * 1.0; add(g, rockGeo(i + 20), cm(0x77706a), Math.cos(a) * 2.4, 0.8, Math.sin(a) * 2 + 0.6, i, i, 0).scale.set(1.5, 1.4, 1.4); } add(g, boxG(2.0, 1.8, 1.4), cm(0x0e0a08), 0, 0.9, 0); at(g, 94, 16); this.specials.bearCave = g; }
++    { const g = new THREE.Group(); for (let i = 0; i < 6; i++) { const a = i * 1.0; add(g, rockGeo(i + 20), cm(0x77706a), Math.cos(a) * 2.4, 0.8, Math.sin(a) * 2 + 0.6, i, i, 0).scale.set(1.5, 1.4, 1.4); } add(g, boxG(2.0, 1.8, 1.4), cm(0x0e0a08), 0, 0.9, 0); at(g, BEAR.x, BEAR.z); this.specials.bearCave = g; }
+     // священная роща Хозяина Рощи
+     { const g = new THREE.Group();
+       for (let i = 0; i < 11; i++) { const a = i * 6.28 / 11; const h = 1.4 + (i % 3) * 0.4; add(g, boxG(0.7, h, 0.5), cm(0x9aa49a), Math.cos(a) * 6.5, h / 2, Math.sin(a) * 6.5, 0, -a, (i % 2 - 0.5) * 0.1); add(g, boxG(0.3, 0.08, 0.1), M.rune, Math.cos(a) * 6.2, h * 0.7, Math.sin(a) * 6.2, 0, -a, 0); }
+@@ -1402,7 +1404,7 @@ export class World {
+     for (let i = 0; i < 14; i++) { const x = 104 + (i * 7.3) % 36, z = 80 + (i * 5.1) % 24; if (this.zoneAt(x, z) !== 5 || this.heightAt(x, z) < 0.2) continue; const p = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.4, 9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.2, transparent: true, opacity: 0.85 })); p.position.set(x, this.heightAt(x, z) + 0.03, z); P.add(p); }
+     // рябь на воде (рыба) — тонкие мелкие кольца, бледные и прозрачные. Кольцо растёт максимум до ≈3.7 своих радиусов, и на всей этой площади
+     // дно должно быть заметно глубже уреза (с запасом на накат волны): рябь остаётся на воде и не заходит на берег.
+-    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = sbg && (k === 'wolfDen'); // логова, роща, лагерь и капище основной карты в обучении не нужны
++    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = sbg && (k === 'wolfDen'); // (в Первом Граде логово и берлога появляются, когда открываются окрестные земли — game/s1lands.ts) // логова, роща, лагерь и капище основной карты в обучении не нужны
+     let rn = 0;
+     for (let i = 0; i < 2500 && rn < 14; i++) {
+       const x = 4 + Math.random() * 60, z = 70 + Math.random() * 38;
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 38a2c0a..8ebd96a 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1803,5 +1803,42 @@
+  "Разбойники сожгли пасеку до основания! Спасать и чинить здесь больше нечего.": "The bandits burned the apiary to the ground! There is nothing left to save or repair.",
+  "Пожар не потушен: пасека сгорела до основания": "The fire was not put out: the apiary burned to the ground",
+  "Пасеку чинить не нужно: от неё ничего не осталось": "No need to repair the apiary: nothing is left of it",
+- "Сожгли пасеку до основания, душегубы — одни головешки остались! Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.": "They burned the apiary to the ground, the cutthroats — only charred logs are left! We have to figure out what to do next. With these bandits around, there will be no life for us here."
+-}
++ "Сожгли пасеку до основания, душегубы — одни головешки остались! Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.": "They burned the apiary to the ground, the cutthroats — only charred logs are left! We have to figure out what to do next. With these bandits around, there will be no life for us here.",
++ "Густой северный лес. Много дерева, в глубине — небольшая россыпь камня. Дичи здесь нет.": "Dense northern forest. Plenty of timber and a small scatter of stone deep within. No game here.",
++ "Густой южный лес. Много дерева, в глубине — небольшая россыпь камня. Дичи здесь нет.": "Dense southern forest. Plenty of timber and a small scatter of stone deep within. No game here.",
++ "Дремучий бор на востоке: только лес да лес. Железа здесь нет, дичи тоже.": "A primeval pine forest to the east: nothing but trees. No iron here, and no game either.",
++ "Глухой бор с медвежьей берлогой. Пока зверь жив, здесь не пройти. Дерева много, дичи нет.": "A remote pine forest with a bear's den. While the beast lives, none can pass. Plenty of timber, no game.",
++ "Тёмный бор с волчьим логовом. Пока стая жива, занять эти земли нельзя. Дерева много, дичи нет.": "A dark pine forest with a wolf den. These lands cannot be claimed while the pack lives. Plenty of timber, no game.",
++ "Лес у северного берега: много дерева. Дичи здесь нет.": "A forest by the northern shore: plenty of timber. No game here.",
++ "Лес у южного берега: много дерева и небольшая россыпь камня. Дичи здесь нет.": "A forest by the southern shore: plenty of timber and a small scatter of stone. No game here.",
++ "Немного камня": "A little stone",
++ "Медвежья берлога": "Bear's den",
++ "Окрестные леса открыты: их можно разведать и занять. Берегитесь волков и медведя!": "The surrounding forests are open: you can scout and claim them. Beware of the wolves and the bear!",
++ "дерево": "timber",
++ "камень": "stone",
++ "железо": "iron",
++ "Беда, люд честной! Вокруг нашего града не осталось ни одного дерева: лесорубам рубить нечего, а без дерева ни избы не поставить, ни стену не возвести.": "Trouble, good folk! Not a single tree is left around our town: the woodcutters have nothing to fell, and without timber we can raise neither a hut nor a wall.",
++ "Беда, люд честной! Россыпи камня в наших землях выбраны подчистую: каменотёсам добывать больше нечего, а без камня крепкого дома не построить.": "Trouble, good folk! The stone deposits in our lands are picked clean: the masons have nothing left to quarry, and without stone we cannot build a sturdy house.",
++ "Беда, люд честной! Железная руда в наших землях иссякла: рудокопам добывать больше нечего, а без железа нет ни оружия, ни добрых орудий.": "Trouble, good folk! The iron ore in our lands has run dry: the miners have nothing left to dig, and without iron there are neither weapons nor good tools.",
++ "Выход у нас такой: попросить {0} у соседей — обоз придёт по карте мира, — либо купить на рынке за серебро.": "Here is what we can do: ask our neighbours for {0} — a convoy will come across the world map — or buy it at the market for silver.",
++ "Выход у нас такой: купить {0} на рынке за серебро.": "Here is what we can do: buy {0} at the market for silver.",
++ "Остаётся одно: попросить {0} у соседей — обоз придёт по карте мира.": "Only one thing is left: ask our neighbours for {0} — a convoy will come across the world map.",
++ "Худо наше дело: просить не у кого, а своего больше нет. Будем беречь, что осталось.": "Our situation is dire: there is no one to ask, and we have none of our own. We shall save what is left.",
++ "А ещё можно занять новые земли, где этого добра вдоволь.": "Or we could claim new lands where there is plenty of it.",
++ "Попросим у соседей": "Ask the neighbours",
++ "Окно «Земли» → «На карту мира» → «Передача»: отправьте обоз с ресурсом «{0}» из соседнего града.": "«Lands» window → «To the world map» → «Transfer»: send a convoy with «{0}» from the neighbouring town.",
++ "Купим на рынке": "Buy at the market",
++ "Нажмите на значок «{0}» на верхней панели: в окне ресурса можно купить за серебро.": "Click the «{0}» icon on the top bar: the resource window lets you buy it for silver.",
++ "Купить {0} можно на рынке: нажмите на значок ресурса на верхней панели.": "You can buy {0} at the market: click the resource icon on the top bar.",
++ "Поищем новые земли": "Look for new lands",
++ "Окно «Земли»: займите район рядом с вашими, где ещё осталось {0}.": "«Lands» window: claim a district next to yours where some {0} is still left.",
++ "Откройте окно «Земли» и займите район, где ещё осталось {0}.": "Open the «Lands» window and claim a district where some {0} is still left.",
++ "Ресурс «{0}» на наших землях иссяк.": "The resource «{0}» has run out on our lands.",
++ "Ресурс иссяк": "Resource depleted",
++ "Не осталось дерева": "Out of timber",
++ "Не осталось камня": "Out of stone",
++ "Не осталось железа": "Out of iron",
++ "На землях града «{city}» кончилось дерево. Есть рынок — можно купить; можно попросить у соседей обозом по карте мира или занять земли, где ещё есть лес.": "The timber on the lands of «{city}» has run out. With a market you can buy it; you can also ask neighbours for a convoy across the world map, or claim lands where forest remains.",
++ "На землях града «{city}» кончился камень. Есть рынок — можно купить; можно попросить у соседей обозом по карте мира или занять земли, где ещё есть камень.": "The stone on the lands of «{city}» has run out. With a market you can buy it; you can also ask neighbours for a convoy across the world map, or claim lands where stone remains.",
++ "На землях града «{city}» иссякла железная руда. Есть рынок — можно купить; можно попросить у соседей обозом по карте мира или занять земли, где ещё есть руда.": "The iron ore on the lands of «{city}» has run dry. With a market you can buy it; you can also ask neighbours for a convoy across the world map, or claim lands where ore remains."
++}
+\ No newline at end of file

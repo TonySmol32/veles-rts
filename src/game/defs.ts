@@ -226,6 +226,25 @@ export const TUT_ZONES: ZoneDef[] = [
   tz(7, 'forestNW', _t('Прибрежная чаща (север)'), 34, 12, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
   tz(8, 'forestSW', _t('Прибрежная чаща (юг)'), 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed' }),
 ];
+/* ---------- Первый Град после возвращения с совета деревень ----------
+   Та же карта, что и в обучении, но окрестные леса уже можно занимать (g.flags.s1Open — см. game/s1lands.ts).
+   Что в этих землях: леса — много дерева; немного камня (три россыпи); железа нет; дичи в лесах нет; цветущих лугов под пасеку нет;
+   разбойников нет; в юго-восточном бору живёт волчья стая, в северо-восточном — медведь (оба района надо сначала очистить). */
+export const S1_DEN = { x: 108, z: 94 };
+export const S1_BEAR = { x: 106, z: 20 };
+export const S1_ZONES: ZoneDef[] = TUT_ZONES.map(z => {
+  const forest = (o: Partial<ZoneDef>): ZoneDef => ({ ...z, ...o });
+  switch (z.id) {
+    case 2: return forest({ slots: 6, cost: 30, desc: _t('Густой северный лес. Много дерева, в глубине — небольшая россыпь камня. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева'), _t('Немного камня')] });
+    case 3: return forest({ slots: 6, cost: 30, desc: _t('Густой южный лес. Много дерева, в глубине — небольшая россыпь камня. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева'), _t('Немного камня')] });
+    case 4: return forest({ slots: 6, cost: 40, desc: _t('Дремучий бор на востоке: только лес да лес. Железа здесь нет, дичи тоже.'), threat: _t('Тихо'), features: [_t('Много дерева')] });
+    case 5: return forest({ slots: 5, cost: 50, needsClear: true, desc: _t('Глухой бор с медвежьей берлогой. Пока зверь жив, здесь не пройти. Дерева много, дичи нет.'), threat: _t('Медведь'), features: [_t('Много дерева'), _t('Медвежья берлога')] });
+    case 6: return forest({ slots: 5, cost: 50, needsClear: true, desc: _t('Тёмный бор с волчьим логовом. Пока стая жива, занять эти земли нельзя. Дерева много, дичи нет.'), threat: _t('Волчья стая'), features: [_t('Много дерева'), _t('Волчье логово')] });
+    case 7: return forest({ slots: 5, cost: 30, desc: _t('Лес у северного берега: много дерева. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева')] });
+    case 8: return forest({ slots: 5, cost: 30, desc: _t('Лес у южного берега: много дерева и небольшая россыпь камня. Дичи здесь нет.'), threat: _t('Тихо'), features: [_t('Много дерева'), _t('Немного камня')] });
+    default: return z;
+  }
+});
 /* ---------- Песочница ----------
    «grad» — карта Первого Града (побережье, поляна и лес вокруг), все районы открыты для захвата; в лесах — лагерь разбойников (район 5) и пещера волков (район 6).
    «grove» — большая карта с рощей (Новая земля): те же районы, что в сюжетной игре, но без сюжета, только задачи. */
@@ -252,7 +271,7 @@ export function enableSandbox(map: 'grad' | 'grove') {
 }
 
 /** подменить районы обучающими (вызывать до создания Game) */
-export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...TUT_ZONES); }
+export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...(free ? S1_ZONES : TUT_ZONES)); }
 
 /** Снимок большого мира, каким он был при загрузке модуля. Обстановка обучения подменяет ZONES
  *  НА МЕСТЕ, поэтому, когда в том же окне потом играют обычное поселение (вход с карты земель

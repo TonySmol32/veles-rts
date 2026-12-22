@@ -9,6 +9,7 @@ import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
 import { calendarOffset } from './worldSim';
 import { SAVE_VERSION, GEN_VER, AUTO_ID, CRASH_ID, autosaveGuard, commitSave, readMeta, setSaveHealth, type SaveMeta } from './saveStore';
 import { treeKey, treeIndex, worldHash } from './worldKeys';
+import { openFirstCityLands } from './s1lands';
 import type { Tree } from './world';
 import { logError } from './errors';
 import { _t } from '../i18n';
@@ -266,6 +267,7 @@ export function applySave(g: Game, d: SaveData): void {
   }
   g.zones.forEach((z, i) => { const id = d.zones[i]?.capUnit; if (id != null) z.capUnit = U.get(id) ?? null; });
   g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
+  if (g.flags.s1Open) openFirstCityLands(g, false); // Первый Град: окрестные леса уже открыты — снимаем барьер (звери лежат в самом сохранении)
   if (g.flags.woodFire && typeof g.flags.woodFire.x === 'number') spawnWoodFire(g, g.flags.woodFire.x, g.flags.woodFire.z); // костёр разбойников в лесу (вторая глава Новой земли)
 
   // 6. мир: деревья, камни, завеса капища, туман войны

@@ -4,6 +4,7 @@ import { liveOutlook } from './ecoSnapshot';
 import { neighbors, readVState } from './worldSim';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
+import { openFirstCityLands } from './s1lands';
 import { spawnForestBandits } from './camp';
 import { noticeDialog } from '../ui/dialog';
 import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
@@ -399,6 +400,7 @@ export function marketIntroEvent(g: Game): GameEvent {
 export function showFirstCityIntro(g: Game) {
   g0 = g;
   if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().marketTip) return;
+  if (!g.flags.s1Open) openFirstCityLands(g, true); // вернулись с совета деревень: окрестные леса открыты для захвата (волки, медведь, немного камня — game/s1lands.ts)
   if (g.flags.marketIntro) { // сохранение из прежней версии: разговор уже был — миссию включаем без повторного диалога
     if (!g.flags.s1Mission && !g.events.some(e => e.id === 'marketIntro')) g.flags.s1Mission = true;
     return;
@@ -503,6 +505,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'stoneTalk': return stoneEvent(g);
     case 'councilTalk': return councilTalkEvent(g);
     case 'cityGrows': return cityGrowsEvent(g);
+    case 'depletedWood': case 'depletedStone': case 'depletedIron': return depletedEvent(g, DEPL_BY_EVENT[id]);
     case 'famine': return famineEvent(g);
     case 'famineFarms': return famineFarmsEvent(g);
     case 'helpEnough': return helpEnoughEvent(g);
@@ -517,6 +520,7 @@ export function updateStory(g: Game, dt: number) {
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
   checkFamine(g, dt); // «нам не выжить без еды» — во всех поселениях, кроме обучения и песочницы
+  checkDepletion(g, dt); // «рубить больше нечего»: дерево, камень или руда на наших землях кончились
   if (g.tut) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
   if (MAPCFG.tutorial) { updateFirstCity(g, dt); return; } // Первый Град: своя миссия (после совета деревень)
   const s = (g as any).story as StoryState;
@@ -752,6 +756,71 @@ function updateFirstCity(g: Game, dt: number) {
   if (f.helpEnough && !f.helpEnoughTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.helpEnoughTalk = true; g0 = g; pushEvent(g, helpEnoughEvent(g)); }
   // рынок есть, торговец нанят, жителей 20: крестьянин говорит, что град растёт (один раз), когда никто больше не говорит — открываются усадьбы и квест про них
   if (core && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
+}
+
+/* ---------- ресурс иссяк: «рубить больше нечего» ---------- */
+type Depl = 'wood' | 'stone' | 'iron';
+/** какая постройка добывает ресурс и как он зовётся в речи */
+const DEPL: Record<Depl, { id: string; bld: string; name: () => string; intro: () => string }> = {
+  wood: { id: 'depletedWood', bld: 'sawmill', name: () => _t('дерево'), intro: () => _t('Беда, люд честной! Вокруг нашего града не осталось ни одного дерева: лесорубам рубить нечего, а без дерева ни избы не поставить, ни стену не возвести.') },
+  stone: { id: 'depletedStone', bld: 'quarry', name: () => _t('камень'), intro: () => _t('Беда, люд честной! Россыпи камня в наших землях выбраны подчистую: каменотёсам добывать больше нечего, а без камня крепкого дома не построить.') },
+  iron: { id: 'depletedIron', bld: 'mine', name: () => _t('железо'), intro: () => _t('Беда, люд честной! Железная руда в наших землях иссякла: рудокопам добывать больше нечего, а без железа нет ни оружия, ни добрых орудий.') },
+};
+const DEPL_BY_EVENT: Record<string, Depl> = { depletedWood: 'wood', depletedStone: 'stone', depletedIron: 'iron' };
+/** есть ли хоть одно дерево / жила этого ресурса на заданных землях (own: true — на наших, false — на ещё не занятых и доступных для захвата) */
+function resourceOn(g: Game, r: Depl, own: boolean): boolean {
+  const ok = (zi: number) => {
+    const z = g.zones[zi]; if (!z) return false;
+    if (own) return z.owner === 1;
+    if (z.owner === 1 || g.zoneLocked(zi)) return false;
+    if (MAPCFG.tutorial && !g.flags.s1Open && zi > 1) return false; // Первый Град: леса ещё закрыты
+    if (!MAPCFG.tutorial && zi === 8 && !g.flags.shrineUnlocked) return false;
+    return true;
+  };
+  if (r === 'wood') { for (const t of g.world.trees) if (t.amt > 0 && !t.prot && ok(t.zone)) return true; return false; }
+  for (const n of g.world.nodes) if (n.kind === r && n.amt > 0 && ok(n.zone)) return true;
+  return false;
+}
+const hasMarketBuilt = (g: Game) => g.buildings.some(b => b.type === 'market' && b.done && !b.dead);
+/** у кого-то из соседей есть чем поделиться (хотя бы 20 единиц) */
+function neighborHas(g: Game, r: Depl): boolean {
+  return !!g.sid && neighbors(g.sid).some(n => (readVState(n)?.res[r] ?? 0) >= 20);
+}
+/** Речь о том, что ресурс на наших землях кончился. Что посоветовать — зависит от града:
+ *   • есть рынок — купить на рынке (и просить у соседей, если у них есть);
+ *   • рынка нет — только просить у соседей;
+ *   • и в обоих случаях — занять новые земли, где этот ресурс ещё есть. */
+function depletedEvent(g: Game, r: Depl): GameEvent {
+  const d = DEPL[r], name = d.name();
+  const market = hasMarketBuilt(g), ask = neighborHas(g, r), lands = resourceOn(g, r, false);
+  let text = d.intro() + ' ';
+  if (market && ask) text += _t('Выход у нас такой: попросить {0} у соседей — обоз придёт по карте мира, — либо купить на рынке за серебро.', name);
+  else if (market) text += _t('Выход у нас такой: купить {0} на рынке за серебро.', name);
+  else if (ask) text += _t('Остаётся одно: попросить {0} у соседей — обоз придёт по карте мира.', name);
+  else if (!lands) text += _t('Худо наше дело: просить не у кого, а своего больше нет. Будем беречь, что осталось.');
+  if (lands) text += (market || ask ? ' ' : '') + _t('А ещё можно занять новые земли, где этого добра вдоволь.');
+  const options: EvOption[] = [];
+  if (ask) options.push({ label: _t('Попросим у соседей'), sub: _t('Окно «Земли» → «На карту мира» → «Передача»: отправьте обоз с ресурсом «{0}» из соседнего града.', name), act: () => { if (g.sid && g.started) { g.mapPrompt = true; g.emit(); } } });
+  if (market) options.push({ label: _t('Купим на рынке'), sub: _t('Нажмите на значок «{0}» на верхней панели: в окне ресурса можно купить за серебро.', name), act: () => g.notify(_t('Купить {0} можно на рынке: нажмите на значок ресурса на верхней панели.', name), 'info', true) });
+  if (lands) options.push({ label: _t('Поищем новые земли'), sub: _t('Окно «Земли»: займите район рядом с вашими, где ещё осталось {0}.', name), act: () => g.notify(_t('Откройте окно «Земли» и займите район, где ещё осталось {0}.', name), 'info', true) });
+  if (!options.length) options.push({ label: _t('Понятно'), act: () => g.notify(_t('Ресурс «{0}» на наших землях иссяк.', name), 'warn') });
+  return { id: d.id, title: _t('Ресурс иссяк'), icon: r === 'wood' ? '🪵' : r === 'stone' ? '🪨' : '⛏️', kind: 'bad', who: 'peasant', options, text };
+}
+/** Раз в несколько секунд: на наших землях не осталось ни деревьев, ни камня, ни руды, а добывающая постройка уже стоит — крестьянин говорит об этом (один раз, пока ресурс снова не появится). */
+function checkDepletion(g: Game, dt: number) {
+  if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
+  const f = g.flags; f._dpT = (f._dpT ?? 0) + dt;
+  if (f._dpT < 5) return;
+  f._dpT = 0;
+  const told: Record<string, boolean> = (f.deplTold ??= {});
+  for (const r of ['wood', 'stone', 'iron'] as Depl[]) {
+    const working = g.buildings.some(b => b.type === DEPL[r].bld && b.done && !b.dead);
+    if (!working || resourceOn(g, r, true)) { if (told[r] && working) told[r] = false; continue; } // ресурс снова есть (заняли новые земли) — в следующий раз скажем опять
+    if (told[r]) continue;
+    if (g.cut?.active || g.events.some(e => e.who)) return; // кто-то говорит — подождём
+    told[r] = true; g0 = g; pushEvent(g, depletedEvent(g, r));
+    return; // за раз — одна речь
+  }
 }
 
 /* ---------- голод: «без еды нам не выжить» ---------- */

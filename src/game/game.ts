@@ -1199,7 +1199,7 @@ export class Game {
     if (z.owner === 1) return _t('Уже ваша земля');
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return _t('Захват уже идёт');
-    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
+    if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox && !this.flags.s1Open) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
     if (this.zoneLocked(zi)) return _t('Путь туда пока закрыт — эти земли откроются по ходу истории');
     if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return MAPCFG.sandbox ? _t('Капище запечатано завесой') : _t('Путь дальше закрыт');
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
@@ -1295,7 +1295,7 @@ export class Game {
   cellExplored(x: number, z: number) { return this.world.fog.explored[clamp(Math.floor(z / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1)] === 1; }
   updateFog(force = false) {
     const f = this.world.fog;
-    if (MAPCFG.tutorial && !MAPCFG.sandbox) { // в обучении (и в Первом Граде) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
+    if (MAPCFG.tutorial && !MAPCFG.sandbox && !this.flags.s1Open) { // в обучении (и в Первом Граде, пока окрестные леса не открыты — game/s1lands.ts) открыты только побережье (район 0) и поляна с местом под Град (район 1); всё остальное — в тумане
       const zg = this.world.zoneGrid;
       for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
       f.refresh(force);
