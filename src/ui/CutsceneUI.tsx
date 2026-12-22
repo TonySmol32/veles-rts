@@ -26,7 +26,7 @@ function CutLine({ g }: { g: Game }) {
   }, []);
   const evil = d.who === 'bandit';
   const src = evil ? bandit : d.female ? woman : woodcutter;
-  const title = evil ? _t('Разбойник') : d.female ? _t('Пасечница') : _t('Пасечник');
+  const title = evil ? _t('Разбойник') : d.who === 'peasant' ? (d.female ? _t('Крестьянка') : _t('Крестьянин')) : d.female ? _t('Пасечница') : _t('Пасечник');
   return (
     <div className="absolute inset-x-0 bottom-0 flex justify-center pb-5 px-3 pointer-events-auto" style={{ zIndex: 80 }} onClick={next}>
       <div key={d.i} className={`panel ${evil ? '' : 'panel-gold'} pop-in flex gap-4 items-stretch p-3.5 w-[min(900px,96vw)] cursor-pointer select-none`}

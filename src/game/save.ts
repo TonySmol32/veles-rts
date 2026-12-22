@@ -3,7 +3,7 @@ import { Unit, Building, setUid, getUid, type WallSeg } from './entities';
 import { DAY_LEN, START_RES, MAPCFG, banditZoneId, leshyZoneId, type Res } from './defs';
 import { settlementName, type Sid } from './mapState';
 import { restoreEvent } from './story';
-import { spawnCamp, clearCamp } from './camp';
+import { spawnCamp, clearCamp, spawnWoodFire } from './camp';
 import { releaseName, reserveName } from './names';
 import { ecoOf, applyOffscreenWork } from './ecoSnapshot';
 import { calendarOffset } from './worldSim';
@@ -266,6 +266,7 @@ export function applySave(g: Game, d: SaveData): void {
   }
   g.zones.forEach((z, i) => { const id = d.zones[i]?.capUnit; if (id != null) z.capUnit = U.get(id) ?? null; });
   g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
+  if (g.flags.woodFire && typeof g.flags.woodFire.x === 'number') spawnWoodFire(g, g.flags.woodFire.x, g.flags.woodFire.z); // костёр разбойников в лесу (вторая глава Новой земли)
 
   // 6. мир: деревья, камни, завеса капища, туман войны
   // деревья: ищем по ключу (индексом — только старые сохранения версии 1); чего не нашли — пропускаем и говорим об этом игроку

@@ -2,8 +2,9 @@ import type { Game } from './game';
 import { DAY_LEN, MAPCFG, type Cost } from './defs';
 import { liveOutlook } from './ecoSnapshot';
 import { neighbors, readVState } from './worldSim';
-import { GLOBAL_TALKS, GLOBAL_UNLOCKS, readMap, settlementName, writeMap } from './mapState';
+import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
+import { spawnForestBandits } from './camp';
 import { noticeDialog } from '../ui/dialog';
 import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
 import { Unit } from './entities';
@@ -15,7 +16,7 @@ import { sandboxObjectives, updateSandbox } from './sandbox';
 import { _t } from '../i18n';
 
 /** кто говорит в диалоговом окне (портрет и имя — ui/DialogueBox.tsx). Событие без `who` рисуется прежней карточкой. */
-export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv';
+export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'messenger';
 export interface EvOption { label: string; sub?: string; need?: Cost; act: () => void }
 /** `soft` — «неотвеченное сообщение не считается»: пока игрок не нажал ответ, ничего не открыто, не записано в дневник и не сохранено (при выходе на карту, в меню, при перезагрузке
  *  сообщения как будто и не было). `rearm` — флаг сюжета, который это сообщение «взвёл»: в сохранение он не попадает, поэтому сообщение придёт снова, когда повод повторится. */
@@ -36,8 +37,8 @@ const s1m = (g: Game) => !!g.flags.s1Mission;
 const S1_POP = 20;
 /** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
 const STORY_VER = 2;
-/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца» (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
-const S1_STORY_VER = 3;
+/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
+const S1_STORY_VER = 4;
 
 /* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
@@ -64,29 +65,42 @@ const STAGES: Stage[] = [
       { id: 'council', text: _t('Выйдите на глобальную карту'), when: g => !!g.flags.councilCalled, check: g => !!g.flags.councilDone },
     ],
   },
+  /* Вторая глава: серебро из Первого Града дошло → разбойники приходят за данью (cutscene.ts → playTribute) → отпор → новые земли → весточка из Первого Града */
+  {
+    title: _t('IV. Отпор разбойникам'),
+    items: [
+      { id: 'forestBandits', text: _t('Разберитесь с разбойниками в соседнем лесу'), when: g => !!g.flags.vengeTalk, check: g => !!g.flags.woodFire && !forestBandsAlive(g) },
+      { id: 'craft', text: _t('Постройте дом ремесленника и наймите ремесленника'), when: g => !!g.flags.vengeTalk, check: g => staffed(g, 'craft') },
+    ],
+  },
+  {
+    title: _t('V. Освойте новые земли'),
+    items: [
+      { id: 'wolves', text: _t('Избавьтесь от всех волков'), when: g => !!g.flags.newLands, check: g => !wolvesAlive(g) },
+      { id: 'forest', text: _t('Захватите соседний лес (Сосновый бор)'), when: g => !!g.flags.newLands, check: g => g.zones[PINE]?.owner === 1 },
+      { id: 'hunter', text: _t('Постройте угодья охотника и наймите охотника'), when: g => !!g.flags.newLands, check: g => staffed(g, 'lodge') },
+    ],
+  },
+  {
+    title: _t('VI. Весть из Первого Града'),
+    items: [
+      // камень добывать будем в следующей главе: пока задание только висит в списке
+      { id: 'stone', text: _t('Раздобудьте камень для Первого Града'), when: g => !!g.flags.stoneQuest, check: () => false },
+    ],
+  },
 ];
-
-/** сколько усадеб нужно построить, чтобы стать главным градом Велеса */
-const S1_MANORS = 3;
-const manorsBuilt = (g: Game) => Math.max(g.stats.built.manor ?? 0, g.buildings.filter(b => b.type === 'manor' && b.done && !b.dead).length);
-/** второй этап миссии открывает разговор «Град растёт» (cityGrowsEvent) */
-const s1g = (g: Game) => !!g.flags.s1Grown;
-
-/** Град «процветает сам», если по прогнозу на год еда не убывает и никто не голодает — то есть он прокормит себя и без игрока (тот же расчёт, что в окне «Вернуться на карту?»).
- *  Считается раз в три секунды (прогноз — это расчёт на годы вперёд), результат лежит в g.flags._thrive. */
-function thrivingNow(g: Game): boolean {
-  if (!g.started || g.ecoHist.length < 60) return false; // пока мало наблюдений, прогнозу верить нельзя
-  const o = liveOutlook(g);
-  return o.known && !o.doomed && !o.starvedYear && o.foodYear >= 0;
-}
+/** соседний лес — Сосновый бор (район 2): там логово волков, дичь и костёр новой шайки */
+const PINE = 2;
+const forestBandsAlive = (g: Game) => g.units.some(u => !u.dead && u.flags.forestBand);
+const wolvesAlive = (g: Game) => g.units.some(u => !u.dead && u.kind === 'wolf' && !u.flags.temp);
 
 /** Номера этапов миссии Первого Града (g.objectives[i]) */
-const S1_CORE = 0, S1_HELP = 1, S1_GRAND = 2;
+const S1_CORE = 0, S1_HELP = 1;
 /** Миссия Первого Града после совета деревень (включается диалогом крестьянина при первом входе — showFirstCityIntro).
- *  Три независимых блока заданий:
+ *  Три независимых блока:
  *   • «Цели миссии» — рынок, торговец на рынке, 20 жителей. Когда выполнены все три, крестьянин заводит разговор «Град растёт» и открываются усадьбы (cityGrowsEvent);
- *   • «Помощь соседям» — отдельный квест, идёт сам по себе и на усадьбы не влияет;
- *   • «Главный град Велеса» — усадьбы и самодостаточный град (появляется после разговора «Град растёт»). */
+ *   • «Помощь соседям» — собрать на рынке 100 серебра и отправить в соседний град (карта мира: передача припасов). Идёт сам по себе и на усадьбы не влияет;
+ *   • «Квест: Главный град Велеса» — квест на будущее: без описания, не выполняется (висит только в Первом Граде). */
 const S1_STAGES: Stage[] = [{
   title: _t('Цели миссии'),
   items: [
@@ -98,13 +112,15 @@ const S1_STAGES: Stage[] = [{
 }, {
   title: _t('Помощь соседям'),
   items: [
-    { id: 'help', text: _t('Помогите соседям справиться с разбойниками'), when: s1m, check: () => !!readMap().helped },
+    { id: 'help', text: _t('Соберите на рынке 100 серебра и отправьте их в соседний град'), when: s1m,
+      dyn: () => { const n = Math.min(SILVER_AID, readMap().silverSent ?? 0); return n > 0 && !readMap().helped ? _t('Соберите на рынке 100 серебра и отправьте их в соседний град (дошло: {0} из {1})', n, SILVER_AID) : _t('Соберите на рынке 100 серебра и отправьте их в соседний град'); },
+      check: () => !!readMap().helped },
   ],
 }, {
-  title: _t('Главный град Велеса'),
+  // квест на будущее: без описания и без выполнения (висит только в первом городе)
+  title: _t('Квест'),
   items: [
-    { id: 'manors', text: _t('Постройте усадьбы'), when: s1g, dyn: g => _t('Постройте усадьбы (построено: {0} из {1})', Math.min(S1_MANORS, manorsBuilt(g)), S1_MANORS), check: g => manorsBuilt(g) >= S1_MANORS },
-    { id: 'thrive', text: _t('Град должен процветать: еда в плюсе, даже когда вас нет рядом'), when: s1g, check: g => !!g.flags._thrive },
+    { id: 'main', text: _t('Главный град Велеса'), when: s1m, check: () => false },
   ],
 }];
 /** этап миссии Первого Града выполнен целиком */
@@ -472,6 +488,10 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'nameTalk': return null; // старые сохранения: диалога «назовём град» больше нет, имя просят на карте при выходе из рощи
     case 'marketIntro': return marketIntroEvent(g);
     case 'fireTalk': return fireTalkEvent(g);
+    case 'vengeTalk': return vengeEvent(g);
+    case 'vengeTalk2': return vengeTalk2Event(g);
+    case 'newLandsTalk': return newLandsEvent(g);
+    case 'stoneTalk': return stoneEvent(g);
     case 'councilTalk': return councilTalkEvent(g);
     case 'cityGrows': return cityGrowsEvent(g);
     case 'famine': return famineEvent(g);
@@ -547,12 +567,76 @@ export function updateStory(g: Game, dt: number) {
     g.flags.fireTalk = true; delete g.flags.fireBid;
     pushEvent(g, fireTalkEvent(g));
   }
+  // Вторая глава. Серебро из Первого Града дошло до нас (карта мира) — разбойники приходят за данью (кат-сцена, cutscene.ts → playTribute)
+  if (g.sid === 's2' && g.flags.councilDone && readMap().helped && !g.flags.tributeCut && !talking && g.events.length === 0 && g.started && !g.over) {
+    g.flags._tribT = (g.flags._tribT ?? 0) + 0.5;
+    if (g.flags._tribT >= 3) { g.flags._tribT = 0; g.cut = new Cutscene(g); void g.cut.playTribute(); return; }
+  } else g.flags._tribT = 0;
+  // после дани: «не будем терпеть» → дом ремесленника, шайка в соседнем лесу
+  if (g.flags.tributeCut && !g.flags.vengeAsked && !talking && g.events.length === 0) { g.flags.vengeAsked = true; pushEvent(g, vengeEvent(g)); }
+  // шайка у костра разбита → «освоим новые земли»
+  if (g.flags.vengeTalk && g.flags.woodFire && !g.flags.newLandsAsked && !forestBandsAlive(g) && !talking && g.events.length === 0) { g.flags.newLandsAsked = true; pushEvent(g, newLandsEvent(g)); }
+  // волки перебиты, лес наш, угодья охотника стоят → весточка из Первого Града
+  if (g.flags.newLands && !g.flags.stoneAsked && g.objectives[4]?.items.every(it => it.done) && !talking && g.events.length === 0) { g.flags.stoneAsked = true; pushEvent(g, stoneEvent(g)); }
   // Случайные события: не во время кат-сцены и не пока идёт пожар. Хозяин Рощи, капище, дань и набеги разбойников в сюжете «Новой земли» пока не звучат.
   if (!scene && !(g.flags.fireStarted && !g.flags.fireTalk) && g.time > s.nextEvent && g.events.length < 2 && !g.over) {
     s.nextEvent = g.time + EVENT_GAP();
     randomEvent(g);
   }
   void orderMove; void CS; void dist; void banditsAlive;
+}
+
+/* ---------- вторая глава «Новой земли»: отпор, новые земли, весть из Первого Града ---------- */
+/** после дани: люди не хотят больше терпеть */
+function vengeEvent(g: Game): GameEvent {
+  return {
+    id: 'vengeTalk', title: _t('Не стерпим!'), icon: '⚔️', kind: 'bad', who: 'peasant',
+    text: _t('Сгубили нашего человека ни за что ни про что! Не станем мы боле терпеть такого лиха. Надобно дать отпор — всеми силами, какие только есть!'),
+    options: [{ label: _t('Продолжить'), act: () => pushEvent(g, vengeTalk2Event(g)) }],
+  };
+}
+function vengeTalk2Event(g: Game): GameEvent {
+  return {
+    id: 'vengeTalk2', title: _t('Дом ремесленника'), icon: '🔨', kind: 'neutral', who: 'peasant2',
+    text: _t('Казармы нам строить дозволено — обучим воинов. А чтоб снарядить их оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра. Туда и пойдём на них.'),
+    options: [{
+      label: _t('К оружию!'),
+      act: () => {
+        g.flags.vengeTalk = true; unlockBuilding(g, 'craft');
+        const at = spawnForestBandits(g, PINE);
+        g.notify(_t('Открыта постройка: Дом ремесленника'), 'good');
+        g.notify(_t('Новая цель: разберитесь с разбойниками в соседнем лесу'), 'info', true, at);
+        g.emit();
+      },
+    }],
+  };
+}
+/** шайка у костра разбита: лес и дичь — надолго */
+function newLandsEvent(g: Game): GameEvent {
+  return {
+    id: 'newLandsTalk', title: _t('Новые земли'), icon: '🌲', kind: 'good', who: 'peasant',
+    text: _t('Разбили мы шайку! Гляньте, люди добрые, какой здесь бор: и леса, и дичи нам хватит надолго. Надобно лишь волков повывести да взять лес под себя. Поставим угодья охотника — будут и мясо, и шкуры.'),
+    options: [{
+      label: _t('Освоим новые земли'),
+      act: () => {
+        g.flags.newLands = true; unlockBuilding(g, 'lodge');
+        g.notify(_t('Открыта постройка: Охотничий двор (угодья охотника)'), 'good');
+        g.notify(_t('Новая цель: освойте новые земли'), 'info', true);
+        g.emit();
+      },
+    }],
+  };
+}
+/** гонец из Первого Града */
+function stoneEvent(g: Game): GameEvent {
+  return {
+    id: 'stoneTalk', title: _t('Весть из Первого Града'), icon: '📜', kind: 'neutral', who: 'messenger',
+    text: _t('Здравы будьте! Прибыл я из Первого Града — несу вам весточку. Просят вас соседи о помощи: нет в их землях камня совсем, а надобен он им позарез. За камень посулили платить серебром.'),
+    options: [{
+      label: _t('Раздобудем камень'),
+      act: () => { g.flags.stoneQuest = true; g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true); g.emit(); },
+    }],
+  };
 }
 
 /* ---------- после пожара: совет деревень ---------- */
@@ -589,10 +673,10 @@ function cityGrowsEvent(g: Game): GameEvent {
     text: _t('Гляди-ка, люд честной, как наш «{0}» разросся! Что ни день — то новые избы да новые люди. Скоро станем мы главным градом всего Велеса.', city),
     options: [{
       label: _t('Возведём усадьбы'),
-      sub: _t('Открыта постройка: Усадьба. Миссия: постройте 3 усадьбы и сделайте так, чтобы град кормил себя и без вас.'),
+      sub: _t('Открыта постройка: Усадьба.'),
       act: () => {
         g.flags.s1Grown = true; unlockBuilding(g, 'manor');
-        g.notify(_t('Открыта постройка: Усадьба'), 'good'); g.notify(_t('Новая миссия: «Главный град Велеса»'), 'info', true); g.emit();
+        g.notify(_t('Открыта постройка: Усадьба'), 'good'); g.emit();
       },
     }],
   };
@@ -603,11 +687,6 @@ function updateFirstCity(g: Game, dt: number) {
   f._s1T = 0;
   if (!f.s1Mission || !g.started || g.over) return;
   if (f.s1Done && f.s1HelpDone === undefined) f.s1HelpDone = true; // сохранение прежней версии: «помощь соседям» входила в первый этап — раз он пройден, соседям уже помогли (сообщение второй раз не нужно)
-  // «город процветает сам»: раз в три секунды прикидываем год вперёд — только когда второй этап открыт и цель ещё не выполнена
-  if (f.s1Grown && !g.objectives[S1_GRAND]?.items[1]?.done) {
-    f._thrT = (f._thrT ?? 0) + 0.5;
-    if (f._thrT >= 3) { f._thrT = 0; f._thrive = thrivingNow(g); }
-  }
   let fresh = 0;
   g.objectives.forEach((st, si) => st.items.forEach((it, k) => {
     const def = S1_STAGES[si]?.items[k]; if (!def) return;
@@ -618,13 +697,12 @@ function updateFirstCity(g: Game, dt: number) {
   const cur = g.objectives.findIndex(st => st.items.some(it => !it.done));
   g.stageIdx = cur < 0 ? g.objectives.length : cur;
   // этап «Цели миссии» (рынок + торговец + 20 жителей) и «Помощь соседям» друг от друга не зависят
-  const core = s1StageDone(g, S1_CORE), help = s1StageDone(g, S1_HELP), grand = s1StageDone(g, S1_GRAND);
+  const core = s1StageDone(g, S1_CORE), help = s1StageDone(g, S1_HELP);
   if (fresh) {
     sfx.onQuest();
     if (core && !f.s1Done) { f.s1Done = true; f.s1HelpDone ??= false; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); }
-    if (help && !f.s1HelpDone) { f.s1HelpDone = true; g.notify(_t('Задание выполнено: соседи спасены от разбойников!'), 'good', true); }
+    if (help && !f.s1HelpDone) { f.s1HelpDone = true; g.notify(_t('Задание выполнено: серебро доставлено соседям!'), 'good', true); }
   }
-  if (fresh && grand && !f.s1Done2) { f.s1Done2 = true; sfx.onStage(); g.notify(_t('Миссия выполнена: наш град — главный град Велеса!'), 'good', true); }
   // рынок есть, торговец нанят, жителей 20: крестьянин говорит, что град растёт (один раз), когда никто больше не говорит — открываются усадьбы и квест про них
   if (core && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
 }

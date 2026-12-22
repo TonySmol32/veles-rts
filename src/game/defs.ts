@@ -266,6 +266,10 @@ const CAMPAIGN_ZONES: ZoneDef[] = BASE_ZONES.map(z => z.id === 6
     ? { ...z, name: _t('Закрытые земли'), desc: _t('Земли за плотной завесой тумана. Путь туда пока закрыт.'), threat: _t('Путь закрыт'), features: [_t('Туман')] }
     : z);
 
+/** Районы «Новой земли», закрытые до поры (дальше их будет открывать сюжет — g.flags.zoneOpen[id] = true): Железные горы (скалы), Древняя чаща (роща), Мшистое болото и Лагерь разбойников.
+ *  Захватить их нельзя; в песочнице и обучении закрытых районов нет. */
+export const STORY_LOCKED_ZONES = [3, 5, 6, 7];
+
 /** Обычный большой мир: снимаем настройки обучающего лагеря. */
 export function resetMapConfig() {
   MAPCFG.tutorial = false; MAPCFG.free = false; MAPCFG.sandbox = null;

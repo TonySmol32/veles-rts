@@ -1,7 +1,7 @@
 import { markS2Won } from './mapState';
 import * as THREE from 'three';
 import {
-  BASE_BUILDINGS, BDEFS, DAY_LEN, MAPCFG, banditZoneId, leshyZoneId, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
+  BASE_BUILDINGS, BDEFS, STORY_LOCKED_ZONES, DAY_LEN, MAPCFG, banditZoneId, leshyZoneId, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
   type Cost, type ProfId, type Res, type ZoneDef,
 } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
@@ -1182,6 +1182,8 @@ export class Game {
   }
 
   /* ---------- зоны ---------- */
+  /** район закрыт сюжетом «Новой земли» (скалы, роща, болото, лагерь разбойников) — пока сюжет его не откроет */
+  zoneLocked(zi: number): boolean { return !MAPCFG.tutorial && !MAPCFG.sandbox && STORY_LOCKED_ZONES.includes(zi) && !this.flags.zoneOpen?.[zi]; }
   zonesOwned() { return this.zones.filter(z => z.owner === 1).length; }
   expansionLimit() { return 1 + Math.floor(this.pop / 3); }
   captureCheck(zi: number): string | null {
@@ -1190,6 +1192,7 @@ export class Game {
     if (this.tut) { const e = this.tut.captureGate(zi); if (e) return e; }
     if (z.capUnit) return _t('Захват уже идёт');
     if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
+    if (this.zoneLocked(zi)) return _t('Путь туда пока закрыт — эти земли откроются по ходу истории');
     if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return MAPCFG.sandbox ? _t('Капище запечатано завесой') : _t('Путь дальше закрыт');
     const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
     if (!adj) return _t('Нет границы с вашими землями');

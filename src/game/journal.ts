@@ -17,7 +17,7 @@ import { GLOBAL_UNLOCKS, readMap, writeMap, yearOf, type Sid } from './mapState'
 import { _t } from '../i18n';
 
 export type JournalKind = 'build' | 'threat' | 'info';
-export type JournalWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'chronicle';
+export type JournalWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'messenger' | 'chronicle';
 
 export interface JournalEntry {
   /** уникальный ключ: «событие:град» — одна и та же запись не добавляется дважды */
@@ -40,7 +40,7 @@ export interface JournalEntry {
   doneNote?: string;
 }
 
-export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), peasant2: _t('Крестьянин'), militia: _t('Ополченец'), druzhinnik: _t('Дружинник'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), chronicle: _t('Летопись') };
+export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), peasant2: _t('Крестьянин'), militia: _t('Ополченец'), druzhinnik: _t('Дружинник'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), messenger: _t('Гонец'), chronicle: _t('Летопись') };
 export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть') };
 
 /** Таблица записей для диалогов сюжета (ключ — GameEvent.id) */

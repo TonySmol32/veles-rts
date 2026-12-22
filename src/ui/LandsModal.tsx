@@ -61,7 +61,7 @@ export function LandsModal({ g, onClose }: { g: Game; onClose: () => void }) {
             <div key={d.id} className={`rounded-xl p-3 border ${z.owner ? 'border-emerald-400/40 bg-emerald-900/10' : 'border-white/10 bg-white/5'}`}>
               <div className="flex items-baseline gap-2">
                 <div className="font-title text-lg text-amber-200 leading-none flex-1">{d.name}</div>
-                <span className={`text-[11px] px-1.5 py-0.5 rounded ${z.owner ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-300'}`}>{z.owner ? _t('Ваша земля') : _t('Нейтральная')}</span>
+                <span className={`text-[11px] px-1.5 py-0.5 rounded ${z.owner ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-300'}`}>{z.owner ? _t('Ваша земля') : g.zoneLocked(d.id) ? _t('Закрыто') : _t('Нейтральная')}</span>
               </div>
               <div className="text-[11px] text-slate-300 mt-1 leading-snug">{d.desc}</div>
               <div className="flex flex-wrap gap-1 mt-1.5">{d.features.map(f => <span key={f} className="chip px-1.5 py-0.5 text-[10px]">{f}</span>)}</div>

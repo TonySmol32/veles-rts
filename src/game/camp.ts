@@ -118,7 +118,7 @@ export function updateCamp(g: Game, dt: number) {
   const now = performance.now() / 1000, night = 1 - g.lightLevel;
   for (const b of g.enemyBuildings.slice()) {
     if (b.dead) continue;
-    if (b.piece === 'fire' && b.flames) {
+    if ((b.piece === 'fire' || b.piece === 'woodfire') && b.flames) {
       b.flames.update(now, 1, night);
       if (Math.random() < dt * 3) g.puff(b.x + (Math.random() - 0.5) * 0.4, b.group.position.y + 1.1, b.z + (Math.random() - 0.5) * 0.4, 'smoke', 1);
       if (Math.random() < dt * 5) g.puff(b.x + (Math.random() - 0.5) * 0.5, b.group.position.y + 0.6, b.z + (Math.random() - 0.5) * 0.5, 'spark', 1);
@@ -157,4 +157,61 @@ export function towerArcherAI(g: Game, u: Unit, dt: number) {
   for (const t of g.units) { if (t.dead || t.team !== 'player' || t.flags.inTower) continue; const d = (t.x - u.x) ** 2 + (t.z - u.z) ** 2; if (d < bd) { bd = d; best = t; } }
   if (best) { u.target = best; face(u, best.x, best.z, dt); u.state = 'attack'; tryAttack(g.chost, u, best); }
   else { u.target = null; u.state = 'idle'; }
+}
+
+/* ---------- костёр разбойников в лесу (сюжет Новой земли, вторая глава) ----------
+   Тот же костёр, что и в лагере (узел «fire» модели лагеря), но сам по себе: вокруг него стоят пятеро разбойников из шайки, что приходила за данью.
+   Положение костра запоминается в g.flags.woodFire — при загрузке сохранения костёр ставится на то же место (save.ts). Сами разбойники сохраняются как обычные юниты. */
+export const WOODFIRE_BAND = 'forestBand';
+
+/** Подходящая поляна в районе: суша, проходимо, не у самого волчьего логова */
+function woodFireSpot(g: Game, zi: number): { x: number; z: number } {
+  const c = g.zonePoint(zi), den = { x: 92, z: 86 };
+  const okp = (x: number, z: number) => g.world.heightAt(x, z) > 0.45 && !g.blockedFor(x, z, true) && g.world.zoneAt(x, z) === zi && dist(x, z, den.x, den.z) > 14;
+  for (let r = 0; r <= 22; r += 2) for (let k = 0; k < (r ? 14 : 1); k++) {
+    const a = (k / 14) * 6.283 + r * 0.3, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+    if (okp(x, z)) return { x, z };
+  }
+  return c;
+}
+
+/** поставить костёр (без людей); возвращает здание */
+export function spawnWoodFire(g: Game, x: number, z: number): Building | null {
+  const d = CAMP_PIECES.fire; if (!d) return null;
+  const b = new Building(CAMP_TYPES.fire, 0, 0, true);
+  b.team = 'enemy'; b.piece = 'woodfire';
+  b.x = x; b.z = z; b.cx = Math.floor(x / CS); b.cz = Math.floor(z / CS);
+  b.cells = [];
+  const idx = b.cz * GW + b.cx;
+  if (b.cx >= 0 && b.cz >= 0 && b.cx < GW && b.cz < GH && g.world.landGrid[idx]) { b.cells.push(idx); g.occ[idx] = b.id; }
+  const gy = Math.max(0.02, g.world.heightAt(x, z) - 0.02);
+  b.group.position.set(x, gy, z);
+  b.zone = g.world.zoneAt(x, z);
+  b.top = d.h; b.door = { x, z: z + 2 };
+  b.bar.visible = false; b.scaffold.visible = false; b.group.userData.enemyBuilding = b;
+  // поляна: деревья вокруг костра убираем, чтобы разбойникам было где встать
+  for (const t of g.world.trees) if (t.amt > 0 && Math.hypot(t.x - x, t.z - z) < 6.2) { t.amt = 0; g.world.updateTree(t, g.seasonF % 4); }
+  g.scene.add(b.group); g.enemyBuildings.push(b);
+  setupFire(g, b);
+  return b;
+}
+
+/** костёр в соседнем лесу и пять разбойников вокруг него (4 бойца и стрелок) */
+export function spawnForestBandits(g: Game, zi: number): { x: number; z: number } {
+  const spot = woodFireSpot(g, zi);
+  g.flags.woodFire = { x: spot.x, z: spot.z };
+  spawnWoodFire(g, spot.x, spot.z);
+  const kinds = ['bandit', 'bandit', 'banditarcher', 'bandit', 'bandit'];
+  kinds.forEach((kind, i) => {
+    for (let k = 0; k < 40; k++) {
+      const a = (i / kinds.length) * 6.283 + (k ? Math.random() * 0.5 : 0), r = k < 20 ? 2.8 + Math.random() * 0.8 : 2 + Math.random() * 4.5;
+      const x = spot.x + Math.cos(a) * r, z = spot.z + Math.sin(a) * r;
+      if (g.world.heightAt(x, z) < 0.3 || g.blockedFor(x, z, true)) continue;
+      const u = g.spawnUnit(kind, 'enemy', x, z);
+      u.home = { x: spot.x, z: spot.z }; u.order = { type: 'guard' }; u.rot = Math.atan2(spot.x - x, spot.z - z);
+      u.flags[WOODFIRE_BAND] = true;
+      return;
+    }
+  });
+  return spot;
 }

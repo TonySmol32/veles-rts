@@ -16,7 +16,7 @@ import { _t } from '../i18n';
    Лёгкий модуль — без three.js, поэтому карта мира тоже может его использовать.
    ===================================================================== */
 
-export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv';
+export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'messenger';
 export const DLG_WHO: Record<DlgWho, { title: string; img: string; evil?: boolean }> = {
   peasant: { title: _t('Крестьянин'), img: PORTRAITS.woodcutter },
   peasant2: { title: _t('Крестьянин'), img: PORTRAITS.hunter },
@@ -25,6 +25,7 @@ export const DLG_WHO: Record<DlgWho, { title: string; img: string; evil?: boolea
   bandit: { title: _t('Посланец разбойников'), img: PORTRAITS.bandit, evil: true },
   leshy: { title: _t('Хозяин Рощи'), img: PORTRAITS.leshy },
   volkhv: { title: _t('Волхв'), img: PORTRAITS.volkhv },
+  messenger: { title: _t('Гонец'), img: PORTRAITS.militia },
 };
 
 export interface DlgOption { label: string; sub?: string; cost?: ReactNode; disabled?: boolean; onPick: () => void }

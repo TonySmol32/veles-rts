@@ -472,7 +472,7 @@ function ZoneInfo({ g, zi }: { g: Game; zi: number }) {
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-baseline gap-2">
           <div className="font-title text-[17px] text-amber-200 leading-none">{known ? d.name : _t('Неизведанная земля')}</div>
-          <span className={`text-xs ${z.owner ? 'text-emerald-300' : 'text-slate-400'}`}>{z.owner ? _t('Ваша земля') : _t('Нейтральная')}</span>
+          <span className={`text-xs ${z.owner ? 'text-emerald-300' : 'text-slate-400'}`}>{z.owner ? _t('Ваша земля') : g.zoneLocked(zi) ? _t('Закрыто') : _t('Нейтральная')}</span>
         </div>
         {known ? (
           <>

@@ -13,6 +13,7 @@ import { readWorldStats } from '../game/worldStats';
 import { OrnBand, SvgDefs } from './MainMenu';
 import { MARKET_TALK } from '../game/dialogTexts';
 import { CouncilTalk } from './worldmap/CouncilTalk';
+import { DialogueBox } from './DialogueBox';
 import { Treasury } from './worldmap/Treasury';
 import { Journal } from './worldmap/Journal';
 import { JOURNAL_NOTES, addJournal, closeJournal } from '../game/journal';
@@ -359,7 +360,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const needNameAny = needName1 || needName2;
   const reportDue = calm && !needNameAny && !!map.report && !report;
   const tipMarket = calm && map.tutorialDone && map.shown.includes('p1') && groveSeen && !!map.councilDone && !map.marketTip && !needNameAny && !map.report && !report && !anim;
-  const naming = needNameAny || tipMarket;
+  /* крестьянин соседнего града благодарит за серебро (первая задача первого города) — после сводки года, когда обоз дошёл */
+  const tipHelp = calm && !!map.helpTalk && !needNameAny && !tipMarket && !map.report && !report && !anim;
+  const naming = needNameAny || tipMarket || tipHelp;
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
   const places = useMemo<Record<PlaceId, Place>>(() => {
@@ -1135,6 +1138,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         </div>
       )}
 
+      {tipHelp && <DialogueBox who="peasant" name={_t('из «{0}»', map.s2Name ?? _t('Град у рощи'))} kicker={_t('Весть из соседнего града')} z={95} bottom={28}
+        text={_t('Добре, добре! Сего серебра нам станет и откупиться на первое время, и дружину снабдить. Благодарствуем, братие!')}
+        options={[{ label: _t('Славно'), onPick: () => setMap(writeMap({ helpTalk: false })) }]} />}
       {tipMarket && <CouncilTalk s1={map.s1Name ?? _t('Первый Град')} s2={map.s2Name ?? _t('Град у рощи')} onDone={marketTold} />}
       {needName1 && <NameDialog title={_t('Имя первого града')} lead={_t('Путники высадились, лагерь поставлен, Градница стоит. Как назовём наше первое поселение? Имя будет вписано на карту земель Велеса.')} onDone={nameDone} />}
       {needName2 && <NameDialog title={_t('Имя нового града')} lead={_t('Мы побывали на новых землях — место обжито. Дадим ему имя, и оно станет градом: между градами можно будет передавать припасы и людей. По тропам бродят лихие люди, так что соседям скоро понадобится помощь.')} onDone={nameDone} />}
@@ -1149,8 +1155,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         onDone={() => {
           refreshWorld();
           if (dlg.back) { setDlg({ k: 'village', sid: dlg.sid }); return; }
-          /* пришли из режима «Передача» — остаёмся в нём: можно сразу отправить ещё одну поставку из другого града */
-          setDlg(null); setXfer({ step: 'from' }); note(_t('Поставка добавлена в очередь. Выберите следующий град «откуда» или нажмите «Отмена».'));
+          /* пришли из режима «Передача»: поставка в очереди — режим закончен (ещё одна передача — нажать «Передача» снова) */
+          setDlg(null); setXfer(null); setSel(null);
         }} />}
       <DeliveryQueue map={map} hide={!!card || !!naming || !!dlg || !!report || !!anim} onCancel={id => { cancelConvoy(id); refreshWorld(); }} />
       {dlg?.k === 'help' && <HelpModal sid={dlg.sid} onClose={() => setDlg(null)} onEnter={() => { setDlg(null); go(dlg.sid); }} />}

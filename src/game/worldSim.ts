@@ -16,7 +16,7 @@
      5. leaveSettlement(): обозы в пути во время долгого пребывания игрока в поселении стоят на месте — двигаются только по «Концу года».
    ===================================================================== */
 import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
-import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
+import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
 import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
 import { _t } from '../i18n';
@@ -484,7 +484,11 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
         for (const r of RES_LIST) { const n = (c.res[r.id] ?? 0) - (left.res[r.id] ?? 0); if (n > 0) got.res[r.id] = n; }
         for (const k in c.troops) { const n = c.troops[k] - (left.units[k]?.length ?? 0); if (n > 0) got.troops[k] = n; }
         if (Object.keys(got.res).length || Object.keys(got.troops).length) (arrivals[c.to] ??= []).push(got);
-        if (Object.entries(c.troops).some(([k, n]) => k !== PEASANT && n > 0)) writeMap({ helped: true }); // дружина дошла до соседа — «помощь соседям» оказана
+        // серебро для соседнего града (первая задача первого города): когда дошло 100 — «помощь соседям» оказана, а на карте крестьянин скажет спасибо
+        if (c.to === 's2' && (got.res.silver ?? 0) > 0) {
+          const m0 = readMap(), sent = (m0.silverSent ?? 0) + (got.res.silver ?? 0);
+          writeMap(!m0.helped && sent >= SILVER_AID ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
+        }
         if (left.note) mv.note = left.note;
         if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
       }
