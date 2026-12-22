@@ -102,7 +102,7 @@ export const BDEFS: Record<string, BDef> = {
 export const BUILD_ORDER: string[] = ['hut', 'manor', 'craft', 'farm', 'lodge', 'sawmill', 'pier', 'quarry', 'mine', 'apiary', 'market', 'warehouse', 'barracks', 'armory', 'stable', 'tower', 'palisade', 'gate', 'idol', 'shrine', 'volkhvhut'];
 
 /** Постройки, доступные с самого начала. Остальные открывает сюжет (пристань и пасеку — захват земель, рынок — Первый Град); закрытые остаются в меню серыми. */
-export const BASE_BUILDINGS: string[] = ['hut', 'farm', 'sawmill', 'quarry', 'barracks', 'tower'];
+export const BASE_BUILDINGS: string[] = ['hut', 'farm', 'sawmill', 'quarry'];
 
 export interface UDef {
   id: string; name: string; hp: number; dmg: number; range: number; speed: number; armor: number; cd: number; vision: number;

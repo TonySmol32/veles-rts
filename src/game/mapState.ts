@@ -61,6 +61,14 @@ export interface MapState {
   /** что доехало до деревни, а игрок ещё не заходил: при входе об этом скажут (и запись сотрётся) */
   arrivals?: Partial<Record<Sid, Arrival[]>>;
   nextId: number;
+  /** обоз деревни, в которой играет игрок (окно «Дипломатия»): до какого момента календаря он занят. За год — один груз: отправленный или полученный */
+  wagon?: Partial<Record<Sid, number>>;
+  /** вкладка «Дипломатия» открыта сюжетом (после вести о камне) */
+  dipOpen?: boolean;
+  /** игрок уже открывал вкладку «Дипломатия» (подсветка гаснет) */
+  dipSeen?: boolean;
+  /** запасы камня Первого Града утонули, россыпи иссякли: в нём больше нет камня */
+  stoneGone?: boolean;
   /** сколько природного ресурса деревня взяла со своих земель, пока игрока там не было: применяется при входе (деревья срубаются, жилы истощаются) */
   deplete: Partial<Record<Sid, { wood?: number; stone?: number; iron?: number }>>;
   /** отчёт «пока вас не было» — показывается один раз, когда игрок вышел на карту */
@@ -108,7 +116,7 @@ export function clearMap(): void { try { localStorage.removeItem(MAP_KEY); } cat
 export const hasMapProgress = () => readMap().tutorialDone;
 
 /** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
-export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor'] as const;
+export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor', 'barracks', 'tower'] as const;
 /** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
 export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
 

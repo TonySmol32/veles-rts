@@ -1,0 +1,1170 @@
+diff -ruN -x en.json /tmp/veles-rts/src/GameApp.tsx src/GameApp.tsx
+--- /tmp/veles-rts/src/GameApp.tsx	2026-12-22 18:28:33.124363417 +0000
++++ src/GameApp.tsx	2026-12-22 18:37:54.087202565 +0000
+@@ -8,6 +8,7 @@
+ import { LandsModal } from './ui/LandsModal';
+ import { DiplomacyModal } from './ui/Diplomacy';
+ import { leshyKnown, banditsKnown } from './game/diplomacy';
++import { tradePartners } from './game/trade';
+ import type { Res } from './game/defs';
+ import { AttackAlert, EndScreen, EventCard, EventDialog, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
+ import { MainMenu } from './ui/MainMenu';
+@@ -74,7 +75,7 @@
+   useEffect(() => { if (g.sid === 's1' && !g.tut) showFirstCityIntro(g); }, [g]); // Первый Град: после совета деревень крестьянин говорит о людях с побережья и о рынке (один раз)
+   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
+   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
+-  const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
++  const parties = (MAPCFG.sandbox ? 1 : 0) + tradePartners(g).length + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
+   const ev = g.events[0];
+   const talkEv = g.events.find(e => e.who); // диалог людей: встаёт внизу на место информационной панели
+   const cardEv = g.events.find(e => !e.who);  // обычное событие: карточка сверху по центру
+diff -ruN -x en.json /tmp/veles-rts/src/game/defs.ts src/game/defs.ts
+--- /tmp/veles-rts/src/game/defs.ts	2026-12-22 18:28:33.188364200 +0000
++++ src/game/defs.ts	2026-12-22 18:33:46.956189569 +0000
+@@ -102,7 +102,7 @@
+ export const BUILD_ORDER: string[] = ['hut', 'manor', 'craft', 'farm', 'lodge', 'sawmill', 'pier', 'quarry', 'mine', 'apiary', 'market', 'warehouse', 'barracks', 'armory', 'stable', 'tower', 'palisade', 'gate', 'idol', 'shrine', 'volkhvhut'];
+ 
+ /** Постройки, доступные с самого начала. Остальные открывает сюжет (пристань и пасеку — захват земель, рынок — Первый Град); закрытые остаются в меню серыми. */
+-export const BASE_BUILDINGS: string[] = ['hut', 'farm', 'sawmill', 'quarry', 'barracks', 'tower'];
++export const BASE_BUILDINGS: string[] = ['hut', 'farm', 'sawmill', 'quarry'];
+ 
+ export interface UDef {
+   id: string; name: string; hp: number; dmg: number; range: number; speed: number; armor: number; cd: number; vision: number;
+diff -ruN -x en.json /tmp/veles-rts/src/game/game.ts src/game/game.ts
+--- /tmp/veles-rts/src/game/game.ts	2026-12-22 18:28:33.192364250 +0000
++++ src/game/game.ts	2026-12-22 18:33:46.956189569 +0000
+@@ -458,6 +458,8 @@
+   get hour() { return this.tut ? 10.5 : (START_HOUR + (this.time / DAY_LEN) * 24) % 24; } // в обучении время суток не меняется
+   /** calOff — сдвиг календаря мира: в поселении год и сезон идут по общему календарю карты земель (см. worldSim.ts), а не по часам самого поселения */
+   calOff = 0;
++  /** вкладка «Дипломатия» открыта (в сюжете — после вести о камне; в песочнице всегда) и ещё не замечена игроком (подсветка) */
++  dipOpen = false; dipNew = false;
+   get seasonF() { return this.tut ? 1.12 : (this.time + this.calOff) / SEASON_LEN; } // и сезон тоже (середина лета)
+   get season() { return (Math.floor(this.seasonF) % 4) as 0 | 1 | 2 | 3; }
+   get year() { return Math.floor(this.seasonF / 4) + 1; }
+@@ -1094,7 +1096,7 @@
+ 
+   /* ---------- какие постройки открыты: сначала шесть основных, остальные открывает сюжет (story.ts → unlockBuilding); закрытые видны в меню серыми ---------- */
+   isUnlocked(id: string): boolean {
+-    return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market'); // песочница: открыто всё
++    return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market') || ((id === 'barracks' || id === 'tower') && (this.stats.built[id] ?? 0) > 0); // песочница: открыто всё
+   }
+   /** Постройки «только одна на град» (рынок): если уже есть (или строится) — текст отказа, иначе null */
+   uniqueMsg(id: string): string | null {
+diff -ruN -x en.json /tmp/veles-rts/src/game/mapState.ts src/game/mapState.ts
+--- /tmp/veles-rts/src/game/mapState.ts	2026-12-22 18:28:33.192364250 +0000
++++ src/game/mapState.ts	2026-12-22 18:33:46.956189569 +0000
+@@ -61,6 +61,14 @@
+   /** что доехало до деревни, а игрок ещё не заходил: при входе об этом скажут (и запись сотрётся) */
+   arrivals?: Partial<Record<Sid, Arrival[]>>;
+   nextId: number;
++  /** обоз деревни, в которой играет игрок (окно «Дипломатия»): до какого момента календаря он занят. За год — один груз: отправленный или полученный */
++  wagon?: Partial<Record<Sid, number>>;
++  /** вкладка «Дипломатия» открыта сюжетом (после вести о камне) */
++  dipOpen?: boolean;
++  /** игрок уже открывал вкладку «Дипломатия» (подсветка гаснет) */
++  dipSeen?: boolean;
++  /** запасы камня Первого Града утонули, россыпи иссякли: в нём больше нет камня */
++  stoneGone?: boolean;
+   /** сколько природного ресурса деревня взяла со своих земель, пока игрока там не было: применяется при входе (деревья срубаются, жилы истощаются) */
+   deplete: Partial<Record<Sid, { wood?: number; stone?: number; iron?: number }>>;
+   /** отчёт «пока вас не было» — показывается один раз, когда игрок вышел на карту */
+@@ -108,7 +116,7 @@
+ export const hasMapProgress = () => readMap().tutorialDone;
+ 
+ /** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
+-export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor'] as const;
++export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor', 'barracks', 'tower'] as const;
+ /** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
+ export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
+ 
+diff -ruN -x en.json /tmp/veles-rts/src/game/nav.ts src/game/nav.ts
+--- /tmp/veles-rts/src/game/nav.ts	2026-12-22 18:28:33.196364299 +0000
++++ src/game/nav.ts	2026-12-22 18:37:54.083202516 +0000
+@@ -19,6 +19,7 @@
+ import { autosave, autosaveGuard, writeSave } from './save';
+ import { FIRST_CLOCK, VIEW_KEY, writeMap } from './mapState';
+ import { leaveSettlement } from './worldSim';
++import { settleBeforeLeave } from './trade';
+ import { closeJournal, syncJournalBuilds } from './journal';
+ import { syncGlobalUnlocks } from './story';
+ import { deleteSave } from './saveStore';
+@@ -51,6 +52,7 @@
+   // побывали у рощи и что-то построили — на карте можно назвать град (страховка: обычно флаг уже выставил story.updateStory)
+   if (g.sid === 's2' && g.started && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) { g.flags.s2Built = true; writeMap({ s2Built: true }); }
+   if (g.sid && g.started) {
++    settleBeforeLeave(g); // груз, успевший доехать до нас, принимаем здесь
+     syncGlobalUnlocks(g); // пристань и склад, открытые здесь, станут доступны и в других градах
+     syncJournalBuilds(g.sid, g.stats.built, g.year); // что построили — уходит из «Актуального» дневника в архив
+     if (g.sid === 's2' && g.flags.councilDone) { closeJournal('council:s2', _t('Совет созван'), g.year); closeJournal('councilTalk:s2', _t('Совет созван'), g.year); }
+@@ -74,7 +76,7 @@
+ export function finishTutorial(g: Game | null): void {
+   deleteSave('s1'); deleteSave('s2');
+   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
+-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, helped: false, silverSent: 0, helpTalk: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], arrivals: {}, nextId: 1, deplete: {}, report: null, journal: [] });
++  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, helped: false, silverSent: 0, helpTalk: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], arrivals: {}, nextId: 1, wagon: {}, dipOpen: false, dipSeen: false, stoneGone: false, deplete: {}, report: null, journal: [] });
+   const saved = g ? (g.sid = 's1', writeSave(g, 's1', true)) : Promise.resolve(null);
+   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
+   void saved.catch(() => undefined).finally(goMap);
+diff -ruN -x en.json /tmp/veles-rts/src/game/story.ts src/game/story.ts
+--- /tmp/veles-rts/src/game/story.ts	2026-12-22 18:28:33.200364348 +0000
++++ src/game/story.ts	2026-12-22 18:37:28.734893506 +0000
+@@ -1,7 +1,8 @@
+ import type { Game } from './game';
+ import { DAY_LEN, MAPCFG, type Cost } from './defs';
+ import { liveOutlook } from './ecoSnapshot';
+-import { neighbors, readVState } from './worldSim';
++import { neighbors, readVState, wipeStone } from './worldSim';
++import { tickConvoys } from './trade';
+ import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, readMap, settlementName, writeMap } from './mapState';
+ import { Cutscene } from './cutscene';
+ import { openFirstCityLands } from './s1lands';
+@@ -42,12 +43,15 @@
+ const S1_POP = 20;
+ /** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
+ const STORY_VER = 2;
+-/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка ; 5 — «Помощь соседям» разбита на два шага: накопить 100 серебра (счётчик, крестьянин говорит «хватит») → отправить обоз (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
+-const S1_STORY_VER = 5;
++/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка ; 6 — после слов про усадьбы появляется квест «Постройте Усадьбу»; 5 — «Помощь соседям» разбита на два шага: накопить 100 серебра (счётчик, крестьянин говорит «хватит») → отправить обоз (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
++const S1_STORY_VER = 6;
+ 
+ /* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
+    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
+    Хозяин Рощи, древнее капище, дань и набеги из сюжета пока убраны: код событий оставлен ниже (restoreEvent) — вернётся в следующих главах. */
++/** сколько ополченцев нужно нанять в казармах (задание второй главы) */
++const MILITIA_GOAL = 5;
++const militiaCount = (g: Game) => g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'militia').length;
+ const STAGES: Stage[] = [
+   {
+     title: _t('I. Развитие поселения'),
+@@ -76,6 +80,8 @@
+     items: [
+       { id: 'forestBandits', text: _t('Разберитесь с разбойниками в соседнем лесу'), when: g => !!g.flags.vengeTalk, check: g => !!g.flags.woodFire && !forestBandsAlive(g) },
+       { id: 'craft', text: _t('Постройте дом ремесленника и наймите ремесленника'), when: g => !!g.flags.vengeTalk, check: g => staffed(g, 'craft') },
++      { id: 'barracks', text: _t('Постройте Казармы и наймите минимум {0} ополченцев', MILITIA_GOAL), when: g => !!g.flags.vengeTalk,
++        dyn: g => _t('Постройте Казармы и наймите минимум {0} ополченцев (ополченцев: {1} из {0})', MILITIA_GOAL, g.flags.militia5 ? MILITIA_GOAL : Math.min(MILITIA_GOAL, militiaCount(g))), check: g => !!g.flags.militia5 },
+     ],
+   },
+   {
+@@ -127,6 +133,12 @@
+       check: () => !!readMap().helped },
+   ],
+ }, {
++  // появляется, когда крестьянин сказал про усадьбы (cityGrowsEvent)
++  title: _t('Рост града'),
++  items: [
++    { id: 'manor', text: _t('Постройте Усадьбу'), when: g => !!g.flags.s1Grown, check: g => has(g, 'manor') },
++  ],
++}, {
+   // квест на будущее: без описания и без выполнения (висит только в первом городе)
+   title: _t('Квест'),
+   items: [
+@@ -398,7 +410,7 @@
+ }
+ /** Вызывается при входе в Первый Град. Говорит крестьянин один раз — и только после того, как на карте прошёл совет деревень (MapState.marketTip). */
+ export function showFirstCityIntro(g: Game) {
+-  g0 = g;
++  g0 = g; applyStoneGone(g);
+   if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().marketTip) return;
+   if (!g.flags.s1Open) openFirstCityLands(g, true); // вернулись с совета деревень: окрестные леса открыты для захвата (волки, медведь, немного камня — game/s1lands.ts)
+   if (g.flags.marketIntro) { // сохранение из прежней версии: разговор уже был — миссию включаем без повторного диалога
+@@ -516,6 +528,7 @@
+ 
+ /* ---------- основной цикл сюжета ---------- */
+ export function updateStory(g: Game, dt: number) {
++  syncDipFlags(g, dt);
+   if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
+   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
+   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
+@@ -553,6 +566,14 @@
+   if (g.sid === 's2' && !g.flags.s2Built && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) {
+     g.flags.s2Built = true; writeMap({ s2Built: true });
+   }
++  // ополченцы: казармы стоят и нанято нужное число — запоминаем навсегда (потом их могут и перебить)
++  if (g.flags.vengeTalk && !g.flags.militia5 && has(g, 'barracks') && militiaCount(g) >= MILITIA_GOAL) {
++    g.flags.militia5 = true; g.notify(_t('Дружина собрана: ополченцев — {0}', MILITIA_GOAL), 'good', true);
++  }
++  // сохранения, где «Отпор» уже начался: казармы и башня открыты и без повторного диалога
++  if (g.flags.vengeTalk) for (const id of ['barracks', 'tower']) if (!g.flags.unlock?.[id]) (g.flags.unlock ??= {})[id] = true;
++  // весть о камне получена и ополчение собрано: оживает вкладка «Дипломатия»
++  if (g.flags.stoneQuest && g.flags.militia5 && !readMap().dipOpen && !talking) activateDiplomacy(g);
+   // цели
+   let cur = -1;
+   g.objectives.forEach((st, i) => {
+@@ -614,13 +635,16 @@
+ function vengeTalk2Event(g: Game): GameEvent {
+   return {
+     id: 'vengeTalk2', title: _t('Дом ремесленника'), icon: '🔨', kind: 'neutral', who: 'peasant2',
+-    text: _t('Казармы нам строить дозволено — обучим воинов. А чтоб снарядить их оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра. Туда и пойдём на них.'),
++    text: _t('Поставим казармы — обучим ополченцев, да дозорную башню возведём, чтоб ворога издали видеть. А чтоб снарядить воинов оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра. Туда и пойдём на них.'),
+     options: [{
+       label: _t('К оружию!'),
++      sub: _t('Открыты постройки: Казармы, Дозорная башня, Дом ремесленника.'),
+       act: () => {
+-        g.flags.vengeTalk = true; unlockBuilding(g, 'craft');
++        g.flags.vengeTalk = true; unlockBuilding(g, 'craft'); unlockBuilding(g, 'barracks'); unlockBuilding(g, 'tower');
+         const at = spawnForestBandits(g, PINE);
++        g.notify(_t('Открыты постройки: Казармы, Дозорная башня'), 'good');
+         g.notify(_t('Открыта постройка: Дом ремесленника'), 'good');
++        g.notify(_t('Новая цель: постройте Казармы и наймите {0} ополченцев', MILITIA_GOAL), 'info', true);
+         g.notify(_t('Новая цель: разберитесь с разбойниками в соседнем лесу'), 'info', true, at);
+         g.emit();
+       },
+@@ -643,17 +667,52 @@
+     }],
+   };
+ }
+-/** гонец из Первого Града */
++/** гонец из Первого Града. В Первом Граде камня больше нет: россыпи выработаны, а последние запасы утонули в море при погрузке в ладью. */
+ function stoneEvent(g: Game): GameEvent {
++  const s1 = !!readVState('s1'); // Первый Град основан — значит, камень у него к этому времени уже был
++  const text = s1
++    ? _t('Здравы будьте! Прибыл я из Первого Града — несу тяжкую весть. Камня у нас больше нет: россыпи на наших землях выбраны подчистую, а последние запасы мы грузили в ладью — да утонули они в море вместе с бортом. Просят вас соседи о помощи: нужен им камень позарез. За него посулили платить серебром.')
++    : _t('Здравы будьте! Прибыл я из Первого Града — несу вам весточку. Просят вас соседи о помощи: нет в их землях камня совсем, а надобен он им позарез. За камень посулили платить серебром.');
+   return {
+-    id: 'stoneTalk', title: _t('Весть из Первого Града'), icon: '📜', kind: 'neutral', who: 'messenger',
+-    text: _t('Здравы будьте! Прибыл я из Первого Града — несу вам весточку. Просят вас соседи о помощи: нет в их землях камня совсем, а надобен он им позарез. За камень посулили платить серебром.'),
++    id: 'stoneTalk', title: _t('Весть из Первого Града'), icon: '📜', kind: 'neutral', who: 'messenger', text,
+     options: [{
+       label: _t('Раздобудем камень'),
+-      act: () => { g.flags.stoneQuest = true; g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true); g.emit(); },
++      act: () => {
++        g.flags.stoneQuest = true;
++        writeMap({ stoneGone: true }); wipeStone('s1'); // в Первом Граде камня больше нет: ни на карте, ни на складе
++        g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true); g.emit();
++      },
+     }],
+   };
+ }
++/** Вкладка «Дипломатия» оживает: в ней появляется соседний град (сообщение по центру, кнопка на верхней панели подсвечена, пока её не откроют) */
++function activateDiplomacy(g: Game) {
++  writeMap({ dipOpen: true, dipSeen: false });
++  g.dipOpen = true; g.dipNew = true;
++  const name = settlementName('s1') ?? _t('Первый Град');
++  g.notify(_t('Открыта вкладка «Дипломатия»'), 'good', true);
++  const was = g.paused; g.paused = true; g.emit();
++  void noticeDialog(
++    _t('Дипломатия'),
++    _t('Теперь вкладка «Дипломатия» (кнопка с рукопожатием на верхней панели, она подсвечена) активна. В ней — соседний град «{0}»: ему можно отправить ресурс обозом или попросить ресурс у него. Обоз идёт год, и за год у града один обоз: пока он не вернулся, нового не отправить.', name),
++  ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
++}
++/** В Первом Граде камня больше нет (после вести гонца): россыпи выработаны, склад пуст. Вызывается при входе в град — на случай, если его ещё не было в сохранении. */
++export function applyStoneGone(g: Game) {
++  if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().stoneGone) return;
++  g.res.stone = 0;
++  for (const n of g.world.nodes) if (n.kind === 'stone' && n.amt > 0) { n.amt = 0; n.group.visible = false; }
++  g.emit();
++}
++/** то, что нужно сверять раз в секунду: открыта ли вкладка «Дипломатия», пришёл ли обоз */
++function syncDipFlags(g: Game, dt: number) {
++  const f = g.flags; f._dyT = (f._dyT ?? 0) + dt;
++  if (f._dyT < 1) return;
++  f._dyT = 0;
++  const m = readMap(), open = !!MAPCFG.sandbox || (!g.tut && !!m.dipOpen), isNew = open && !MAPCFG.sandbox && !m.dipSeen;
++  if (g.dipOpen !== open || g.dipNew !== isNew) { g.dipOpen = open; g.dipNew = isNew; g.emit(); }
++  tickConvoys(g);
++}
+ 
+ /* ---------- после пожара: совет деревень ---------- */
+ function fireTalkEvent(g: Game): GameEvent {
+diff -ruN -x en.json /tmp/veles-rts/src/game/trade.ts src/game/trade.ts
+--- /tmp/veles-rts/src/game/trade.ts	1970-01-01 00:00:00.000000000 +0000
++++ src/game/trade.ts	2026-12-22 18:37:54.087202565 +0000
+@@ -0,0 +1,135 @@
++/* =====================================================================
++   ОБОЗ ИЗ ИГРЫ (вкладка «Дипломатия»): отправить соседнему граду ресурс или попросить у него.
++   Работает по тому же календарю, что и «Передача» на карте земель (worldSim.ts):
++     • обоз едет год (на каждый отрезок пути); груз списывается сразу, а доезжает ровно в момент прибытия (Convoy.eta);
++     • за год у града один обоз: пока он в пути, нового не отправить («обоз ещё не вернулся»);
++     • обоз виден в списке «Поставки» на карте земель; если вышли на карту раньше, чем он доехал, а потом промотали год —
++       груз доезжает в свой срок, и деревня уже жила с ним оставшееся время (worldSim.runTimeline);
++     • груз к нам: пока мы в игре, принимаем его в момент прибытия (tickConvoys); груз к соседу — о нём только сообщаем,
++       а сам приём происходит в расчёте мира при выходе на карту (там же появится запись в отчёте «пока вас не было»).
++   ===================================================================== */
++import type { Game } from './game';
++import { DAY_LEN, MAPCFG, RES_LIST, SEASON_LEN, YEAR_LEN, type Res } from './defs';
++import { readMap, writeMap, yearOf, type Sid } from './mapState';
++import { afterDelivery, depositTo, findPath, hopsOf, neighbors, pendingFor, projectVillage, villageName, withdrawFrom, zeroBag } from './worldSim';
++import { readMeta } from './saveStore';
++import type { Convoy, ResBag } from './worldTypes';
++import { _t, plural } from '../i18n';
++
++/** календарь мира в игре, с */
++export const nowClock = (g: Game): number => g.time + g.calOff;
++/** соседние грады, с которыми можно торговать обозом */
++export function tradePartners(g: Game): Sid[] {
++  if (!g.sid || g.tut || MAPCFG.sandbox) return [];
++  return neighbors(g.sid).filter(n => !!readMeta(n));
++}
++/** сколько секунд обоз этого града ещё занят (0 — свободен) */
++export function wagonLeft(g: Game): number {
++  if (!g.sid) return 0;
++  return Math.max(0, (readMap().wagon?.[g.sid] ?? 0) - nowClock(g));
++}
++/** «через 2 сезона», «через 5 дней», «через год» */
++export function fmtLeft(sec: number): string {
++  if (sec >= YEAR_LEN * 0.98) return _t('год');
++  if (sec >= SEASON_LEN * 0.98) { const n = Math.max(1, Math.round(sec / SEASON_LEN)); return `${n} ${plural(n, [_t('сезон'), _t('сезона'), _t('сезонов')], ['season', 'seasons'])}`; }
++  const d = Math.max(1, Math.ceil(sec / DAY_LEN)); return `${d} ${plural(d, [_t('день'), _t('дня'), _t('дней')], ['day', 'days'])}`;
++}
++export const resLabel = (r: Res) => RES_LIST.find(x => x.id === r)!.name;
++export const loadText = (res: Partial<Record<Res, number>>) => RES_LIST.filter(r => (res[r.id] ?? 0) > 0).map(r => `${r.name} ${res[r.id]}`).join(', ');
++
++export interface TradeView {
++  sid: Sid; name: string;
++  /** сколько у соседа сейчас (по расчёту до этого момента) */
++  theirs: ResBag;
++  /** сколько можно у него попросить (не больше, чем есть, и не больше, чем уже отдано другим обозам) */
++  canAsk: ResBag;
++  /** сколько он ещё вместит */
++  theirRoom: ResBag;
++  /** сколько можем отдать мы / сколько ещё вместит наш склад (с учётом того, что уже едет) */
++  canGive: ResBag; myRoom: ResBag;
++}
++export function tradeView(g: Game, n: Sid): TradeView | null {
++  if (!g.sid) return null;
++  const now = nowClock(g), map = readMap(), st = projectVillage(n, now), raw = readMeta(n);
++  if (!st || !raw) return null;
++  const pn = pendingFor(map, n), pm = pendingFor(map, g.sid);
++  const theirs = zeroBag(), canAsk = zeroBag(), theirRoom = zeroBag(), canGive = zeroBag(), myRoom = zeroBag();
++  for (const r of RES_LIST) {
++    const id = r.id, stale = raw.res?.[id] ?? 0;
++    theirs[id] = Math.max(0, Math.floor(st.res[id]));
++    canAsk[id] = Math.max(0, Math.floor(Math.min(st.res[id], stale) - pn.outRes[id]));
++    theirRoom[id] = Math.max(0, Math.floor(st.cap[id] - st.res[id] - pn.inRes[id]));
++    canGive[id] = Math.max(0, Math.floor(g.res[id]));
++    myRoom[id] = Math.max(0, Math.floor(g.cap[id] - g.res[id] - pm.inRes[id]));
++  }
++  return { sid: n, name: villageName(n), theirs, canAsk, theirRoom, canGive, myRoom };
++}
++
++/** Отправить обоз соседу (mode 'send': наш груз — ему) или попросить (mode 'ask': его груз — к нам). Один ресурс за раз. */
++export function dispatchWagon(g: Game, to: Sid, mode: 'send' | 'ask', r: Res, amount: number): { ok: true } | { ok: false; error: string } {
++  if (!g.sid || g.tut) return { ok: false, error: _t('Сейчас обоз отправить нельзя.') };
++  const n = Math.floor(amount);
++  if (!(n > 0)) return { ok: false, error: _t('Выберите, сколько отправить.') };
++  const left = wagonLeft(g);
++  if (left > 0) return { ok: false, error: _t('Обоз ещё не вернулся: ждать ещё {0}.', fmtLeft(left)) };
++  const path = findPath(mode === 'send' ? g.sid : to, mode === 'send' ? to : g.sid);
++  if (!path) return { ok: false, error: _t('Между этими деревнями нет тропы.') };
++  const v = tradeView(g, to); if (!v) return { ok: false, error: _t('Деревня ещё не основана.') };
++  const name = v.name, now = nowClock(g);
++  if (mode === 'send') {
++    if (n > v.canGive[r]) return { ok: false, error: _t('У нас нет столько: «{0}» — {1}.', resLabel(r), v.canGive[r]) };
++    if (n > v.theirRoom[r]) return { ok: false, error: _t('В «{0}» не хватит места на складе: «{1}» — не больше {2}.', name, resLabel(r), v.theirRoom[r]) };
++    g.pay({ [r]: n }, 'trade');
++  } else {
++    if (n > v.canAsk[r]) return { ok: false, error: _t('У них нет столько: «{0}» — {1}.', resLabel(r), v.canAsk[r]) };
++    if (n > v.myRoom[r]) return { ok: false, error: _t('У нас не хватит места на складе: «{0}» — не больше {1}.', resLabel(r), v.myRoom[r]) };
++    const took = withdrawFrom(to, { [r]: n });
++    if ((took[r] ?? 0) < n) return { ok: false, error: _t('У них нет столько: «{0}».', resLabel(r)) };
++  }
++  const map = readMap(), hops = hopsOf({ path });
++  const convoy: Convoy = {
++    id: map.nextId, from: path[0], to: path[path.length - 1], path, leg: 0, loaded: true, res: { [r]: n }, troops: {}, units: {},
++    year: yearOf(now), departAt: now, eta: now + hops * YEAR_LEN, inGame: true,
++  };
++  writeMap({ convoys: [...map.convoys, convoy], nextId: map.nextId + 1, wagon: { ...(map.wagon ?? {}), [g.sid]: now + YEAR_LEN } });
++  const years = hops === 1 ? _t('год') : `${hops} ${plural(hops, [_t('год'), _t('года'), _t('лет')], ['year', 'years'])}`;
++  g.notify(mode === 'send'
++    ? _t('Груз отправлен в «{0}»: {1} {2}. Обоз прибудет через {3}.', name, resLabel(r), n, years)
++    : _t('Обоз за грузом отправлен к «{0}»: {1} {2}. Груз прибудет через {3}.', name, resLabel(r), n, years), 'good');
++  g.emit();
++  return { ok: true };
++}
++
++/** Обозы, которые касаются этого града (едут к нам или от нас) */
++export function convoysOf(g: Game): Convoy[] {
++  const sid = g.sid; if (!sid) return [];
++  return readMap().convoys.filter(c => c.from === sid || c.to === sid);
++}
++
++/** Раз в секунду: груз, который едет к нам, принимаем в момент прибытия; о доехавшем до соседа сообщаем (сама доставка — в расчёте мира при выходе на карту) */
++export function tickConvoys(g: Game): void {
++  const sid = g.sid; if (!sid || !g.started || g.tut || MAPCFG.sandbox) return;
++  const map = readMap(); if (!map.convoys.length) return;
++  const now = nowClock(g); let changed = false; const keep: Convoy[] = [];
++  for (const c of map.convoys) {
++    if (!c.loaded || c.eta === undefined || c.eta > now + 1e-6) { keep.push(c); continue; }
++    if (c.to === sid && !Object.keys(c.troops).length) { receive(g, c); changed = true; continue; }
++    if (c.from === sid && c.to !== sid && !c.told) { c.told = true; changed = true; g.notify(_t('«{0}» получил наш груз: {1}.', villageName(c.to), loadText(c.res)), 'good', true); }
++    keep.push(c);
++  }
++  if (changed) { writeMap({ convoys: keep }); g.emit(); }
++}
++function receive(g: Game, c: Convoy): void {
++  const got: Partial<Record<Res, number>> = {}, left: Partial<Record<Res, number>> = {};
++  for (const r of RES_LIST) {
++    const n = c.res[r.id] ?? 0; if (n <= 0) continue;
++    const take = Math.min(n, Math.max(0, Math.floor(g.cap[r.id] - g.res[r.id])));
++    if (take > 0) { g.addRes(r.id, take, undefined, undefined, 'trade'); got[r.id] = take; }
++    if (take < n) left[r.id] = n - take;
++  }
++  if (Object.keys(got).length) g.notify(_t('Прибыл обоз из «{0}»: {1}.', villageName(c.from), loadText(got)), 'good', true);
++  if (Object.keys(left).length) { depositTo(c.from, left); g.notify(_t('На складе не хватило места: {0} вернулось в «{1}».', loadText(left), villageName(c.from)), 'warn'); }
++  afterDelivery(c, got, c.eta ?? nowClock(g));
++}
++/** Перед выходом на карту: всё, что успело доехать до нас, принимаем здесь (чтобы расчёт мира не пытался положить груз в город, где мы играем) */
++export function settleBeforeLeave(g: Game): void { tickConvoys(g); }
+diff -ruN -x en.json /tmp/veles-rts/src/game/worldSim.ts src/game/worldSim.ts
+--- /tmp/veles-rts/src/game/worldSim.ts	2026-12-22 18:28:33.204364397 +0000
++++ src/game/worldSim.ts	2026-12-22 18:41:22.941748903 +0000
+@@ -6,8 +6,9 @@
+    • simulate()       — один отрезок времени для деревни (по сезонам): приход, расход, зима, голод, рост, переполнение складов;
+    • forecast()       — прогноз на год и «на сколько хватит» — для окна «Вернуться на карту?» и окна деревни;
+    • planConvoy()     — приказ отправить обоз / дружину (с проверкой складов и жилья);
+-   • endYear()        — кнопка «Конец года»: погрузка → дорога на один отрезок → доставка → год жизни каждой деревни;
+-   • leaveSettlement()— выход из поселения на карту: календарь мира догоняет время, проведённое в игре, остальные деревни живут за это время.
++   • endYear()        — кнопка «Конец года»: год по событиям (runTimeline): деревни живут, обозы выезжают и доезжают ровно в свой срок (Convoy.eta), отчёт — по отрезкам «до поставки / поставка / после»;
++   • leaveSettlement()— выход из поселения на карту: календарь мира догоняет время, проведённое в игре, остальные деревни живут за это время; обозы, успевшие доехать, доставлены в свой срок.
++   • обозы из игры (вкладка «Дипломатия») — game/trade.ts: тот же Convoy, но с готовыми departAt / eta.
+ 
+    МНОГО-ДЕРЕВЕНЬ — места, которые нужно обобщить, когда деревень станет больше:
+      1. mapState.ts: тип Sid, SETTLEMENTS, LINKS;  2. ui/worldmap/data.ts: POINTS, ROADS, VILLAGE_OF_POINT;
+@@ -19,7 +20,7 @@
+ import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, readMap, writeMap, yearOf, type MapState } from './mapState';
+ import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
+ import { closeJournal } from './journal';
+-import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
++import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSeg, type VillageSnap, type WorldReport } from './worldTypes';
+ import { _t } from '../i18n';
+ 
+ export const zeroBag = (): ResBag => Object.fromEntries(RES_LIST.map(r => [r.id, 0])) as ResBag;
+@@ -338,6 +339,34 @@
+   }
+   return null;
+ }
++/** Состояние деревни sid на момент now календаря: по сводке сохранения плюс расчёт до now (ничего не записывается). Нужно окну «Дипломатия»: показать, что у соседей есть сейчас. */
++export function projectVillage(sid: Sid, now: number): VState | null {
++  const v0 = readVState(sid); if (!v0) return null;
++  const v = cloneState(v0), map = readMap(), from = map.asOf[sid] ?? map.clock;
++  if (now > from + 1e-6) simulate(v, from, now);
++  return v;
++}
++/** Снять ресурсы со склада деревни sid (запись идёт в её сохранение). Возвращает, сколько реально снято. */
++export function withdrawFrom(sid: Sid, res: Partial<Record<Res, number>>): Partial<Record<Res, number>> {
++  const d = openDoc(sid); if (!d) return {};
++  const took: Partial<Record<Res, number>> = {};
++  for (const r of RES_LIST) { const n = res[r.id] ?? 0; if (n <= 0) continue; const t = Math.min(n, Math.floor(d.v.res[r.id])); if (t > 0) { d.v.res[r.id] -= t; took[r.id] = t; } }
++  d.dirty = true; closeDoc(d); return took;
++}
++/** В деревне больше нет камня: склад пуст, россыпи на землях выработаны (запись идёт в сохранение деревни). Возвращает, сколько камня было на складе. */
++export function wipeStone(sid: Sid): number {
++  const d = openDoc(sid); if (!d) return 0;
++  const had = Math.floor(d.v.res.stone); d.v.res.stone = 0;
++  if (d.v.eco) { d.v.eco.reserve.stone = 0; for (const k of KINDS) if (d.v.eco.inc.stone) d.v.eco.inc.stone[k] = 0; }
++  if (d.save) d.save.nodes = Array.from({ length: 24 }, (_, i) => [i + 1, 0]); // все каменные россыпи (и неведомые номера) — пусты
++  d.dirty = true; closeDoc(d); return had;
++}
++/** Положить ресурсы на склад деревни sid (что не влезло — пропало) */
++export function depositTo(sid: Sid, res: Partial<Record<Res, number>>): void {
++  const d = openDoc(sid); if (!d) return;
++  giveBack(d, { res, units: {} }); closeDoc(d);
++}
++
+ /** деревни, которые сейчас можно считать: основаны (есть сводка сохранения) */
+ export const activeVillages = (): Sid[] => SETTLEMENTS.filter(s => !!readMeta(s));
+ 
+@@ -402,15 +431,33 @@
+ /* ---------- очередь поставок: что, откуда и куда приедет ---------- */
+ export interface QueueItem {
+   c: Convoy;
+-  /** сколько «Концов года» осталось до прибытия (1 — приедет в конце текущего года) */
++  /** сколько «Концов года» осталось до прибытия (1 — приедет в течение ближайшего года) */
+   yearsLeft: number;
+   thisYear: boolean;
++  /** сколько секунд календаря осталось до прибытия (если обоз уже в пути) */
++  left?: number;
+ }
+-/** Все запланированные и идущие обозы / дружины: сначала те, что приедут в конце этого года, потом те, что ещё в дороге */
++/** число отрезков пути (1 отрезок = 1 год дороги) */
++export const hopsOf = (c: Pick<Convoy, 'path'>) => Math.max(1, c.path.length - 1);
++/** Момент прибытия обоза (календарь мира, с). У обоза из старого сохранения момента нет — считаем по прежнему правилу: по году на отрезок от нынешнего календаря. */
++export function etaOf(c: Convoy, map: MapState): number | undefined {
++  if (c.eta !== undefined) return c.eta;
++  if (c.loaded) return map.clock + Math.max(1, hopsOf(c) - c.leg) * YEAR_LEN;
++  return undefined;
++}
++/** сколько секунд календаря осталось ехать (undefined — обоз ещё не выехал) */
++export function etaLeft(c: Convoy, now: number, map: MapState = readMap()): number | undefined {
++  const eta = etaOf(c, map); return eta === undefined ? undefined : Math.max(0, eta - now);
++}
++/** Все запланированные и идущие обозы / дружины: сначала те, что приедут раньше, потом те, что ещё в дороге */
+ export function deliveryQueue(map: MapState = readMap()): QueueItem[] {
+   return map.convoys
+-    .map(c => { const yearsLeft = Math.max(1, c.path.length - 1 - c.leg); return { c, yearsLeft, thisYear: yearsLeft <= 1 }; })
+-    .sort((a, b) => a.yearsLeft - b.yearsLeft || a.c.id - b.c.id);
++    .map(c => {
++      const left = etaLeft(c, map.clock, map);
++      const yearsLeft = left !== undefined ? Math.max(1, Math.ceil(left / YEAR_LEN - 1e-6)) : Math.max(1, hopsOf(c) - c.leg);
++      return { c, yearsLeft, thisYear: yearsLeft <= 1, left };
++    })
++    .sort((a, b) => (a.left ?? a.yearsLeft * YEAR_LEN) - (b.left ?? b.yearsLeft * YEAR_LEN) || a.c.id - b.c.id);
+ }
+ /** сколько всего ресурсов и воинов везёт обоз (для строки очереди) */
+ export const convoyLoad = (c: Pick<Convoy, 'res' | 'troops'>) => ({
+@@ -467,79 +514,180 @@
+   return n;
+ };
+ 
++/* =====================================================================
++   ХРОНОЛОГИЯ: обозы едут по календарю, а не «по концам года»
++
++   У каждого обоза есть момент выезда (departAt) и момент прибытия (eta = выезд + год на каждый отрезок пути). Когда проматывается время (год на карте или
++   «пока вас не было» после выхода из города), мы идём по событиям в порядке времени: деревня живёт до момента события, потом событие (обоз уехал / обоз приехал),
++   потом снова живёт. Поэтому:
++     • груз, который был в пути, до прибытия НЕ тратится: расход «до поставки» считается без него;
++     • если обоз доехал за два сезона до конца года, то оставшиеся два сезона деревня живёт уже с привезённым грузом (и тратит его);
++     • отчёт хранит каждый отрезок отдельно (VillageDelta.segs): «что потрачено до поставки → поставка → что потрачено после».
++   ===================================================================== */
++const evZero = () => ({ gain: zeroBag(), spend: zeroBag(), wasted: zeroBag(), births: 0, deaths: 0 });
++const mergeOut = (a: SimOut, b: SimOut): void => {
++  for (const r of RES_LIST) { a.gain[r.id] += b.gain[r.id]; a.spend[r.id] += b.spend[r.id]; a.wasted[r.id] += b.wasted[r.id]; }
++  a.births += b.births; a.deaths += b.deaths; a.starved ||= b.starved; a.cold ||= b.cold;
++  for (const k in b.lostArmy) a.lostArmy[k] = (a.lostArmy[k] ?? 0) + b.lostArmy[k];
++  for (const n of NAT_RES) a.taken[n] += b.taken[n];
++};
++
++interface Run {
++  map: MapState; docs: Doc[]; byId: Map<Sid, Doc>;
++  /** до какого момента календаря рассчитана каждая деревня */
++  cur: Map<Sid, number>;
++  sims: Map<Sid, SimOut>; segs: Map<Sid, VillageSeg[]>;
++  deplete: MapState['deplete']; arrivals: NonNullable<MapState['arrivals']>;
++  moves: MoveRep[]; notes: string[];
++  /** обозы, которые остались (в пути или ждут своего города) */
++  keep: Convoy[];
++}
++const newRun = (map: MapState, docs: Doc[], startOf: (sid: Sid) => number): Run => ({
++  map, docs, byId: new Map(docs.map(d => [d.sid, d] as const)), cur: new Map(docs.map(d => [d.sid, startOf(d.sid)] as const)),
++  sims: new Map(), segs: new Map(docs.map(d => [d.sid, [] as VillageSeg[]] as const)),
++  deplete: JSON.parse(JSON.stringify(map.deplete ?? {})), arrivals: JSON.parse(JSON.stringify(map.arrivals ?? {})), moves: [], notes: [], keep: [],
++});
++
++/** прожить деревню d до момента t календаря: отрезок «жизни» в хронологии */
++function liveTo(run: Run, d: Doc, t: number): void {
++  const from = run.cur.get(d.sid) ?? t; if (t <= from + 1e-6) return;
++  const before = snapOf(d.v), sim = simulate(d.v, from, t);
++  if (sim.births) addVillagers(d, sim.births);
++  if (sim.deaths) { const sold = Object.values(sim.lostArmy).reduce((a, b) => a + b, 0); killSoldiers(d, sim.lostArmy); killVillagers(d, sim.deaths - sold); }
++  const dep = (run.deplete[d.sid] ??= {});
++  for (const n of NAT_RES) if (sim.taken[n] > 0) dep[n] = (dep[n] ?? 0) + sim.taken[n];
++  d.dirty = true; run.cur.set(d.sid, t);
++  const acc = run.sims.get(d.sid) ?? newOut(); mergeOut(acc, sim); run.sims.set(d.sid, acc);
++  run.segs.get(d.sid)!.push({ kind: 'life', from, to: t, before, after: snapOf(d.v), gain: sim.gain, spend: sim.spend, wasted: sim.wasted, births: sim.births, deaths: sim.deaths });
++}
++
++/** выезд назначенного обоза: погрузка в момент t (берём, сколько есть) */
++function pickupAt(run: Run, c: Convoy, t: number): boolean {
++  const src = run.byId.get(c.from);
++  if (!src) { run.notes.push(_t('Обоз не вышел: деревня-отправитель недоступна.')); return false; }
++  liveTo(run, src, t);
++  const b0 = snapOf(src.v);
++  const load: Partial<Record<Res, number>> = {};
++  for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) run.notes.push(_t('Обозу не хватило: «{0}» ({1}) — взято {2} из {3}.', resName(r.id), villageName(c.from), got, want)); }
++  const troops: Record<string, number> = {}, units: Record<string, unknown[]> = {};
++  for (const k in c.troops) {
++    const have = k === PEASANT ? Math.max(0, src.v.pop - armyTotal(src.v.army) - 1) : (src.v.army[k] ?? 0); // крестьян оставляем хотя бы одного
++    const got = takeSoldiers(src, k, Math.min(c.troops[k], have));
++    if (got.length) { troops[k] = got.length; units[k] = got; if (k !== PEASANT) src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
++  }
++  c.res = load; c.troops = troops; c.units = units; c.loaded = true; c.pickup = false; src.dirty = true;
++  if (!Object.keys(load).length && !Object.keys(troops).length) { run.notes.push(_t('Обоз ушёл пустым и вернулся — отменён.')); return false; }
++  run.segs.get(src.sid)!.push({ ...evZero(), kind: 'depart', from: t, to: t, before: b0, after: snapOf(src.v), other: c.to, res: { ...load }, troops: { ...troops } });
++  return true;
++}
++
++/** Что сделать после доставки груза (одинаково для карты и для игры): серебро соседнему граду — задача первого города */
++export function afterDelivery(c: Pick<Convoy, 'to'>, got: Partial<Record<Res, number>>, at: number): void {
++  if (c.to === 's2' && (got.silver ?? 0) > 0) {
++    const m0 = readMap(), sent = (m0.silverSent ?? 0) + (got.silver ?? 0);
++    const done = !m0.helped && sent >= SILVER_AID;
++    writeMap(done ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
++    if (done) closeJournal('helpNeighbors:s1', _t('Серебро доставлено'), yearOf(at)); // задание «отправить серебро соседям» уходит в архив дневника
++  }
++}
++
++/** приезд обоза в момент t: деревня сначала доживает до этого момента без груза, потом принимает его. false — город назначения сейчас недоступен (обоз остаётся) */
++function arriveAt(run: Run, c: Convoy, t: number, withMove: boolean): boolean {
++  const dst = run.byId.get(c.to), home = run.byId.get(c.from);
++  const hops = hopsOf(c);
++  const mv: MoveRep = { id: c.id, from: c.from, to: c.to, path: c.path, hopFrom: c.path[Math.max(0, hops - 1)], hopTo: c.path[hops], res: { ...c.res }, troops: { ...c.troops }, arrived: true, at: t };
++  if (!dst) return false; // город назначения сейчас недоступен (например, игрок в нём: игра сама примет груз) — обоз ждёт
++  liveTo(run, dst, t);
++  const b0 = snapOf(dst.v);
++  const left = deliver(dst, c);
++  const got: Arrival = { from: c.from, res: {}, troops: {} };
++  for (const r of RES_LIST) { const n = (c.res[r.id] ?? 0) - (left.res[r.id] ?? 0); if (n > 0) got.res[r.id] = n; }
++  for (const k in c.troops) { const n = c.troops[k] - (left.units[k]?.length ?? 0); if (n > 0) got.troops[k] = n; }
++  if (Object.keys(got.res).length || Object.keys(got.troops).length) (run.arrivals[c.to] ??= []).push(got);
++  afterDelivery(c, got.res, t);
++  if (left.note) mv.note = left.note;
++  if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) { liveTo(run, home, t); giveBack(home, { res: left.res, units: left.units }); }
++  dst.dirty = true;
++  run.segs.get(dst.sid)!.push({ ...evZero(), kind: 'arrive', from: t, to: t, before: b0, after: snapOf(dst.v), other: c.from, res: got.res, troops: got.troops, note: left.note });
++  if (withMove) run.moves.push(mv);
++  return true;
++}
++
++/** Пройти хронологию до момента toClock: события обозов по порядку, потом все деревни доживают до конца. incl — какие обозы показывать в списке движений. */
++function runTimeline(run: Run, toClock: number, inFlight: boolean): void {
++  const map = run.map;
++  const convoys = map.convoys.map(c => ({ ...c, res: { ...c.res }, troops: { ...c.troops } }));
++  type Ev = { t: number; k: 0 | 1; c: Convoy };
++  const evs: Ev[] = [];
++  for (const c of convoys) {
++    if (c.pickup && c.departAt !== undefined) evs.push({ t: c.departAt, k: 0, c });
++    if (c.loaded || c.pickup) { const eta = c.eta ?? etaOf(c, map); if (eta !== undefined && eta <= toClock + 1e-6) evs.push({ t: eta, k: 1, c }); }
++  }
++  evs.sort((a, b) => a.t - b.t || a.k - b.k || a.c.id - b.c.id);
++  const dead = new Set<number>();
++  const hopMove = (c: Convoy, ref: number, arrived: boolean, at?: number): MoveRep => {
++    const hops = hopsOf(c), idx = arrived ? hops - 1 : Math.max(0, Math.min(hops - 1, Math.floor((ref - (c.departAt ?? ref)) / YEAR_LEN + 1e-6)));
++    return { id: c.id, from: c.from, to: c.to, path: c.path, hopFrom: c.path[idx], hopTo: c.path[idx + 1], res: { ...c.res }, troops: { ...c.troops }, arrived, at };
++  };
++  for (const e of evs) {
++    const c = e.c; if (dead.has(c.id)) continue;
++    const floor = (sid: Sid) => run.cur.get(sid) ?? e.t;
++    if (e.k === 0) {
++      const t = Math.max(e.t, floor(c.from));
++      if (!pickupAt(run, c, t)) dead.add(c.id);
++    } else {
++      const dst = run.byId.get(c.to); const t = Math.max(e.t, dst ? floor(c.to) : e.t);
++      if (arriveAt(run, c, t, true)) dead.add(c.id);
++    }
++  }
++  // остальные: в пути (или ждут)
++  for (const c of convoys) {
++    if (dead.has(c.id)) continue;
++    if (c.loaded || c.pickup) {
++      const hops = hopsOf(c);
++      if (c.departAt !== undefined) c.leg = Math.max(0, Math.min(hops - 1, Math.floor((toClock - c.departAt) / YEAR_LEN + 1e-6)));
++      if (inFlight && c.loaded) run.moves.push(hopMove(c, Math.max(toClock - YEAR_LEN, c.departAt ?? 0), false));
++    }
++    run.keep.push(c);
++  }
++  for (const d of run.docs) liveTo(run, d, toClock);
++}
++
++/** итог по деревне за период: суммы по «жизни», снимки до/после, хронология — если в периоде был обоз */
++function deltaOf(run: Run, d: Doc, before: VillageSnap): VillageDelta {
++  const s = run.sims.get(d.sid) ?? newOut(), sg = run.segs.get(d.sid) ?? [];
++  const firstEv = sg.find(x => x.kind !== 'life');
++  return { sid: d.sid, before, mid: firstEv ? firstEv.after : before, after: snapOf(d.v), gain: s.gain, spend: s.spend, wasted: s.wasted, births: s.births, deaths: s.deaths, notes: notesOf(s, d.v), segs: firstEv ? sg : undefined };
++}
++
++/** обозы из старого сохранения (без eta): фиксируем момент прибытия один раз, чтобы он не «уезжал» вместе с календарём */
++function normalizeConvoys(map: MapState): void {
++  for (const c of map.convoys) if (c.loaded && c.eta === undefined) { c.eta = map.clock + Math.max(1, hopsOf(c) - c.leg) * YEAR_LEN; c.departAt = c.eta - hopsOf(c) * YEAR_LEN; }
++}
++
+ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help: Sid } {
+   const map = readMap();
+   if (map.idle >= IDLE_LIMIT) { const help = pickHelpSid(map); writeMap({ help }); return { ok: false, help }; }
+   /* Ровно год от нынешнего момента — столько же, сколько показывает прогноз в окне «Вернуться на карту?» (forecast). Раньше год обрывался на границе
+      календарного года, то есть всегда посреди зимы: прогноз «за год +» (с летним урожаем) и итог «осень + зима» расходились, и град «внезапно» голодал. */
+   const from = map.clock, to = from + YEAR_LEN;
++  normalizeConvoys(map);
+   const docs = SETTLEMENTS.map(openDoc).filter((d): d is Doc => !!d);
+-  const byId = new Map(docs.map(d => [d.sid, d] as const));
+   const deplete: MapState['deplete'] = JSON.parse(JSON.stringify(map.deplete ?? {}));
+   // 0. деревни, отставшие от календаря, подтягиваем (на всякий случай — обычно все равны)
+   advanceDocs(docs, map, sid => map.asOf[sid] ?? from, from, deplete);
+   const before = new Map(docs.map(d => [d.sid, snapOf(d.v)] as const));
+-
+-  // 1. обозы: погрузка → отрезок пути → доставка
+-  const moves: MoveRep[] = []; const notes: string[] = []; const keep: Convoy[] = [];
+-  const arrivals: NonNullable<MapState['arrivals']> = JSON.parse(JSON.stringify(map.arrivals ?? {}));
+-  for (const c of map.convoys) {
+-    const src = byId.get(c.from);
+-    if (!c.loaded) {
+-      if (!src) { notes.push(_t('Обоз не вышел: деревня-отправитель недоступна.')); continue; }
+-      // погрузка: берём, сколько есть (игрок мог потратить запас, пока обоз ждал)
+-      const load: Partial<Record<Res, number>> = {};
+-      for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) notes.push(_t('Обозу не хватило: «{0}» ({1}) — взято {2} из {3}.', resName(r.id), villageName(c.from), got, want)); }
+-      const troops: Record<string, number> = {}, units: Record<string, unknown[]> = {};
+-      for (const k in c.troops) {
+-        const have = k === PEASANT ? Math.max(0, src.v.pop - armyTotal(src.v.army) - 1) : (src.v.army[k] ?? 0); // крестьян оставляем хотя бы одного
+-        const got = takeSoldiers(src, k, Math.min(c.troops[k], have));
+-        if (got.length) { troops[k] = got.length; units[k] = got; if (k !== PEASANT) src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
+-      }
+-      c.res = load; c.troops = troops; c.units = units; c.loaded = true; src.dirty = true;
+-      if (!Object.keys(load).length && !Object.keys(troops).length) { notes.push(_t('Обоз ушёл пустым и вернулся — отменён.')); continue; }
+-    }
+-    const hopFrom = c.path[c.leg], hopTo = c.path[c.leg + 1]; c.leg += 1;
+-    const arrived = c.leg >= c.path.length - 1;
+-    const mv: MoveRep = { id: c.id, from: c.from, to: c.to, path: c.path, hopFrom, hopTo, res: { ...c.res }, troops: { ...c.troops }, arrived };
+-    if (arrived) {
+-      const dst = byId.get(c.to), home = byId.get(c.from);
+-      if (!dst) { mv.note = _t('Деревня назначения недоступна — обоз вернулся.'); if (home) giveBack(home, c); }
+-      else {
+-        const left = deliver(dst, c);
+-        // что именно приняла деревня (без возвращённого остатка) — об этом скажут при входе
+-        const got: Arrival = { from: c.from, res: {}, troops: {} };
+-        for (const r of RES_LIST) { const n = (c.res[r.id] ?? 0) - (left.res[r.id] ?? 0); if (n > 0) got.res[r.id] = n; }
+-        for (const k in c.troops) { const n = c.troops[k] - (left.units[k]?.length ?? 0); if (n > 0) got.troops[k] = n; }
+-        if (Object.keys(got.res).length || Object.keys(got.troops).length) (arrivals[c.to] ??= []).push(got);
+-        // серебро для соседнего града (первая задача первого города): когда дошло 100 — «помощь соседям» оказана, а на карте крестьянин скажет спасибо
+-        if (c.to === 's2' && (got.res.silver ?? 0) > 0) {
+-          const m0 = readMap(), sent = (m0.silverSent ?? 0) + (got.res.silver ?? 0);
+-          const done = !m0.helped && sent >= SILVER_AID;
+-          writeMap(done ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
+-          if (done) closeJournal('helpNeighbors:s1', _t('Серебро доставлено'), yearOf(to)); // задание «отправить серебро соседям» уходит в архив дневника
+-        }
+-        if (left.note) mv.note = left.note;
+-        if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
+-      }
+-      dst && (dst.dirty = true);
+-    } else keep.push(c);
+-    moves.push(mv);
+-  }
+-  const mid = new Map(docs.map(d => [d.sid, snapOf(d.v)] as const));
+-
+-  // 2. год жизни каждой деревни
+-  const sims = advanceDocs(docs, map, () => from, to, deplete);
+-  const villages: VillageDelta[] = docs.map(d => {
+-    const s = sims.get(d.sid)?.sim ?? newOut();
+-    return { sid: d.sid, before: before.get(d.sid)!, mid: mid.get(d.sid)!, after: snapOf(d.v), gain: s.gain, spend: s.spend, wasted: s.wasted, births: s.births, deaths: s.deaths, notes: notesOf(s, d.v) };
+-  });
++  // 1. новые приказы «Передачи» выезжают прямо сейчас и доедут ровно через год на каждый отрезок пути
++  for (const c of map.convoys) if (!c.loaded && !c.pickup) { c.pickup = true; c.departAt = from; c.eta = from + hopsOf(c) * YEAR_LEN; }
++  const run = newRun(map, docs, () => from); run.deplete = deplete;
++  // 2. год по событиям: деревни живут, обозы выезжают и доезжают в свой срок
++  runTimeline(run, to, true);
++  const villages = docs.map(d => deltaOf(run, d, before.get(d.sid)!));
+   docs.forEach(closeDoc);
+   const asOf: MapState['asOf'] = {}; for (const d of docs) asOf[d.sid] = to;
+-  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: keep, arrivals, deplete, help: null });
+-  return { ok: true, report: { kind: 'year', fromClock: from, toClock: to, years: (to - from) / YEAR_LEN, villages, moves, notes } };
++  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: run.keep, arrivals: run.arrivals, deplete: run.deplete, help: null });
++  return { ok: true, report: { kind: 'year', fromClock: from, toClock: to, years: (to - from) / YEAR_LEN, villages, moves: run.moves, notes: run.notes } };
+ }
+-
+ /** доставка в деревню: что поместилось — принято, остальное возвращается */
+ function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; units: Record<string, unknown[]>; note?: string } {
+   const left: Partial<Record<Res, number>> = {}, leftUnits: Record<string, unknown[]> = {}; const parts: string[] = [];
+@@ -571,19 +719,20 @@
+ export function leaveSettlement(sid: Sid, clock: number): void {
+   const map = readMap();
+   const now = Math.max(map.clock, clock);
++  normalizeConvoys(map);
+   const docs = SETTLEMENTS.filter(s => s !== sid).map(openDoc).filter((d): d is Doc => !!d);
+-  const deplete: MapState['deplete'] = JSON.parse(JSON.stringify(map.deplete ?? {}));
+-  const sims = advanceDocs(docs, map, s => map.asOf[s] ?? map.clock, now, deplete);
++  const startOf = (s: Sid) => map.asOf[s] ?? map.clock;
++  const run = newRun(map, docs, startOf);
++  const before = new Map(docs.map(d => [d.sid, snapOf(d.v)] as const));
++  // обозы, которые успели доехать, пока вы играли, доезжают в свой срок (а не «в конце года»): деревня до этого момента живёт без груза
++  runTimeline(run, now, false);
+   const villages: VillageDelta[] = [];
+-  for (const d of docs) {
+-    const r = sims.get(d.sid); if (!r) continue;
+-    villages.push({ sid: d.sid, before: r.before, mid: r.before, after: snapOf(d.v), gain: r.sim.gain, spend: r.sim.spend, wasted: r.sim.wasted, births: r.sim.births, deaths: r.sim.deaths, notes: notesOf(r.sim, d.v) });
+-  }
++  for (const d of docs) { if ((run.segs.get(d.sid) ?? []).length) villages.push(deltaOf(run, d, before.get(d.sid)!)); }
+   docs.forEach(closeDoc);
+   const asOf: MapState['asOf'] = {}; for (const s of SETTLEMENTS) asOf[s] = now;
+-  const spent = (now - Math.min(...docs.map(d => map.asOf[d.sid] ?? map.clock), now)) / YEAR_LEN;
+-  const report: WorldReport | null = villages.length && spent > 0.02 ? { kind: 'away', fromClock: now - spent * YEAR_LEN, toClock: now, years: spent, villages, moves: [], notes: [] } : null;
+-  writeMap({ clock: now, asOf, deplete, current: sid, report, help: null });
++  const spent = (now - Math.min(...docs.map(d => startOf(d.sid)), now)) / YEAR_LEN;
++  const report: WorldReport | null = villages.length && (spent > 0.02 || run.moves.length) ? { kind: 'away', fromClock: now - spent * YEAR_LEN, toClock: now, years: spent, villages, moves: run.moves, notes: run.notes } : null;
++  writeMap({ clock: now, asOf, deplete: run.deplete, arrivals: run.arrivals, convoys: run.keep, current: sid, report, help: null });
+ }
+ 
+ /** Вход в деревню: счётчик «лет без игры» обнуляется, просьба о помощи снимается */
+diff -ruN -x en.json /tmp/veles-rts/src/game/worldTypes.ts src/game/worldTypes.ts
+--- /tmp/veles-rts/src/game/worldTypes.ts	2026-12-22 18:28:33.204364397 +0000
++++ src/game/worldTypes.ts	2026-12-22 18:33:46.956189569 +0000
+@@ -65,12 +65,33 @@
+   units: Record<string, unknown[]>;
+   /** год, в который отдан приказ */
+   year: number;
++  /** «Конец года» назначил выезд: груз ещё лежит в отправляющем граде и будет погружен ровно в момент departAt */
++  pickup?: boolean;
++  /** когда обоз выехал (календарь мира, с) */
++  departAt?: number;
++  /** когда обоз доедет до конечного града (календарь мира, с): выезд + год на каждый отрезок пути. Доставка происходит ровно в этот момент, а не «в конце года» */
++  eta?: number;
++  /** обоз отправлен из окна «Дипломатия» прямо в игре (груз уже списан со склада) */
++  inGame?: boolean;
++  /** игрок в игре уже видел сообщение «обоз доехал» */
++  told?: boolean;
+ }
+ 
+ /** Что приехало в деревню обозом: показывается при входе в неё («Прибыл обоз…»), чтобы было видно, откуда взялись припасы и люди */
+ export interface Arrival { from: Sid; res: Partial<Record<Res, number>>; troops: Record<string, number> }
+ 
+ export interface VillageSnap { res: ResBag; cap: ResBag; pop: number; army: number; housing: number }
++/** Отрезок жизни деревни в отчёте: «жизнь» (приход/расход за время между событиями) или событие обоза (приехал / уехал) в точный момент календаря.
++ *  Так видно, что ушло на траты ДО поставки, а что — уже после неё. */
++export interface VillageSeg {
++  kind: 'life' | 'arrive' | 'depart';
++  from: number; to: number;
++  before: VillageSnap; after: VillageSnap;
++  gain: ResBag; spend: ResBag; wasted: ResBag;
++  births: number; deaths: number;
++  /** для arrive/depart: с кем и что */
++  other?: Sid; res?: Partial<Record<Res, number>>; troops?: Record<string, number>; note?: string;
++}
+ export interface VillageDelta {
+   sid: Sid;
+   before: VillageSnap; mid: VillageSnap; after: VillageSnap;
+@@ -78,6 +99,8 @@
+   gain: ResBag; spend: ResBag; wasted: ResBag;
+   births: number; deaths: number;
+   notes: string[];
++  /** хронология отчёта (только если в этот период был обоз): жизнь → приезд/отъезд обоза → жизнь … */
++  segs?: VillageSeg[];
+ }
+ export interface MoveRep {
+   id: number; from: Sid; to: Sid; path: Sid[];
+@@ -86,6 +109,8 @@
+   res: Partial<Record<Res, number>>; troops: Record<string, number>;
+   /** обоз дошёл до конечной деревни */
+   arrived: boolean;
++  /** когда именно обоз доехал (календарь мира, с) */
++  at?: number;
+   note?: string;
+ }
+ export interface WorldReport {
+diff -ruN -x en.json /tmp/veles-rts/src/ui/Diplomacy.tsx src/ui/Diplomacy.tsx
+--- /tmp/veles-rts/src/ui/Diplomacy.tsx	2026-12-22 18:28:33.208364445 +0000
++++ src/ui/Diplomacy.tsx	2026-12-22 18:38:53.507927032 +0000
+@@ -1,4 +1,4 @@
+-import type { ReactNode } from 'react';
++import { useEffect, useState, type ReactNode } from 'react';
+ import type { Game } from '../game/game';
+ import { Bar, CostRow, ModalShell, Portrait, fmtTime } from './common';
+ import {
+@@ -6,6 +6,10 @@
+   giftLeshySpirit, leshyKnown, princeTier, requestRetinue, retinueBlock, retinuePrice, talkLeshy, truceLeft,
+ } from '../game/diplomacy';
+ import { Handshake } from 'lucide-react';
++import { MAPCFG, RES_LIST, type Res } from '../game/defs';
++import { writeMap, type Sid } from '../game/mapState';
++import { convoysOf, dispatchWagon, fmtLeft, loadText, nowClock, resLabel, tradePartners, tradeView, wagonLeft } from '../game/trade';
++import { villageName } from '../game/worldSim';
+ import { _t } from '../i18n';
+ 
+ function Card({ portrait, title, sub, badge, badgeColor, children }: { portrait: ReactNode; title: string; sub: string; badge: string; badgeColor: string; children: ReactNode }) {
+@@ -100,15 +104,90 @@
+   );
+ }
+ 
+-export function DiplomacyModal({ g, onClose }: { g: Game; onClose: () => void }) {
+-  const les = leshyKnown(g), ban = banditsKnown(g);
++/* ---------- соседний град: обоз с ресурсами ---------- */
++function Neighbor({ g, sid, bump }: { g: Game; sid: Sid; bump: () => void }) {
++  const [mode, setMode] = useState<'send' | 'ask'>('send');
++  const [res, setRes] = useState<Res>('stone');
++  const [amount, setAmount] = useState(0);
++  const [err, setErr] = useState('');
++  const v = tradeView(g, sid); if (!v) return null;
++  const busy = wagonLeft(g), now = nowClock(g);
++  const cap = (r: Res) => (mode === 'send' ? Math.min(v.canGive[r], v.theirRoom[r]) : Math.min(v.canAsk[r], v.myRoom[r]));
++  const max = cap(res), n = Math.max(0, Math.min(max, Math.floor(amount || 0)));
++  const mine = convoysOf(g);
++  const go = () => {
++    if (busy > 0) { setErr(_t('Обоз ещё не вернулся: ждать ещё {0}.', fmtLeft(busy))); return; }
++    const r = dispatchWagon(g, sid, mode, res, n);
++    if (!r.ok) { setErr(r.error); return; }
++    setErr(''); setAmount(0); bump();
++  };
++  const badge = busy > 0 ? _t('Обоз в пути · ещё {0}', fmtLeft(busy)) : _t('Обоз свободен');
+   return (
+-    <ModalShell onClose={onClose} width={1000} icon={<Handshake size={22} className="text-amber-200" />} title={_t('Дипломатия')}
+-      footer={<div className="text-[11px] text-slate-400">{_t('Новые стороны появятся здесь, когда вы встретите их на карте.')}{!les && _t(' Хозяин древней чащи — где-то на востоке.')}{!ban && _t(' Разбойники — в лагере на северо-востоке.')}</div>}>
+-      <div className={`grid gap-3 ${les && ban ? 'grid-cols-3' : les || ban ? 'grid-cols-2' : 'grid-cols-1'}`}>
+-        <Prince g={g} />
++    <Card portrait={<Portrait kind="villager" prof="free" size={76} />} title={v.name} sub={_t('Соседний град. Обоз идёт до него год, и за год у вас один обоз: отправленный или полученный.')} badge={badge} badgeColor={busy > 0 ? '#ffb36a' : '#9fe08a'}>
++      <div className="grid grid-cols-2 gap-1.5">
++        <button className={`btn ${mode === 'send' ? 'gold' : ''}`} onClick={() => { setMode('send'); setErr(''); }}>{_t('Отправить им')}</button>
++        <button className={`btn ${mode === 'ask' ? 'gold' : ''}`} onClick={() => { setMode('ask'); setErr(''); }}>{_t('Попросить у них')}</button>
++      </div>
++      <Sect>{mode === 'send' ? _t('Что отправить') : _t('Что попросить')}</Sect>
++      <div className="rounded-lg border border-white/10 overflow-hidden text-[12px]">
++        <div className="grid grid-cols-[1fr_64px_64px] gap-2 px-2 py-1 bg-white/5 text-[10px] uppercase tracking-wider text-slate-400 font-bold"><span>{_t('Ресурс')}</span><span className="text-right">{_t('У нас')}</span><span className="text-right">{_t('У них')}</span></div>
++        {RES_LIST.map(r => {
++          const m = cap(r.id), on = res === r.id;
++          return (
++            <button key={r.id} className={`grid grid-cols-[1fr_64px_64px] gap-2 px-2 py-1 w-full text-left border-t border-white/5 ${on ? 'bg-amber-300/15' : 'hover:bg-white/5'} ${m <= 0 && !on ? 'opacity-45' : ''}`}
++              onClick={() => { setRes(r.id); setAmount(0); setErr(''); }}>
++              <span className="flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: r.color }} />{r.name}{m > 0 && <em className="not-italic text-[10px] text-emerald-300/80">{_t('можно: {0}', m)}</em>}</span>
++              <b className="text-right tabular-nums">{Math.floor(g.res[r.id])}</b><b className="text-right tabular-nums">{v.theirs[r.id]}</b>
++            </button>
++          );
++        })}
++      </div>
++      <div className="flex items-center gap-2">
++        <span className="text-[12px] text-slate-300 shrink-0">{resLabel(res)}:</span>
++        <input type="range" className="flex-1" min={0} max={max} step={max > 300 ? 10 : max > 60 ? 5 : 1} value={n} disabled={max <= 0} onChange={e => { setAmount(+e.target.value); setErr(''); }} />
++        <input type="number" className="w-20 rounded bg-black/40 border border-white/15 px-2 py-1 text-right text-[13px]" min={0} max={max} value={n} disabled={max <= 0} onChange={e => { setAmount(Math.max(0, Math.min(max, Math.floor(+e.target.value || 0)))); setErr(''); }} />
++      </div>
++      <div className="text-[10px] text-slate-400 leading-snug">
++        {mode === 'send'
++          ? _t('Можно отправить не больше {0}: у нас — {1}, «{2}» вместит — {3}.', max, v.canGive[res], v.name, v.theirRoom[res])
++          : _t('Можно попросить не больше {0}: у них — {1}, наш склад вместит — {2}.', max, v.canAsk[res], v.myRoom[res])}
++      </div>
++      <Act g={g} gold title={mode === 'send' ? _t('Отправить обоз') : _t('Отправить обоз за грузом')} desc={busy > 0 ? _t('Обоз ещё не вернулся: ждать ещё {0}.', fmtLeft(busy)) : n > 0 ? `${resLabel(res)} × ${n} · ${_t('в пути год')}` : _t('Выберите ресурс и количество.')} disabled={busy > 0 || n <= 0} note={err} onClick={go} />
++      {mine.length > 0 && (<>
++        <Sect>{_t('Обозы в пути')}</Sect>
++        <div className="space-y-1">
++          {mine.map(c => {
++            const left = c.eta !== undefined ? c.eta - now : undefined, out = c.from === g.sid;
++            return (
++              <div key={c.id} className="rounded-lg bg-black/25 border border-white/10 px-2 py-1 text-[11px] leading-snug">
++                <b>{out ? _t('Мы → «{0}»', villageName(c.to)) : _t('«{0}» → нам', villageName(c.from))}</b> · {loadText(c.res) || '—'}
++                <span className="block text-slate-400">{!c.loaded ? _t('Выедет в конце года') : left !== undefined && left > 0 ? _t('Прибудет через {0}', fmtLeft(left)) : out ? _t('Доставлен') : _t('Доехал')}</span>
++              </div>
++            );
++          })}
++        </div>
++      </>)}
++    </Card>
++  );
++}
++
++export function DiplomacyModal({ g, onClose }: { g: Game; onClose: () => void }) {
++  const [, setTick] = useState(0);
++  const bump = () => { setTick(x => x + 1); g.emit(); };
++  const sandbox = !!MAPCFG.sandbox;
++  // игрок открыл вкладку — подсветка на кнопке гаснет
++  useEffect(() => { if (g.dipNew) { writeMap({ dipSeen: true }); g.dipNew = false; g.emit(); } }, [g]);
++  const les = leshyKnown(g), ban = banditsKnown(g), partners = sandbox ? [] : tradePartners(g);
++  const cards = (sandbox ? 1 : 0) + partners.length + (les ? 1 : 0) + (ban ? 1 : 0);
++  return (
++    <ModalShell onClose={onClose} width={cards > 2 ? 1000 : 640} icon={<Handshake size={22} className="text-amber-200" />} title={_t('Дипломатия')}
++      footer={<div className="text-[11px] text-slate-400">{sandbox ? <>{_t('Новые стороны появятся здесь, когда вы встретите их на карте.')}{!les && _t(' Хозяин древней чащи — где-то на востоке.')}{!ban && _t(' Разбойники — в лагере на северо-востоке.')}</> : _t('Новые стороны появятся здесь по ходу истории. Обоз идёт год; если выйдете на карту мира, он будет в списке «Поставки».')}</div>}>
++      <div className={`grid gap-3 ${cards >= 3 ? 'grid-cols-3' : cards === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
++        {sandbox && <Prince g={g} />}
++        {partners.map(sid => <Neighbor key={sid} g={g} sid={sid} bump={bump} />)}
+         {les && <Leshy g={g} />}
+         {ban && <Bandits g={g} />}
++        {cards === 0 && <div className="text-sm text-slate-300">{_t('Соседний град ещё не основан: отправлять обоз пока некому.')}</div>}
+       </div>
+     </ModalShell>
+   );
+diff -ruN -x en.json /tmp/veles-rts/src/ui/HUD.tsx src/ui/HUD.tsx
+--- /tmp/veles-rts/src/ui/HUD.tsx	2026-12-22 18:28:33.208364445 +0000
++++ src/ui/HUD.tsx	2026-12-22 18:37:54.087202565 +0000
+@@ -78,7 +78,8 @@
+ 
+           {/* земли и дипломатия */}
+           <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? _t('Земли станут доступны после обучения') : _t('Земли: что известно об исследованных территориях')} onClick={() => { if (!g.tut) onLands(); }}><IcBook size={25} /><span>{_t('Земли')}</span><i className="tb-fleur" /></button>
+-          <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title={_t('Дипломатия: князь, Хозяин Рощи, разбойники')} onClick={onDip}><Handshake size={20} /><span className="badge">{parties}</span></button>
++          <button className={`tb-btn ${dipOpen ? 'on' : ''} ${g.dipOpen ? '' : 'off'} ${g.dipNew ? 'tut-pulse' : ''}`} disabled={!g.dipOpen} aria-disabled={!g.dipOpen}
++            title={g.dipOpen ? (g.dipNew ? _t('Дипломатия: новый сосед — отправляйте и просите ресурсы обозом') : _t('Дипломатия: соседние грады, обозы')) : _t('Дипломатия откроется позже по ходу истории')} onClick={() => { if (g.dipOpen) onDip(); }}><Handshake size={20} /><span className="badge">{parties}</span></button>
+ 
+           <div className="hud-sep" />
+           <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={18} /></button>
+@@ -94,7 +95,7 @@
+   const g = p.g;
+   useGameSig(g, () => {
+     const h = g.hour;
+-    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}|${g.overviewOpen}`;
++    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}|${g.overviewOpen}|${g.dipOpen}|${g.dipNew}`;
+     for (const r of RES_LIST) k += `|${Math.floor(g.res[r.id])}:${Math.floor(g.cap[r.id])}:${fmtRate(g.rate[r.id])}`;
+     return k;
+   });
+diff -ruN -x en.json /tmp/veles-rts/src/ui/Mobile.tsx src/ui/Mobile.tsx
+--- /tmp/veles-rts/src/ui/Mobile.tsx	2026-12-22 18:28:33.208364445 +0000
++++ src/ui/Mobile.tsx	2026-12-22 18:37:54.087202565 +0000
+@@ -154,7 +154,7 @@
+                   <div className={`${box} p-1.5 flex flex-col gap-1 w-[210px]`}>
+                     <button className="mrow" onClick={() => { setObjOpen(true); setMoreOpen(false); }}><Target size={18} />  {_t('Миссия')}</button>
+                     <button className={`mrow ${g.tut ? 'opacity-40 pointer-events-none' : ''}`} disabled={!!g.tut} onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} />  {_t('Земли')}</button>
+-                    <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} />  {_t('Дипломатия')} <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
++                    <button className={`mrow ${g.dipOpen ? '' : 'opacity-40 pointer-events-none'} ${g.dipNew ? 'tut-pulse' : ''}`} disabled={!g.dipOpen} onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} />  {_t('Дипломатия')} <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
+                     <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} />  {_t('К поселению')}</button>
+                     <button className="mrow" onClick={() => { g.toggleUi(); setMoreOpen(false); }}><EyeOff size={18} />  {_t('Скрыть интерфейс')}</button>
+                     <div className="flex gap-1 pt-1 border-t border-white/10">
+diff -ruN -x en.json /tmp/veles-rts/src/ui/hud.css src/ui/hud.css
+--- /tmp/veles-rts/src/ui/hud.css	2026-12-22 18:28:33.212364494 +0000
++++ src/ui/hud.css	2026-12-22 18:37:54.087202565 +0000
+@@ -351,3 +351,8 @@
+ /* красная точка на кнопке меню: автосохранение не удалось (ui/SaveDot.tsx) */
+ .save-dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #e5322d; box-shadow: 0 0 0 2px rgba(0, 0, 0, .65), 0 0 8px #ff4a40; pointer-events: none; animation: save-dot-pulse 1.6s ease-in-out infinite; }
+ @keyframes save-dot-pulse { 50% { transform: scale(1.25); } }
++
++/* вкладка «Дипломатия» закрыта, пока сюжет её не откроет */
++.tb-btn.off:disabled { opacity: .4; filter: grayscale(.7); cursor: not-allowed; }
++.tb-btn.off:disabled:hover { background: transparent; color: #efdfae; }
++.tb-btn.tut-pulse { animation: tut-pulse 1.4s ease-in-out infinite; box-shadow: 0 0 0 2px rgba(255, 214, 110, .7); }
+diff -ruN -x en.json /tmp/veles-rts/src/ui/worldmap/WorldGame.tsx src/ui/worldmap/WorldGame.tsx
+--- /tmp/veles-rts/src/ui/worldmap/WorldGame.tsx	2026-12-22 18:28:33.212364494 +0000
++++ src/ui/worldmap/WorldGame.tsx	2026-12-22 18:41:22.941748903 +0000
+@@ -1,11 +1,12 @@
+ import { useEffect, useMemo, useRef, useState } from 'react';
+-import { RES_LIST, SEASONS, UDEFS, type Res } from '../../game/defs';
++import { RES_LIST, SEASONS, UDEFS, YEAR_LEN, type Res } from '../../game/defs';
+ import { IDLE_LIMIT, readMap, seasonOf, yearOf, type MapState, type Sid } from '../../game/mapState';
+-import { activeVillages, cancelConvoy, deliveryQueue, findPath, neighbors, planConvoy, resName, sendLimits, unitName, villageName, viewVillage, type QueueItem, type VillageView } from '../../game/worldSim';
++import { activeVillages, cancelConvoy, deliveryQueue, etaLeft, findPath, neighbors, planConvoy, resName, sendLimits, unitName, villageName, viewVillage, type QueueItem, type VillageView } from '../../game/worldSim';
+ import { ArrowLeftRight, ChevronDown } from 'lucide-react';
+ import { CartIcon, HornIcon, SquadIcon } from './icons';
+ import { readMeta } from '../../game/saveStore';
+-import type { Convoy, MoveRep, WorldReport } from '../../game/worldTypes';
++import type { Convoy, MoveRep, VillageSeg, WorldReport } from '../../game/worldTypes';
++import { fmtLeft } from '../../game/trade';
+ import { ForecastTable, fmtSpan, signed } from '../ForecastTable';
+ import { ROADS, roadBetween, smooth, type Place } from './data';
+ import { _t, plural } from '../../i18n';
+@@ -66,14 +67,14 @@
+ const troopsText = (t: Record<string, number>) => Object.entries(t).filter(([, n]) => n > 0).map(([k, n]) => `${unitName(k)} ×${n}`).join(', ');
+ const resText = (r: Partial<Record<Res, number>>) => RES_LIST.filter(x => (r[x.id] ?? 0) > 0).map(x => `${x.name} ${r[x.id]}`).join(', ');
+ 
+-function ConvoyRow({ c, onCancel }: { c: Convoy; onCancel: () => void }) {
+-  const years = c.path.length - 1 - c.leg;
++function ConvoyRow({ c, onCancel, clock }: { c: Convoy; onCancel: () => void; clock: number }) {
++  const years = c.path.length - 1 - c.leg, left = c.loaded ? etaLeft(c, clock) : undefined;
+   return (
+     <div className="wm-conv">
+       <div>
+         <b>{villageName(c.from)} → {villageName(c.to)}</b>
+         <div className="wm-conv-sub">{[resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—'}</div>
+-        <div className="wm-conv-sub">{c.loaded ? _t('В пути. Прибудет через {0}', yearsWord(years)) : _t('Отправится в конце года · дорога {0}', yearsWord(c.path.length - 1))}</div>
++        <div className="wm-conv-sub">{c.loaded ? _t('В пути. Прибудет через {0}', left !== undefined ? fmtLeft(left) : yearsWord(years)) : _t('Отправится в конце года · дорога {0}', yearsWord(c.path.length - 1))}</div>
+       </div>
+       {!c.loaded && <button className="vm-cbtn dark sm" onClick={onCancel}>{_t('Отменить')}</button>}
+     </div>
+@@ -86,7 +87,8 @@
+ /* ---------- очередь поставок: что, откуда и куда приедет ---------- */
+ const loadText = (c: Pick<Convoy, 'res' | 'troops'>) => [resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—';
+ const statusOf = (i: QueueItem, year: number) => {
+-  const { c, yearsLeft } = i;
++  const { c, yearsLeft, left } = i;
++  if (c.loaded && left !== undefined) return _t('В пути · прибудет через {0}', fmtLeft(left));
+   if (c.loaded) return yearsLeft <= 1 ? _t('В пути · прибудет в конце года {0}', year) : _t('В пути · прибудет через {0}', yearsWord(yearsLeft));
+   return yearsLeft <= 1 ? _t('Выедет и прибудет в конце года {0}', year) : _t('Выедет в конце года {0} · дорога {1}', year, yearsWord(yearsLeft));
+ };
+@@ -134,7 +136,7 @@
+           {q.length === 0 && <p className="wm-dq-empty">{_t('Здесь будет очередь поставок: что, откуда и куда приедет за год. Нажмите «Передача» и отправляйте обозы и дружины — хоть из нескольких градов сразу: все они уйдут в конце года.')}</p>}
+           {now.length > 0 && (
+             <>
+-              <h4>{_t('Приедет в конце года')} {year}</h4>
++              <h4>{_t('Приедет в течение года')} {year}</h4>
+               {dsts.map(d => {
+                 const list = now.filter(i => i.c.to === d);
+                 return (
+@@ -200,7 +202,7 @@
+             {place.hint && <div className="wv-hint">{place.hint}</div>}
+             {mine.length > 0 && <>
+               <h3 className="wm-h3">{_t('Обозы и дружины в пути')}</h3>
+-              {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
++              {mine.map(c => <ConvoyRow key={c.id} clock={map.clock} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
+             </>}
+             {!canSend && <p className="wm-namehint">{_t('Обоз и людей отправлять пока некуда: соседний град ещё не основан.')}</p>}
+           </div>
+@@ -362,6 +364,58 @@
+ }
+ function Num({ vals, plain }: { vals: number[]; plain?: boolean }) { const v = useSeq(vals); return <b className="tabular-nums">{plain ? Math.round(v) : Math.floor(v + 0.001)}</b>; }
+ 
++/** Хронология деревни за период, когда в нём был обоз: что тратили ДО поставки → поставка → что тратили ПОСЛЕ неё */
++const whenText = (t: number) => `${SEASONS[seasonOf(t - 1)]} · ${_t('год')} ${yearOf(t - 1)}`;
++function Timeline({ segs }: { segs: VillageSeg[] }) {
++  const list = segs.filter(x => x.kind !== 'life' || x.to - x.from >= 1);
++  const lifeTotal = list.filter(x => x.kind === 'life').length;
++  return (
++    <div className="wm-timeline">
++      {list.map((sg, i) => {
++        if (sg.kind !== 'life') {
++          const arrive = sg.kind === 'arrive', stuff = [resText(sg.res ?? {}), troopsText(sg.troops ?? {})].filter(Boolean).join(' · ') || '—';
++          return (
++            <div key={i} className={`wm-seg-ev ${arrive ? 'in' : 'out'}`}>
++              <span><CartIcon size={20} /></span>
++              <div>
++                <b>{arrive ? _t('Прибыл обоз из «{0}»', villageName(sg.other!)) : _t('Ушёл обоз в «{0}»', villageName(sg.other!))}</b> · {whenText(sg.to)}
++                <div className={arrive ? 'up' : 'down'}>{arrive ? '+' : '−'} {stuff}</div>
++                {sg.note && <div className="wm-warn">{sg.note}</div>}
++              </div>
++            </div>
++          );
++        }
++        const rows = RES_LIST.filter(r => Math.round(sg.before.res[r.id]) !== Math.round(sg.after.res[r.id]) || sg.gain[r.id] > 0.5 || sg.spend[r.id] > 0.5);
++        const hasEv = lifeTotal > 1;
++        const prevEv = i > 0 && list[i - 1].kind === 'arrive', nextEv = i < list.length - 1 && list[i + 1].kind === 'arrive';
++        return (
++          <div key={i} className="wm-seg-life">
++            <div className="wm-seg-hd">
++              {hasEv && prevEv ? _t('После поставки') : hasEv && nextEv ? _t('До поставки: расход без привезённого груза') : _t('Жизнь града')} <em>· {fmtSpan((sg.to - sg.from) / YEAR_LEN).replace('≈ ', '')}</em>
++              <i>{whenText(sg.from + 1)} → {whenText(sg.to)}</i>
++            </div>
++            {rows.length === 0 ? <div className="wm-conv-sub">{_t('Запасы не менялись.')}</div> : (
++              <div className="wm-reptable wm-reptable-seg">
++                <div className="hd">{_t('Ресурс')}</div><div className="hd r">{_t('Было')}</div><div className="hd r">{_t('Приход')}</div><div className="hd r">{_t('Расход')}</div><div className="hd r">{_t('Стало')}</div>
++                {rows.map(r => (
++                  <div key={r.id} className="contents">
++                    <div><i className="dot" style={{ background: resColor(r.id) }} />{resName(r.id)}</div>
++                    <div className="r">{Math.round(sg.before.res[r.id])}</div>
++                    <div className="r up">+{Math.round(sg.gain[r.id])}</div>
++                    <div className="r down">−{Math.round(sg.spend[r.id])}</div>
++                    <div className="r strong">{Math.round(sg.after.res[r.id])}</div>
++                  </div>
++                ))}
++              </div>
++            )}
++            {(sg.births > 0 || sg.deaths > 0) && <div className="wm-conv-sub">{sg.births > 0 ? _t('Родилось: {0}. ', sg.births) : ''}{sg.deaths > 0 ? _t('Умерло: {0}.', sg.deaths) : ''}</div>}
++          </div>
++        );
++      })}
++    </div>
++  );
++}
++
+ export function ReportModal({ report, onClose, nextLabel }: { report: WorldReport; onClose: () => void; nextLabel?: string }) {
+   const away = report.kind === 'away';
+   const y0 = yearOf(report.fromClock), y1 = yearOf(report.toClock - 1);
+@@ -375,7 +429,7 @@
+             <div key={m.id} className="wm-move">
+               <span className="wm-move-ico">{Object.keys(m.res).length > 0 && <CartIcon size={22} />}{Object.keys(m.troops).length > 0 && <SquadIcon size={22} />}</span>
+               <div><b>{villageName(m.hopFrom)} → {villageName(m.hopTo)}</b>{!m.arrived && <i>  {_t('(в пути до «')}{villageName(m.to)}»)</i>}
+-                <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? _t(' — доставлено') : ''}</div>
++                <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? (m.at !== undefined ? _t(' — доставлено · {0} года {1}', SEASONS[seasonOf(m.at - 1)], yearOf(m.at - 1)) : _t(' — доставлено')) : ''}</div>
+                 {m.note && <div className="wm-warn">{m.note}</div>}</div>
+             </div>
+           ))}
+@@ -390,6 +444,7 @@
+               <div><span>{_t('Жителей')}</span><Num vals={[v.before.pop, v.mid.pop, v.after.pop]} /> <i className={v.after.pop - v.before.pop >= 0 ? 'up' : 'down'}>{signed(v.after.pop - v.before.pop)}</i></div>
+               <div><span>{_t('Воинов')}</span><Num vals={[v.before.army, v.mid.army, v.after.army]} /> <i className={v.after.army - v.before.army >= 0 ? 'up' : 'down'}>{signed(v.after.army - v.before.army)}</i></div>
+             </div>
++            {v.segs ? <Timeline segs={v.segs} /> : (
+             <div className="wm-reptable">
+               <div className="hd">{_t('Ресурс')}</div><div className="hd r">{_t('Было')}</div><div className="hd r">{_t('Привезли / увезли')}</div><div className="hd r">{_t('Приход')}</div><div className="hd r">{_t('Расход')}</div><div className="hd r">{_t('Стало')}</div>
+               {rows.map(r => {
+@@ -405,7 +460,13 @@
+                   </div>
+                 );
+               })}
+-            </div>
++            </div>)}
++            {v.segs && (
++              <div className="wm-seg-total">
++                <b>{_t('Итого за время:')}</b>{' '}
++                {rows.map(r => <span key={r.id}><i className="dot" style={{ background: resColor(r.id) }} />{resName(r.id)} {Math.round(v.before.res[r.id])} → <b>{Math.round(v.after.res[r.id])}</b></span>)}
++              </div>
++            )}
+             {v.notes.map((n, i) => <div key={i} className="wm-warn">⚠ {n}</div>)}
+           </div>
+         );
+diff -ruN -x en.json /tmp/veles-rts/src/ui/worldmap.css src/ui/worldmap.css
+--- /tmp/veles-rts/src/ui/worldmap.css	2026-12-22 18:28:33.212364494 +0000
++++ src/ui/worldmap.css	2026-12-22 18:39:35.768442222 +0000
+@@ -596,3 +596,17 @@
+ .wm-btn.wm-3d.hide { opacity: 0; pointer-events: none; }
+ .wm-btn.wm-3d.on { color: #1b1306; border-color: #f3d98c; background: linear-gradient(180deg, rgba(236, 200, 112, .96), rgba(176, 132, 48, .96)); }
+ @media (max-width: 760px) { .wm-btn.wm-3d { top: 226px; right: 10px; } }
++
++/* хронология деревни в отчёте: жизнь до поставки → поставка → жизнь после */
++.wm-timeline { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
++.wm-seg-life { border: 1px solid rgba(232, 194, 106, .18); border-radius: 10px; padding: 8px 10px; background: rgba(0, 0, 0, .22); }
++.wm-seg-hd { font: 700 13px/1.2 var(--font-title, inherit); color: #f1d99a; margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
++.wm-seg-hd em { font-style: normal; font-weight: 400; color: #b8aa88; }
++.wm-seg-hd i { font-style: normal; font-weight: 400; font-size: 11px; color: #8f8a78; margin-left: auto; }
++.wm-reptable-seg { grid-template-columns: minmax(90px, 1.4fr) repeat(4, minmax(48px, 1fr)); }
++.wm-seg-ev { display: flex; gap: 10px; align-items: center; border-radius: 10px; padding: 8px 10px; border: 1px dashed rgba(232, 194, 106, .4); background: rgba(232, 194, 106, .08); font-size: 13px; }
++.wm-seg-ev.in { border-color: rgba(120, 220, 140, .55); background: rgba(90, 190, 110, .1); }
++.wm-seg-ev.out { border-color: rgba(255, 150, 110, .5); background: rgba(255, 120, 80, .08); }
++.wm-seg-ev .up { color: #8fe39b; font-weight: 700; } .wm-seg-ev .down { color: #ff9c86; font-weight: 700; }
++.wm-seg-total { margin-top: 8px; font-size: 12px; color: #cfc6ab; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
++.wm-seg-total .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }

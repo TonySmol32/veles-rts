@@ -65,12 +65,33 @@ export interface Convoy {
   units: Record<string, unknown[]>;
   /** год, в который отдан приказ */
   year: number;
+  /** «Конец года» назначил выезд: груз ещё лежит в отправляющем граде и будет погружен ровно в момент departAt */
+  pickup?: boolean;
+  /** когда обоз выехал (календарь мира, с) */
+  departAt?: number;
+  /** когда обоз доедет до конечного града (календарь мира, с): выезд + год на каждый отрезок пути. Доставка происходит ровно в этот момент, а не «в конце года» */
+  eta?: number;
+  /** обоз отправлен из окна «Дипломатия» прямо в игре (груз уже списан со склада) */
+  inGame?: boolean;
+  /** игрок в игре уже видел сообщение «обоз доехал» */
+  told?: boolean;
 }
 
 /** Что приехало в деревню обозом: показывается при входе в неё («Прибыл обоз…»), чтобы было видно, откуда взялись припасы и люди */
 export interface Arrival { from: Sid; res: Partial<Record<Res, number>>; troops: Record<string, number> }
 
 export interface VillageSnap { res: ResBag; cap: ResBag; pop: number; army: number; housing: number }
+/** Отрезок жизни деревни в отчёте: «жизнь» (приход/расход за время между событиями) или событие обоза (приехал / уехал) в точный момент календаря.
+ *  Так видно, что ушло на траты ДО поставки, а что — уже после неё. */
+export interface VillageSeg {
+  kind: 'life' | 'arrive' | 'depart';
+  from: number; to: number;
+  before: VillageSnap; after: VillageSnap;
+  gain: ResBag; spend: ResBag; wasted: ResBag;
+  births: number; deaths: number;
+  /** для arrive/depart: с кем и что */
+  other?: Sid; res?: Partial<Record<Res, number>>; troops?: Record<string, number>; note?: string;
+}
 export interface VillageDelta {
   sid: Sid;
   before: VillageSnap; mid: VillageSnap; after: VillageSnap;
@@ -78,6 +99,8 @@ export interface VillageDelta {
   gain: ResBag; spend: ResBag; wasted: ResBag;
   births: number; deaths: number;
   notes: string[];
+  /** хронология отчёта (только если в этот период был обоз): жизнь → приезд/отъезд обоза → жизнь … */
+  segs?: VillageSeg[];
 }
 export interface MoveRep {
   id: number; from: Sid; to: Sid; path: Sid[];
@@ -86,6 +109,8 @@ export interface MoveRep {
   res: Partial<Record<Res, number>>; troops: Record<string, number>;
   /** обоз дошёл до конечной деревни */
   arrived: boolean;
+  /** когда именно обоз доехал (календарь мира, с) */
+  at?: number;
   note?: string;
 }
 export interface WorldReport {

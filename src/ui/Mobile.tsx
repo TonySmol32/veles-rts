@@ -154,7 +154,7 @@ export function MobileHud({ g, parties, onRes, onPop, onLands, onDip, onMenu }: 
                   <div className={`${box} p-1.5 flex flex-col gap-1 w-[210px]`}>
                     <button className="mrow" onClick={() => { setObjOpen(true); setMoreOpen(false); }}><Target size={18} />  {_t('Миссия')}</button>
                     <button className={`mrow ${g.tut ? 'opacity-40 pointer-events-none' : ''}`} disabled={!!g.tut} onClick={() => { onLands(); setMoreOpen(false); }}><Globe2 size={18} />  {_t('Земли')}</button>
-                    <button className="mrow" onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} />  {_t('Дипломатия')} <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
+                    <button className={`mrow ${g.dipOpen ? '' : 'opacity-40 pointer-events-none'} ${g.dipNew ? 'tut-pulse' : ''}`} disabled={!g.dipOpen} onClick={() => { onDip(); setMoreOpen(false); }}><Handshake size={18} />  {_t('Дипломатия')} <span className="ml-auto rounded-full bg-black/40 px-2 text-xs text-amber-200">{parties}</span></button>
                     <button className="mrow" onClick={() => { g.centerOn(g.townhall.x, g.townhall.z); setMoreOpen(false); }}><Crosshair size={18} />  {_t('К поселению')}</button>
                     <button className="mrow" onClick={() => { g.toggleUi(); setMoreOpen(false); }}><EyeOff size={18} />  {_t('Скрыть интерфейс')}</button>
                     <div className="flex gap-1 pt-1 border-t border-white/10">

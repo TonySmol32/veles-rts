@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Game } from '../game/game';
 import { Bar, CostRow, ModalShell, Portrait, fmtTime } from './common';
 import {
@@ -6,6 +6,10 @@ import {
   giftLeshySpirit, leshyKnown, princeTier, requestRetinue, retinueBlock, retinuePrice, talkLeshy, truceLeft,
 } from '../game/diplomacy';
 import { Handshake } from 'lucide-react';
+import { MAPCFG, RES_LIST, type Res } from '../game/defs';
+import { writeMap, type Sid } from '../game/mapState';
+import { convoysOf, dispatchWagon, fmtLeft, loadText, nowClock, resLabel, tradePartners, tradeView, wagonLeft } from '../game/trade';
+import { villageName } from '../game/worldSim';
 import { _t } from '../i18n';
 
 function Card({ portrait, title, sub, badge, badgeColor, children }: { portrait: ReactNode; title: string; sub: string; badge: string; badgeColor: string; children: ReactNode }) {
@@ -100,15 +104,90 @@ function Bandits({ g }: { g: Game }) {
   );
 }
 
-export function DiplomacyModal({ g, onClose }: { g: Game; onClose: () => void }) {
-  const les = leshyKnown(g), ban = banditsKnown(g);
+/* ---------- соседний град: обоз с ресурсами ---------- */
+function Neighbor({ g, sid, bump }: { g: Game; sid: Sid; bump: () => void }) {
+  const [mode, setMode] = useState<'send' | 'ask'>('send');
+  const [res, setRes] = useState<Res>('stone');
+  const [amount, setAmount] = useState(0);
+  const [err, setErr] = useState('');
+  const v = tradeView(g, sid); if (!v) return null;
+  const busy = wagonLeft(g), now = nowClock(g);
+  const cap = (r: Res) => (mode === 'send' ? Math.min(v.canGive[r], v.theirRoom[r]) : Math.min(v.canAsk[r], v.myRoom[r]));
+  const max = cap(res), n = Math.max(0, Math.min(max, Math.floor(amount || 0)));
+  const mine = convoysOf(g);
+  const go = () => {
+    if (busy > 0) { setErr(_t('Обоз ещё не вернулся: ждать ещё {0}.', fmtLeft(busy))); return; }
+    const r = dispatchWagon(g, sid, mode, res, n);
+    if (!r.ok) { setErr(r.error); return; }
+    setErr(''); setAmount(0); bump();
+  };
+  const badge = busy > 0 ? _t('Обоз в пути · ещё {0}', fmtLeft(busy)) : _t('Обоз свободен');
   return (
-    <ModalShell onClose={onClose} width={1000} icon={<Handshake size={22} className="text-amber-200" />} title={_t('Дипломатия')}
-      footer={<div className="text-[11px] text-slate-400">{_t('Новые стороны появятся здесь, когда вы встретите их на карте.')}{!les && _t(' Хозяин древней чащи — где-то на востоке.')}{!ban && _t(' Разбойники — в лагере на северо-востоке.')}</div>}>
-      <div className={`grid gap-3 ${les && ban ? 'grid-cols-3' : les || ban ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        <Prince g={g} />
+    <Card portrait={<Portrait kind="villager" prof="free" size={76} />} title={v.name} sub={_t('Соседний град. Обоз идёт до него год, и за год у вас один обоз: отправленный или полученный.')} badge={badge} badgeColor={busy > 0 ? '#ffb36a' : '#9fe08a'}>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button className={`btn ${mode === 'send' ? 'gold' : ''}`} onClick={() => { setMode('send'); setErr(''); }}>{_t('Отправить им')}</button>
+        <button className={`btn ${mode === 'ask' ? 'gold' : ''}`} onClick={() => { setMode('ask'); setErr(''); }}>{_t('Попросить у них')}</button>
+      </div>
+      <Sect>{mode === 'send' ? _t('Что отправить') : _t('Что попросить')}</Sect>
+      <div className="rounded-lg border border-white/10 overflow-hidden text-[12px]">
+        <div className="grid grid-cols-[1fr_64px_64px] gap-2 px-2 py-1 bg-white/5 text-[10px] uppercase tracking-wider text-slate-400 font-bold"><span>{_t('Ресурс')}</span><span className="text-right">{_t('У нас')}</span><span className="text-right">{_t('У них')}</span></div>
+        {RES_LIST.map(r => {
+          const m = cap(r.id), on = res === r.id;
+          return (
+            <button key={r.id} className={`grid grid-cols-[1fr_64px_64px] gap-2 px-2 py-1 w-full text-left border-t border-white/5 ${on ? 'bg-amber-300/15' : 'hover:bg-white/5'} ${m <= 0 && !on ? 'opacity-45' : ''}`}
+              onClick={() => { setRes(r.id); setAmount(0); setErr(''); }}>
+              <span className="flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: r.color }} />{r.name}{m > 0 && <em className="not-italic text-[10px] text-emerald-300/80">{_t('можно: {0}', m)}</em>}</span>
+              <b className="text-right tabular-nums">{Math.floor(g.res[r.id])}</b><b className="text-right tabular-nums">{v.theirs[r.id]}</b>
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-[12px] text-slate-300 shrink-0">{resLabel(res)}:</span>
+        <input type="range" className="flex-1" min={0} max={max} step={max > 300 ? 10 : max > 60 ? 5 : 1} value={n} disabled={max <= 0} onChange={e => { setAmount(+e.target.value); setErr(''); }} />
+        <input type="number" className="w-20 rounded bg-black/40 border border-white/15 px-2 py-1 text-right text-[13px]" min={0} max={max} value={n} disabled={max <= 0} onChange={e => { setAmount(Math.max(0, Math.min(max, Math.floor(+e.target.value || 0)))); setErr(''); }} />
+      </div>
+      <div className="text-[10px] text-slate-400 leading-snug">
+        {mode === 'send'
+          ? _t('Можно отправить не больше {0}: у нас — {1}, «{2}» вместит — {3}.', max, v.canGive[res], v.name, v.theirRoom[res])
+          : _t('Можно попросить не больше {0}: у них — {1}, наш склад вместит — {2}.', max, v.canAsk[res], v.myRoom[res])}
+      </div>
+      <Act g={g} gold title={mode === 'send' ? _t('Отправить обоз') : _t('Отправить обоз за грузом')} desc={busy > 0 ? _t('Обоз ещё не вернулся: ждать ещё {0}.', fmtLeft(busy)) : n > 0 ? `${resLabel(res)} × ${n} · ${_t('в пути год')}` : _t('Выберите ресурс и количество.')} disabled={busy > 0 || n <= 0} note={err} onClick={go} />
+      {mine.length > 0 && (<>
+        <Sect>{_t('Обозы в пути')}</Sect>
+        <div className="space-y-1">
+          {mine.map(c => {
+            const left = c.eta !== undefined ? c.eta - now : undefined, out = c.from === g.sid;
+            return (
+              <div key={c.id} className="rounded-lg bg-black/25 border border-white/10 px-2 py-1 text-[11px] leading-snug">
+                <b>{out ? _t('Мы → «{0}»', villageName(c.to)) : _t('«{0}» → нам', villageName(c.from))}</b> · {loadText(c.res) || '—'}
+                <span className="block text-slate-400">{!c.loaded ? _t('Выедет в конце года') : left !== undefined && left > 0 ? _t('Прибудет через {0}', fmtLeft(left)) : out ? _t('Доставлен') : _t('Доехал')}</span>
+              </div>
+            );
+          })}
+        </div>
+      </>)}
+    </Card>
+  );
+}
+
+export function DiplomacyModal({ g, onClose }: { g: Game; onClose: () => void }) {
+  const [, setTick] = useState(0);
+  const bump = () => { setTick(x => x + 1); g.emit(); };
+  const sandbox = !!MAPCFG.sandbox;
+  // игрок открыл вкладку — подсветка на кнопке гаснет
+  useEffect(() => { if (g.dipNew) { writeMap({ dipSeen: true }); g.dipNew = false; g.emit(); } }, [g]);
+  const les = leshyKnown(g), ban = banditsKnown(g), partners = sandbox ? [] : tradePartners(g);
+  const cards = (sandbox ? 1 : 0) + partners.length + (les ? 1 : 0) + (ban ? 1 : 0);
+  return (
+    <ModalShell onClose={onClose} width={cards > 2 ? 1000 : 640} icon={<Handshake size={22} className="text-amber-200" />} title={_t('Дипломатия')}
+      footer={<div className="text-[11px] text-slate-400">{sandbox ? <>{_t('Новые стороны появятся здесь, когда вы встретите их на карте.')}{!les && _t(' Хозяин древней чащи — где-то на востоке.')}{!ban && _t(' Разбойники — в лагере на северо-востоке.')}</> : _t('Новые стороны появятся здесь по ходу истории. Обоз идёт год; если выйдете на карту мира, он будет в списке «Поставки».')}</div>}>
+      <div className={`grid gap-3 ${cards >= 3 ? 'grid-cols-3' : cards === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {sandbox && <Prince g={g} />}
+        {partners.map(sid => <Neighbor key={sid} g={g} sid={sid} bump={bump} />)}
         {les && <Leshy g={g} />}
         {ban && <Bandits g={g} />}
+        {cards === 0 && <div className="text-sm text-slate-300">{_t('Соседний град ещё не основан: отправлять обоз пока некому.')}</div>}
       </div>
     </ModalShell>
   );

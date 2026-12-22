@@ -458,6 +458,8 @@ export class Game {
   get hour() { return this.tut ? 10.5 : (START_HOUR + (this.time / DAY_LEN) * 24) % 24; } // в обучении время суток не меняется
   /** calOff — сдвиг календаря мира: в поселении год и сезон идут по общему календарю карты земель (см. worldSim.ts), а не по часам самого поселения */
   calOff = 0;
+  /** вкладка «Дипломатия» открыта (в сюжете — после вести о камне; в песочнице всегда) и ещё не замечена игроком (подсветка) */
+  dipOpen = false; dipNew = false;
   get seasonF() { return this.tut ? 1.12 : (this.time + this.calOff) / SEASON_LEN; } // и сезон тоже (середина лета)
   get season() { return (Math.floor(this.seasonF) % 4) as 0 | 1 | 2 | 3; }
   get year() { return Math.floor(this.seasonF / 4) + 1; }
@@ -1094,7 +1096,7 @@ export class Game {
 
   /* ---------- какие постройки открыты: сначала шесть основных, остальные открывает сюжет (story.ts → unlockBuilding); закрытые видны в меню серыми ---------- */
   isUnlocked(id: string): boolean {
-    return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market'); // песочница: открыто всё
+    return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market') || ((id === 'barracks' || id === 'tower') && (this.stats.built[id] ?? 0) > 0); // песочница: открыто всё
   }
   /** Постройки «только одна на град» (рынок): если уже есть (или строится) — текст отказа, иначе null */
   uniqueMsg(id: string): string | null {

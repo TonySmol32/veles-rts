@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RES_LIST, SEASONS, UDEFS, type Res } from '../../game/defs';
+import { RES_LIST, SEASONS, UDEFS, YEAR_LEN, type Res } from '../../game/defs';
 import { IDLE_LIMIT, readMap, seasonOf, yearOf, type MapState, type Sid } from '../../game/mapState';
-import { activeVillages, cancelConvoy, deliveryQueue, findPath, neighbors, planConvoy, resName, sendLimits, unitName, villageName, viewVillage, type QueueItem, type VillageView } from '../../game/worldSim';
+import { activeVillages, cancelConvoy, deliveryQueue, etaLeft, findPath, neighbors, planConvoy, resName, sendLimits, unitName, villageName, viewVillage, type QueueItem, type VillageView } from '../../game/worldSim';
 import { ArrowLeftRight, ChevronDown } from 'lucide-react';
 import { CartIcon, HornIcon, SquadIcon } from './icons';
 import { readMeta } from '../../game/saveStore';
-import type { Convoy, MoveRep, WorldReport } from '../../game/worldTypes';
+import type { Convoy, MoveRep, VillageSeg, WorldReport } from '../../game/worldTypes';
+import { fmtLeft } from '../../game/trade';
 import { ForecastTable, fmtSpan, signed } from '../ForecastTable';
 import { ROADS, roadBetween, smooth, type Place } from './data';
 import { _t, plural } from '../../i18n';
@@ -66,14 +67,14 @@ export function HelpModal({ sid, onEnter, onClose }: { sid: Sid; onEnter: () => 
 const troopsText = (t: Record<string, number>) => Object.entries(t).filter(([, n]) => n > 0).map(([k, n]) => `${unitName(k)} ×${n}`).join(', ');
 const resText = (r: Partial<Record<Res, number>>) => RES_LIST.filter(x => (r[x.id] ?? 0) > 0).map(x => `${x.name} ${r[x.id]}`).join(', ');
 
-function ConvoyRow({ c, onCancel }: { c: Convoy; onCancel: () => void }) {
-  const years = c.path.length - 1 - c.leg;
+function ConvoyRow({ c, onCancel, clock }: { c: Convoy; onCancel: () => void; clock: number }) {
+  const years = c.path.length - 1 - c.leg, left = c.loaded ? etaLeft(c, clock) : undefined;
   return (
     <div className="wm-conv">
       <div>
         <b>{villageName(c.from)} → {villageName(c.to)}</b>
         <div className="wm-conv-sub">{[resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—'}</div>
-        <div className="wm-conv-sub">{c.loaded ? _t('В пути. Прибудет через {0}', yearsWord(years)) : _t('Отправится в конце года · дорога {0}', yearsWord(c.path.length - 1))}</div>
+        <div className="wm-conv-sub">{c.loaded ? _t('В пути. Прибудет через {0}', left !== undefined ? fmtLeft(left) : yearsWord(years)) : _t('Отправится в конце года · дорога {0}', yearsWord(c.path.length - 1))}</div>
       </div>
       {!c.loaded && <button className="vm-cbtn dark sm" onClick={onCancel}>{_t('Отменить')}</button>}
     </div>
@@ -86,7 +87,8 @@ export const yearsWord = (n: number) => `${n} ${plural(n, [_t('год'), _t('г�
 /* ---------- очередь поставок: что, откуда и куда приедет ---------- */
 const loadText = (c: Pick<Convoy, 'res' | 'troops'>) => [resText(c.res), troopsText(c.troops)].filter(Boolean).join(' · ') || '—';
 const statusOf = (i: QueueItem, year: number) => {
-  const { c, yearsLeft } = i;
+  const { c, yearsLeft, left } = i;
+  if (c.loaded && left !== undefined) return _t('В пути · прибудет через {0}', fmtLeft(left));
   if (c.loaded) return yearsLeft <= 1 ? _t('В пути · прибудет в конце года {0}', year) : _t('В пути · прибудет через {0}', yearsWord(yearsLeft));
   return yearsLeft <= 1 ? _t('Выедет и прибудет в конце года {0}', year) : _t('Выедет в конце года {0} · дорога {1}', year, yearsWord(yearsLeft));
 };
@@ -134,7 +136,7 @@ export function DeliveryQueue({ map, hide, onCancel }: { map: MapState; hide?: b
           {q.length === 0 && <p className="wm-dq-empty">{_t('Здесь будет очередь поставок: что, откуда и куда приедет за год. Нажмите «Передача» и отправляйте обозы и дружины — хоть из нескольких градов сразу: все они уйдут в конце года.')}</p>}
           {now.length > 0 && (
             <>
-              <h4>{_t('Приедет в конце года')} {year}</h4>
+              <h4>{_t('Приедет в течение года')} {year}</h4>
               {dsts.map(d => {
                 const list = now.filter(i => i.c.to === d);
                 return (
@@ -200,7 +202,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
             {place.hint && <div className="wv-hint">{place.hint}</div>}
             {mine.length > 0 && <>
               <h3 className="wm-h3">{_t('Обозы и дружины в пути')}</h3>
-              {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
+              {mine.map(c => <ConvoyRow key={c.id} clock={map.clock} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
             </>}
             {!canSend && <p className="wm-namehint">{_t('Обоз и людей отправлять пока некуда: соседний град ещё не основан.')}</p>}
           </div>
@@ -362,6 +364,58 @@ function useSeq(vals: number[], delay = 300, seg = 1100): number {
 }
 function Num({ vals, plain }: { vals: number[]; plain?: boolean }) { const v = useSeq(vals); return <b className="tabular-nums">{plain ? Math.round(v) : Math.floor(v + 0.001)}</b>; }
 
+/** Хронология деревни за период, когда в нём был обоз: что тратили ДО поставки → поставка → что тратили ПОСЛЕ неё */
+const whenText = (t: number) => `${SEASONS[seasonOf(t - 1)]} · ${_t('год')} ${yearOf(t - 1)}`;
+function Timeline({ segs }: { segs: VillageSeg[] }) {
+  const list = segs.filter(x => x.kind !== 'life' || x.to - x.from >= 1);
+  const lifeTotal = list.filter(x => x.kind === 'life').length;
+  return (
+    <div className="wm-timeline">
+      {list.map((sg, i) => {
+        if (sg.kind !== 'life') {
+          const arrive = sg.kind === 'arrive', stuff = [resText(sg.res ?? {}), troopsText(sg.troops ?? {})].filter(Boolean).join(' · ') || '—';
+          return (
+            <div key={i} className={`wm-seg-ev ${arrive ? 'in' : 'out'}`}>
+              <span><CartIcon size={20} /></span>
+              <div>
+                <b>{arrive ? _t('Прибыл обоз из «{0}»', villageName(sg.other!)) : _t('Ушёл обоз в «{0}»', villageName(sg.other!))}</b> · {whenText(sg.to)}
+                <div className={arrive ? 'up' : 'down'}>{arrive ? '+' : '−'} {stuff}</div>
+                {sg.note && <div className="wm-warn">{sg.note}</div>}
+              </div>
+            </div>
+          );
+        }
+        const rows = RES_LIST.filter(r => Math.round(sg.before.res[r.id]) !== Math.round(sg.after.res[r.id]) || sg.gain[r.id] > 0.5 || sg.spend[r.id] > 0.5);
+        const hasEv = lifeTotal > 1;
+        const prevEv = i > 0 && list[i - 1].kind === 'arrive', nextEv = i < list.length - 1 && list[i + 1].kind === 'arrive';
+        return (
+          <div key={i} className="wm-seg-life">
+            <div className="wm-seg-hd">
+              {hasEv && prevEv ? _t('После поставки') : hasEv && nextEv ? _t('До поставки: расход без привезённого груза') : _t('Жизнь града')} <em>· {fmtSpan((sg.to - sg.from) / YEAR_LEN).replace('≈ ', '')}</em>
+              <i>{whenText(sg.from + 1)} → {whenText(sg.to)}</i>
+            </div>
+            {rows.length === 0 ? <div className="wm-conv-sub">{_t('Запасы не менялись.')}</div> : (
+              <div className="wm-reptable wm-reptable-seg">
+                <div className="hd">{_t('Ресурс')}</div><div className="hd r">{_t('Было')}</div><div className="hd r">{_t('Приход')}</div><div className="hd r">{_t('Расход')}</div><div className="hd r">{_t('Стало')}</div>
+                {rows.map(r => (
+                  <div key={r.id} className="contents">
+                    <div><i className="dot" style={{ background: resColor(r.id) }} />{resName(r.id)}</div>
+                    <div className="r">{Math.round(sg.before.res[r.id])}</div>
+                    <div className="r up">+{Math.round(sg.gain[r.id])}</div>
+                    <div className="r down">−{Math.round(sg.spend[r.id])}</div>
+                    <div className="r strong">{Math.round(sg.after.res[r.id])}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {(sg.births > 0 || sg.deaths > 0) && <div className="wm-conv-sub">{sg.births > 0 ? _t('Родилось: {0}. ', sg.births) : ''}{sg.deaths > 0 ? _t('Умерло: {0}.', sg.deaths) : ''}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ReportModal({ report, onClose, nextLabel }: { report: WorldReport; onClose: () => void; nextLabel?: string }) {
   const away = report.kind === 'away';
   const y0 = yearOf(report.fromClock), y1 = yearOf(report.toClock - 1);
@@ -375,7 +429,7 @@ export function ReportModal({ report, onClose, nextLabel }: { report: WorldRepor
             <div key={m.id} className="wm-move">
               <span className="wm-move-ico">{Object.keys(m.res).length > 0 && <CartIcon size={22} />}{Object.keys(m.troops).length > 0 && <SquadIcon size={22} />}</span>
               <div><b>{villageName(m.hopFrom)} → {villageName(m.hopTo)}</b>{!m.arrived && <i>  {_t('(в пути до «')}{villageName(m.to)}»)</i>}
-                <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? _t(' — доставлено') : ''}</div>
+                <div className="wm-conv-sub">{[resText(m.res), troopsText(m.troops)].filter(Boolean).join(' · ')}{m.arrived ? (m.at !== undefined ? _t(' — доставлено · {0} года {1}', SEASONS[seasonOf(m.at - 1)], yearOf(m.at - 1)) : _t(' — доставлено')) : ''}</div>
                 {m.note && <div className="wm-warn">{m.note}</div>}</div>
             </div>
           ))}
@@ -390,6 +444,7 @@ export function ReportModal({ report, onClose, nextLabel }: { report: WorldRepor
               <div><span>{_t('Жителей')}</span><Num vals={[v.before.pop, v.mid.pop, v.after.pop]} /> <i className={v.after.pop - v.before.pop >= 0 ? 'up' : 'down'}>{signed(v.after.pop - v.before.pop)}</i></div>
               <div><span>{_t('Воинов')}</span><Num vals={[v.before.army, v.mid.army, v.after.army]} /> <i className={v.after.army - v.before.army >= 0 ? 'up' : 'down'}>{signed(v.after.army - v.before.army)}</i></div>
             </div>
+            {v.segs ? <Timeline segs={v.segs} /> : (
             <div className="wm-reptable">
               <div className="hd">{_t('Ресурс')}</div><div className="hd r">{_t('Было')}</div><div className="hd r">{_t('Привезли / увезли')}</div><div className="hd r">{_t('Приход')}</div><div className="hd r">{_t('Расход')}</div><div className="hd r">{_t('Стало')}</div>
               {rows.map(r => {
@@ -405,7 +460,13 @@ export function ReportModal({ report, onClose, nextLabel }: { report: WorldRepor
                   </div>
                 );
               })}
-            </div>
+            </div>)}
+            {v.segs && (
+              <div className="wm-seg-total">
+                <b>{_t('Итого за время:')}</b>{' '}
+                {rows.map(r => <span key={r.id}><i className="dot" style={{ background: resColor(r.id) }} />{resName(r.id)} {Math.round(v.before.res[r.id])} → <b>{Math.round(v.after.res[r.id])}</b></span>)}
+              </div>
+            )}
             {v.notes.map((n, i) => <div key={i} className="wm-warn">⚠ {n}</div>)}
           </div>
         );

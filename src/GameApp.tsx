@@ -8,6 +8,7 @@ import { PopulationModal } from './ui/PopulationModal';
 import { LandsModal } from './ui/LandsModal';
 import { DiplomacyModal } from './ui/Diplomacy';
 import { leshyKnown, banditsKnown } from './game/diplomacy';
+import { tradePartners } from './game/trade';
 import type { Res } from './game/defs';
 import { AttackAlert, EndScreen, EventCard, EventDialog, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
@@ -74,7 +75,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
   useEffect(() => { if (g.sid === 's1' && !g.tut) showFirstCityIntro(g); }, [g]); // Первый Град: после совета деревень крестьянин говорит о людях с побережья и о рынке (один раз)
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
-  const parties = 1 + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
+  const parties = (MAPCFG.sandbox ? 1 : 0) + tradePartners(g).length + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
   const ev = g.events[0];
   const talkEv = g.events.find(e => e.who); // диалог людей: встаёт внизу на место информационной панели
   const cardEv = g.events.find(e => !e.who);  // обычное событие: карточка сверху по центру

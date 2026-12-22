@@ -351,3 +351,8 @@
 /* красная точка на кнопке меню: автосохранение не удалось (ui/SaveDot.tsx) */
 .save-dot { position: absolute; top: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #e5322d; box-shadow: 0 0 0 2px rgba(0, 0, 0, .65), 0 0 8px #ff4a40; pointer-events: none; animation: save-dot-pulse 1.6s ease-in-out infinite; }
 @keyframes save-dot-pulse { 50% { transform: scale(1.25); } }
+
+/* вкладка «Дипломатия» закрыта, пока сюжет её не откроет */
+.tb-btn.off:disabled { opacity: .4; filter: grayscale(.7); cursor: not-allowed; }
+.tb-btn.off:disabled:hover { background: transparent; color: #efdfae; }
+.tb-btn.tut-pulse { animation: tut-pulse 1.4s ease-in-out infinite; box-shadow: 0 0 0 2px rgba(255, 214, 110, .7); }

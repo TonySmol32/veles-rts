@@ -596,3 +596,17 @@
 .wm-btn.wm-3d.hide { opacity: 0; pointer-events: none; }
 .wm-btn.wm-3d.on { color: #1b1306; border-color: #f3d98c; background: linear-gradient(180deg, rgba(236, 200, 112, .96), rgba(176, 132, 48, .96)); }
 @media (max-width: 760px) { .wm-btn.wm-3d { top: 226px; right: 10px; } }
+
+/* хронология деревни в отчёте: жизнь до поставки → поставка → жизнь после */
+.wm-timeline { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.wm-seg-life { border: 1px solid rgba(232, 194, 106, .18); border-radius: 10px; padding: 8px 10px; background: rgba(0, 0, 0, .22); }
+.wm-seg-hd { font: 700 13px/1.2 var(--font-title, inherit); color: #f1d99a; margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.wm-seg-hd em { font-style: normal; font-weight: 400; color: #b8aa88; }
+.wm-seg-hd i { font-style: normal; font-weight: 400; font-size: 11px; color: #8f8a78; margin-left: auto; }
+.wm-reptable-seg { grid-template-columns: minmax(90px, 1.4fr) repeat(4, minmax(48px, 1fr)); }
+.wm-seg-ev { display: flex; gap: 10px; align-items: center; border-radius: 10px; padding: 8px 10px; border: 1px dashed rgba(232, 194, 106, .4); background: rgba(232, 194, 106, .08); font-size: 13px; }
+.wm-seg-ev.in { border-color: rgba(120, 220, 140, .55); background: rgba(90, 190, 110, .1); }
+.wm-seg-ev.out { border-color: rgba(255, 150, 110, .5); background: rgba(255, 120, 80, .08); }
+.wm-seg-ev .up { color: #8fe39b; font-weight: 700; } .wm-seg-ev .down { color: #ff9c86; font-weight: 700; }
+.wm-seg-total { margin-top: 8px; font-size: 12px; color: #cfc6ab; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.wm-seg-total .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }

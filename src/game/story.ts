@@ -1,7 +1,8 @@
 import type { Game } from './game';
 import { DAY_LEN, MAPCFG, type Cost } from './defs';
 import { liveOutlook } from './ecoSnapshot';
-import { neighbors, readVState } from './worldSim';
+import { neighbors, readVState, wipeStone } from './worldSim';
+import { tickConvoys } from './trade';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { openFirstCityLands } from './s1lands';
@@ -42,12 +43,15 @@ function neighborName(): string { return settlementName('s2') ?? _t('Град у
 const S1_POP = 20;
 /** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
 const STORY_VER = 2;
-/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка ; 5 — «Помощь соседям» разбита на два шага: накопить 100 серебра (счётчик, крестьянин говорит «хватит») → отправить обоз (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
-const S1_STORY_VER = 5;
+/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка ; 6 — после слов про усадьбы появляется квест «Постройте Усадьбу»; 5 — «Помощь соседям» разбита на два шага: накопить 100 серебра (счётчик, крестьянин говорит «хватит») → отправить обоз (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
+const S1_STORY_VER = 6;
 
 /* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
    Хозяин Рощи, древнее капище, дань и набеги из сюжета пока убраны: код событий оставлен ниже (restoreEvent) — вернётся в следующих главах. */
+/** сколько ополченцев нужно нанять в казармах (задание второй главы) */
+const MILITIA_GOAL = 5;
+const militiaCount = (g: Game) => g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'militia').length;
 const STAGES: Stage[] = [
   {
     title: _t('I. Развитие поселения'),
@@ -76,6 +80,8 @@ const STAGES: Stage[] = [
     items: [
       { id: 'forestBandits', text: _t('Разберитесь с разбойниками в соседнем лесу'), when: g => !!g.flags.vengeTalk, check: g => !!g.flags.woodFire && !forestBandsAlive(g) },
       { id: 'craft', text: _t('Постройте дом ремесленника и наймите ремесленника'), when: g => !!g.flags.vengeTalk, check: g => staffed(g, 'craft') },
+      { id: 'barracks', text: _t('Постройте Казармы и наймите минимум {0} ополченцев', MILITIA_GOAL), when: g => !!g.flags.vengeTalk,
+        dyn: g => _t('Постройте Казармы и наймите минимум {0} ополченцев (ополченцев: {1} из {0})', MILITIA_GOAL, g.flags.militia5 ? MILITIA_GOAL : Math.min(MILITIA_GOAL, militiaCount(g))), check: g => !!g.flags.militia5 },
     ],
   },
   {
@@ -125,6 +131,12 @@ const S1_STAGES: Stage[] = [{
     { id: 'send', text: _t('Отправьте обоз со {0} серебра в соседний град', SILVER_AID), when: g => !!g.flags.helpEnough,
       dyn: () => { const n = Math.min(SILVER_AID, readMap().silverSent ?? 0); const t = _t('Отправьте обоз со {0} серебра в «{1}»', SILVER_AID, neighborName()); return n > 0 && !readMap().helped ? _t('{0} (дошло: {1} из {2})', t, n, SILVER_AID) : t; },
       check: () => !!readMap().helped },
+  ],
+}, {
+  // появляется, когда крестьянин сказал про усадьбы (cityGrowsEvent)
+  title: _t('Рост града'),
+  items: [
+    { id: 'manor', text: _t('Постройте Усадьбу'), when: g => !!g.flags.s1Grown, check: g => has(g, 'manor') },
   ],
 }, {
   // квест на будущее: без описания и без выполнения (висит только в первом городе)
@@ -398,7 +410,7 @@ export function marketIntroEvent(g: Game): GameEvent {
 }
 /** Вызывается при входе в Первый Град. Говорит крестьянин один раз — и только после того, как на карте прошёл совет деревень (MapState.marketTip). */
 export function showFirstCityIntro(g: Game) {
-  g0 = g;
+  g0 = g; applyStoneGone(g);
   if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().marketTip) return;
   if (!g.flags.s1Open) openFirstCityLands(g, true); // вернулись с совета деревень: окрестные леса открыты для захвата (волки, медведь, немного камня — game/s1lands.ts)
   if (g.flags.marketIntro) { // сохранение из прежней версии: разговор уже был — миссию включаем без повторного диалога
@@ -516,6 +528,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
 
 /* ---------- основной цикл сюжета ---------- */
 export function updateStory(g: Game, dt: number) {
+  syncDipFlags(g, dt);
   if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
@@ -553,6 +566,14 @@ export function updateStory(g: Game, dt: number) {
   if (g.sid === 's2' && !g.flags.s2Built && g.buildings.some(b => b.done && !b.dead && b.type !== 'townhall')) {
     g.flags.s2Built = true; writeMap({ s2Built: true });
   }
+  // ополченцы: казармы стоят и нанято нужное число — запоминаем навсегда (потом их могут и перебить)
+  if (g.flags.vengeTalk && !g.flags.militia5 && has(g, 'barracks') && militiaCount(g) >= MILITIA_GOAL) {
+    g.flags.militia5 = true; g.notify(_t('Дружина собрана: ополченцев — {0}', MILITIA_GOAL), 'good', true);
+  }
+  // сохранения, где «Отпор» уже начался: казармы и башня открыты и без повторного диалога
+  if (g.flags.vengeTalk) for (const id of ['barracks', 'tower']) if (!g.flags.unlock?.[id]) (g.flags.unlock ??= {})[id] = true;
+  // весть о камне получена и ополчение собрано: оживает вкладка «Дипломатия»
+  if (g.flags.stoneQuest && g.flags.militia5 && !readMap().dipOpen && !talking) activateDiplomacy(g);
   // цели
   let cur = -1;
   g.objectives.forEach((st, i) => {
@@ -614,13 +635,16 @@ function vengeEvent(g: Game): GameEvent {
 function vengeTalk2Event(g: Game): GameEvent {
   return {
     id: 'vengeTalk2', title: _t('Дом ремесленника'), icon: '🔨', kind: 'neutral', who: 'peasant2',
-    text: _t('Казармы нам строить дозволено — обучим воинов. А чтоб снарядить их оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра. Туда и пойдём на них.'),
+    text: _t('Поставим казармы — обучим ополченцев, да дозорную башню возведём, чтоб ворога издали видеть. А чтоб снарядить воинов оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра. Туда и пойдём на них.'),
     options: [{
       label: _t('К оружию!'),
+      sub: _t('Открыты постройки: Казармы, Дозорная башня, Дом ремесленника.'),
       act: () => {
-        g.flags.vengeTalk = true; unlockBuilding(g, 'craft');
+        g.flags.vengeTalk = true; unlockBuilding(g, 'craft'); unlockBuilding(g, 'barracks'); unlockBuilding(g, 'tower');
         const at = spawnForestBandits(g, PINE);
+        g.notify(_t('Открыты постройки: Казармы, Дозорная башня'), 'good');
         g.notify(_t('Открыта постройка: Дом ремесленника'), 'good');
+        g.notify(_t('Новая цель: постройте Казармы и наймите {0} ополченцев', MILITIA_GOAL), 'info', true);
         g.notify(_t('Новая цель: разберитесь с разбойниками в соседнем лесу'), 'info', true, at);
         g.emit();
       },
@@ -643,16 +667,51 @@ function newLandsEvent(g: Game): GameEvent {
     }],
   };
 }
-/** гонец из Первого Града */
+/** гонец из Первого Града. В Первом Граде камня больше нет: россыпи выработаны, а последние запасы утонули в море при погрузке в ладью. */
 function stoneEvent(g: Game): GameEvent {
+  const s1 = !!readVState('s1'); // Первый Град основан — значит, камень у него к этому времени уже был
+  const text = s1
+    ? _t('Здравы будьте! Прибыл я из Первого Града — несу тяжкую весть. Камня у нас больше нет: россыпи на наших землях выбраны подчистую, а последние запасы мы грузили в ладью — да утонули они в море вместе с бортом. Просят вас соседи о помощи: нужен им камень позарез. За него посулили платить серебром.')
+    : _t('Здравы будьте! Прибыл я из Первого Града — несу вам весточку. Просят вас соседи о помощи: нет в их землях камня совсем, а надобен он им позарез. За камень посулили платить серебром.');
   return {
-    id: 'stoneTalk', title: _t('Весть из Первого Града'), icon: '📜', kind: 'neutral', who: 'messenger',
-    text: _t('Здравы будьте! Прибыл я из Первого Града — несу вам весточку. Просят вас соседи о помощи: нет в их землях камня совсем, а надобен он им позарез. За камень посулили платить серебром.'),
+    id: 'stoneTalk', title: _t('Весть из Первого Града'), icon: '📜', kind: 'neutral', who: 'messenger', text,
     options: [{
       label: _t('Раздобудем камень'),
-      act: () => { g.flags.stoneQuest = true; g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true); g.emit(); },
+      act: () => {
+        g.flags.stoneQuest = true;
+        writeMap({ stoneGone: true }); wipeStone('s1'); // в Первом Граде камня больше нет: ни на карте, ни на складе
+        g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true); g.emit();
+      },
     }],
   };
+}
+/** Вкладка «Дипломатия» оживает: в ней появляется соседний град (сообщение по центру, кнопка на верхней панели подсвечена, пока её не откроют) */
+function activateDiplomacy(g: Game) {
+  writeMap({ dipOpen: true, dipSeen: false });
+  g.dipOpen = true; g.dipNew = true;
+  const name = settlementName('s1') ?? _t('Первый Град');
+  g.notify(_t('Открыта вкладка «Дипломатия»'), 'good', true);
+  const was = g.paused; g.paused = true; g.emit();
+  void noticeDialog(
+    _t('Дипломатия'),
+    _t('Теперь вкладка «Дипломатия» (кнопка с рукопожатием на верхней панели, она подсвечена) активна. В ней — соседний град «{0}»: ему можно отправить ресурс обозом или попросить ресурс у него. Обоз идёт год, и за год у града один обоз: пока он не вернулся, нового не отправить.', name),
+  ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
+}
+/** В Первом Граде камня больше нет (после вести гонца): россыпи выработаны, склад пуст. Вызывается при входе в град — на случай, если его ещё не было в сохранении. */
+export function applyStoneGone(g: Game) {
+  if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().stoneGone) return;
+  g.res.stone = 0;
+  for (const n of g.world.nodes) if (n.kind === 'stone' && n.amt > 0) { n.amt = 0; n.group.visible = false; }
+  g.emit();
+}
+/** то, что нужно сверять раз в секунду: открыта ли вкладка «Дипломатия», пришёл ли обоз */
+function syncDipFlags(g: Game, dt: number) {
+  const f = g.flags; f._dyT = (f._dyT ?? 0) + dt;
+  if (f._dyT < 1) return;
+  f._dyT = 0;
+  const m = readMap(), open = !!MAPCFG.sandbox || (!g.tut && !!m.dipOpen), isNew = open && !MAPCFG.sandbox && !m.dipSeen;
+  if (g.dipOpen !== open || g.dipNew !== isNew) { g.dipOpen = open; g.dipNew = isNew; g.emit(); }
+  tickConvoys(g);
 }
 
 /* ---------- после пожара: совет деревень ---------- */

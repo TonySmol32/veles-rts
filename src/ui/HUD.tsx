@@ -78,7 +78,8 @@ function TopBarView({ g, parties, onMenu, onRes, onPop, onLands, onDip, openRes,
 
           {/* земли и дипломатия */}
           <button className={`tb-btn tb-lands ${landsOpen ? 'on' : ''} ${g.tut ? 'off' : ''}`} disabled={!!g.tut} aria-disabled={!!g.tut} title={g.tut ? _t('Земли станут доступны после обучения') : _t('Земли: что известно об исследованных территориях')} onClick={() => { if (!g.tut) onLands(); }}><IcBook size={25} /><span>{_t('Земли')}</span><i className="tb-fleur" /></button>
-          <button className={`tb-btn ${dipOpen ? 'on' : ''}`} title={_t('Дипломатия: князь, Хозяин Рощи, разбойники')} onClick={onDip}><Handshake size={20} /><span className="badge">{parties}</span></button>
+          <button className={`tb-btn ${dipOpen ? 'on' : ''} ${g.dipOpen ? '' : 'off'} ${g.dipNew ? 'tut-pulse' : ''}`} disabled={!g.dipOpen} aria-disabled={!g.dipOpen}
+            title={g.dipOpen ? (g.dipNew ? _t('Дипломатия: новый сосед — отправляйте и просите ресурсы обозом') : _t('Дипломатия: соседние грады, обозы')) : _t('Дипломатия откроется позже по ходу истории')} onClick={() => { if (g.dipOpen) onDip(); }}><Handshake size={20} /><span className="badge">{parties}</span></button>
 
           <div className="hud-sep" />
           <button className="tb-btn dim" title={_t('Скрыть интерфейс (U)')} onClick={() => g.toggleUi()}><EyeOff size={18} /></button>
@@ -94,7 +95,7 @@ export const TopBar = memo(function TopBar(p: TopBarProps) {
   const g = p.g;
   useGameSig(g, () => {
     const h = g.hour;
-    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}|${g.overviewOpen}`;
+    let k = `${g.season}|${g.year}|${Math.floor(h * 60)}|${Math.floor((g.seasonF % 1) * 100)}|${g.pop}|${g.housing}|${g.free}|${g.working}|${g.military}|${!!g.tut}|${g.overviewOpen}|${g.dipOpen}|${g.dipNew}`;
     for (const r of RES_LIST) k += `|${Math.floor(g.res[r.id])}:${Math.floor(g.cap[r.id])}:${fmtRate(g.rate[r.id])}`;
     return k;
   });
