@@ -55,7 +55,7 @@ function stepMove(g: Game, u: Unit, dt: number): boolean {
   if (d <= step + 0.02) { u.x = p.x; u.z = p.z; u.pi++; if (u.pi >= u.path.length) u.path = []; }
   else {
     const nx = u.x + (dx / d) * step, nz = u.z + (dz / d) * step;
-    if (enemy) {
+    if (enemy && !u.flags.ghost) { // ghost — запасной вариант кат-сцены: если обойти здание не вышло, постановочный разбойник идёт сквозь него, но не застревает
       const cell = Math.floor(nz / CS) * 80 + Math.floor(nx / CS);
       const o = g.occ[cell];
       if (o) { const b = g.buildingById(o); if (b && !b.dead && b.team !== 'enemy') { u.flags.blockedBy = b; return false; } }

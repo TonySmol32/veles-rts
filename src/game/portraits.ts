@@ -17,6 +17,7 @@ import leshy from '../assets/leshy.webp';
 import wolf from '../assets/wolf.webp';
 import bear from '../assets/bear.webp';
 import bandit from '../assets/bandit.webp';
+import ataman from '../assets/ataman.webp';
 import militia from '../assets/militia.jpg';
 
 export const PORTRAITS = {
@@ -30,5 +31,6 @@ export const PORTRAITS = {
   wolf,
   bear,
   bandit,
+  ataman,
   militia,
 };

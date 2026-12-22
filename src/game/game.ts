@@ -1585,8 +1585,9 @@ export class Game {
     const hostile = u.team === 'enemy' || (u.team === 'wild' && !!u.flags.hostile);
     return hostile && !u.flags.scripted && this.zones[u.zone]?.owner === 1; // «постановочные» разбойники кат-сцены тревоги не поднимают
   }
-  /** противник для башни и градницы: враждебная команда либо спровоцированный зверь, готовый драться */
-  isFoe(u: Unit) { return u.team === 'enemy' || (u.team === 'wild' && !!u.provoked && u.def.dmg > 0 && !!u.flags.hostile); }
+  /** противник для башни и градницы: враждебная команда либо спровоцированный зверь, готовый драться.
+   *  Постановочные разбойники игровой кат-сцены (flags.cutscene — см. cutscene.ts) не цель: пока идёт сцена, градница и башни по ним не стреляют. */
+  isFoe(u: Unit) { return !u.flags.cutscene && (u.team === 'enemy' || (u.team === 'wild' && !!u.provoked && u.def.dmg > 0 && !!u.flags.hostile)); }
   /** наша ли земля в точке (район, которым владеет игрок) */
   ownedAt(x: number, z: number) { return this.zones[this.world.zoneAt(x, z)].owner === 1; }
   /** Достанет ли башня до точки: свою землю — на весь радиус; за границей района — только узкая полоса (TOWER_OUT ед. после последней нашей точки на линии выстрела). */

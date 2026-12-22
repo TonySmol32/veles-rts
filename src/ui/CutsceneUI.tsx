@@ -7,7 +7,7 @@ import { _t } from '../i18n';
 /* Интерфейс игровой кат-сцены (game/cutscene.ts): затемнение экрана, реплика с портретом и кнопка «Пропустить».
    Реплика выглядит так же, как в обучении (ui/TutorialUI.tsx): золотая рамка, портрет, текст печатается по буквам;
    у разбойников — красная рамка. Дальше — клик или Пробел / Enter. «Живая» реплика (последняя угроза) закрывается сама. */
-const { woodcutter, woman, bandit } = PORTRAITS;
+const { woodcutter, woman, bandit, ataman } = PORTRAITS;
 
 function CutLine({ g }: { g: Game }) {
   const c = g.cut!, d = c.dlg!;
@@ -24,9 +24,10 @@ function CutLine({ g }: { g: Game }) {
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
   }, []);
-  const evil = d.who === 'bandit';
-  const src = evil ? bandit : d.female ? woman : woodcutter;
-  const title = evil ? _t('Разбойник') : d.who === 'peasant' ? (d.female ? _t('Крестьянка') : _t('Крестьянин')) : d.female ? _t('Пасечница') : _t('Пасечник');
+  const boss = d.who === 'ataman'; // атаман говорит от лица шайки: свой портрет, титул и имя (Кудеяр)
+  const evil = d.who === 'bandit' || boss;
+  const src = boss ? ataman : evil ? bandit : d.female ? woman : woodcutter;
+  const title = boss ? _t('Атаман') : evil ? _t('Разбойник') : d.who === 'peasant' ? (d.female ? _t('Крестьянка') : _t('Крестьянин')) : d.female ? _t('Пасечница') : _t('Пасечник');
   return (
     <div className="absolute inset-x-0 bottom-0 flex justify-center pb-5 px-3 pointer-events-auto" style={{ zIndex: 80 }} onClick={next}>
       <div key={d.i} className={`panel ${evil ? '' : 'panel-gold'} pop-in flex gap-4 items-stretch p-3.5 w-[min(900px,96vw)] cursor-pointer select-none`}
@@ -37,7 +38,7 @@ function CutLine({ g }: { g: Game }) {
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="flex items-baseline gap-2 mb-1.5">
             <span className="font-title text-[21px] tracking-wide" style={{ color: evil ? '#ff9a8a' : '#f3d27a' }}>{title}</span>
-            {d.name && !evil && <span className="font-title text-[18px] text-amber-50/95" style={{ textShadow: '0 1px 2px #000' }}>— {d.name}</span>}
+            {d.name && (!evil || boss) && <span className="font-title text-[18px] text-amber-50/95" style={{ textShadow: '0 1px 2px #000' }}>— {d.name}</span>}
           </div>
           <div className="text-[17px] leading-relaxed text-amber-50 whitespace-pre-line flex-1" style={{ textShadow: '0 1px 2px #000', minHeight: 62 }}>
             «{d.text.slice(0, shown)}<span className="opacity-0">{d.text.slice(shown)}</span>{done ? '»' : ''}

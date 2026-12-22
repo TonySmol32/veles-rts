@@ -21,10 +21,12 @@ import { _t } from '../i18n';
    выключено (save.ts): записывать посреди постановки нечего, а после загрузки сцена просто проиграется заново.
    ===================================================================== */
 
-export type CutWho = 'bandit' | 'beekeeper' | 'peasant';
+export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant';
 export interface CutDlg { who: CutWho; name: string; text: string; i: number; n: number; female: boolean; live: boolean }
 interface Line { who: CutWho; text: string; live?: boolean }
 interface P2 { x: number; z: number }
+/** куда идёт постановочный разбойник и как у него дела с дорогой (см. Cutscene.goTo) */
+interface Goal { x: number; z: number; lx: number; lz: number; stuck: number; tries: number }
 
 /** план кадра: куда встают пасечник и разбойники, откуда шайка приходит и куда смотрит камера */
 interface Plan { a: number; keeper: P2; bandits: P2[]; spawn: P2; cam: P2 }
@@ -56,6 +58,10 @@ export class Cutscene {
   private strikers: Unit[] = [];
   private paid = false;
   private bandits: Unit[] = [];
+  /** атаман шайки (сцена «Дань»): он говорит за разбойников и сам бьёт крестьянина */
+  private lead: Unit | null = null;
+  /** пункты назначения шайки: следим, чтобы никто не застрял у дома (см. goTo / watchGoals) */
+  private goals = new Map<Unit, Goal>();
   private plan: Plan | null = null;
   private throws: { u: Unit; t: number; threw: boolean }[] = [];
   private dolly: { from: number; to: number; t: number; dur: number } | null = null;
@@ -74,6 +80,67 @@ export class Cutscene {
   }
   private wait(sec: number) { const end = this.clock + sec; return this.until(() => this.clock >= end, sec + 1); }
   private fadeTo(v: number, ms: number) { this.fade = v; this.fadeMs = ms; this.g.emit(); return this.wait(ms / 1000 + 0.05); }
+  /* ----- движение шайки: дойти до своей точки обязательно ----- */
+  /** Точка, где можно стоять: сама, если проходима, иначе ближайшая свободная клетка (вдруг там уже стоит дом) */
+  private spot(p: P2): P2 {
+    const g = this.g, w = g.world;
+    if (w.heightAt(p.x, p.z) > 0.45 && !g.blockedFor(p.x, p.z, false)) return p;
+    const c = g.nearestPassable(Math.floor(p.x / CS), Math.floor(p.z / CS), false);
+    return c ? { x: (c[0] + 0.5) * CS, z: (c[1] + 0.5) * CS } : p;
+  }
+  /** Проложить путь до t. Ищем его как для наших (дома и стены — препятствия), а не как для налётчика, который «прорубается» сквозь постройки:
+   *  так шайка обходит любой дом на дороге. Пути нет вовсе (ход закрыт полностью) — идём напрямик, дальше подстрахует watchGoals. */
+  private route(u: Unit, t: P2): boolean {
+    const p = this.g.findPath(u.x, u.z, t.x, t.z, false);
+    u.flags.blockedBy = null;
+    if (p) { u.path = p.length ? p : [{ x: t.x, z: t.z }]; u.pi = 0; return true; }
+    u.path = [{ x: t.x, z: t.z }]; u.pi = 0; return false;
+  }
+  /** Отправить постановочного разбойника в точку */
+  private goTo(u: Unit, p: P2) {
+    const t = this.spot(p);
+    this.goals.set(u, { x: t.x, z: t.z, lx: u.x, lz: u.z, stuck: 0, tries: 0 });
+    u.flags.ghost = false; u.state = 'walk';
+    this.route(u, t);
+  }
+  /** Если юнит упёрся (врезался в дом, зажат) — строим путь заново с того места, где он стоит; не помогло трижды — идёт сквозь препятствие (ghost). Сцена не зависнет. */
+  private watchGoals(real: number) {
+    if (this.g.paused) return; // на паузе (реплика) никто не идёт — это не «застрял»
+    for (const [u, k] of this.goals) {
+      if (u.dead || !u.path.length) continue;
+      if (Math.hypot(u.x - k.lx, u.z - k.lz) > 0.25) { k.lx = u.x; k.lz = u.z; k.stuck = 0; continue; }
+      k.stuck += real;
+      if (k.stuck < 0.9) continue;
+      k.stuck = 0; k.tries++; k.lx = u.x; k.lz = u.z;
+      if (k.tries <= 2) this.route(u, k);
+      else { u.flags.ghost = true; u.flags.blockedBy = null; u.path = [{ x: k.x, z: k.z }]; u.pi = 0; }
+    }
+  }
+  /** Все шагнули на место? */
+  private marched() { for (const u of this.goals.keys()) if (!u.dead && u.path.length) return false; return true; }
+  /** Поставить на место тех, кто так и не дошёл (или всех сразу, если сцену пропустили) */
+  private snapToGoals() {
+    const g = this.g;
+    for (const [u, k] of this.goals) {
+      if (u.dead) continue;
+      if (this.skipped || u.path.length || Math.hypot(u.x - k.x, u.z - k.z) > 1.5) {
+        u.x = k.x; u.z = k.z; u.path = []; u.pi = 0; u.y = Math.max(0, g.world.heightAt(u.x, u.z));
+        u.group.position.set(u.x, u.y, u.z);
+      }
+      u.flags.ghost = false; u.flags.blockedBy = null;
+    }
+  }
+  /** Ждать, пока шайка дойдёт (не дольше maxSec); кто не дошёл — оказывается на месте */
+  private async march(maxSec: number) {
+    await this.until(() => this.marched(), maxSec);
+    this.snapToGoals();
+  }
+  /** постановочный разбойник: не цель для градницы и башен, тревоги не поднимает, в бою не участвует */
+  private makeActor(u: Unit) {
+    u.order = { type: 'none' }; u.maxHp = u.hp = 999;
+    u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.flags.cutscene = true; u.bar.visible = false;
+  }
+
   advance() { const cb = this.advanceCb; if (cb) { this.advanceCb = null; cb(); } }
   /** «Пропустить»: сцена домотается до итогового состояния */
   skip() { this.skipped = true; this.advance(); }
@@ -82,7 +149,7 @@ export class Cutscene {
   private async say(lines: Line[]) {
     const g = this.g;
     for (let i = 0; i < lines.length && !this.skipped; i++) {
-      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' ? this.speaker : null;
+      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' ? this.speaker : l.who === 'ataman' ? this.lead : null;
       this.dlg = { who: l.who, name: k?.name ?? '', text: l.text, i, n: lines.length, female: !!k?.female, live: !!l.live };
       if (l.live) { g.paused = false; this.liveEnd = this.clock + 3.8; } else { g.paused = true; this.liveEnd = 0; }
       g.emit();
@@ -112,10 +179,14 @@ export class Cutscene {
       if (t.t >= 0.65 && !t.threw) { t.threw = true; if (!ap.burning) g.burn.throwTorch(t.u, ap); }
       if (t.t >= 1.3) { t.u.flags.scriptAlt = null; t.u.flags.scriptState = null; }
     }
-    // сцена «Дань»: разбойники бьют крестьянина (боевая система: настоящий замах и падение)
+    this.watchGoals(real);
+    // сцена «Дань»: атаман бьёт крестьянина (боевая система: настоящий замах и отлёт)
     const sp = this.speaker;
     if (this.strikers.length && sp && !sp.dead) {
-      for (const u of this.strikers) { face(u, sp.x, sp.z, 0.3); u.state = 'attack'; tryAttack(g.chost, u, sp); }
+      for (const u of this.strikers) {
+        face(u, sp.x, sp.z, 0.3); u.state = 'attack';
+        if (tryAttack(g.chost, u, sp) && u.cb.plan) { u.cb.plan.finisher = true; u.cb.plan.launch = true; } // удар атамана всегда тяжёлый: промежуточные попадания щадят, последний отбрасывает
+      }
     }
     if (this.clock > 240 && !this.skipped) this.skip(); // страховка: сцена не должна затянуться навсегда
   }
@@ -143,9 +214,8 @@ export class Cutscene {
     await this.wait(1.0);
     // 3. разбойники выходят со стороны Железных гор и подходят к пасечнику
     const pl = this.plan!;
-    this.bandits.forEach((u, i) => { u.flags.scriptState = null; orderMove(g, u, pl.bandits[i].x, pl.bandits[i].z, true); });
-    await this.until(() => this.bandits.every(u => !u.path.length), 18);
-    if (this.skipped) this.bandits.forEach((u, i) => { u.x = pl.bandits[i].x; u.z = pl.bandits[i].z; u.path = []; });
+    this.bandits.forEach((u, i) => { u.flags.scriptState = null; this.goTo(u, pl.bandits[i]); });
+    await this.march(26); // дойдут обязательно: дома на пути обходят, а кто всё же застрял — окажется на месте
     this.faceOff();
     await this.wait(0.7);
     // 4. разговор
@@ -173,7 +243,7 @@ export class Cutscene {
     await this.wait(this.skipped ? 0 : 1.6);
     // 6. уходят, бросив напоследок угрозу
     this.throws = [];
-    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.flags.bld = false; orderMove(g, u, pl.spawn.x, pl.spawn.z, true); });
+    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.flags.bld = false; this.goTo(u, pl.spawn); });
     await this.say([{ who: 'bandit', text: _t('Мы ещё воротимся…'), live: true }]);
     await this.until(() => this.bandits.every(u => dist(u.x, u.z, ap.x, ap.z) > 15), 9);
   }
@@ -189,6 +259,15 @@ export class Cutscene {
     try { await this.scriptTribute(th); } catch (e) { console.error('кат-сцена прервана ошибкой', e); } finally { this.finishTribute(); }
   }
 
+  /** Где стоит шайка в сцене «Дань»: атаман — впереди, по центру (он говорит за всех), четверо — за ним полукругом */
+  private tributeSpots(pl: Plan): { lead: P2; others: P2[] } {
+    const K = pl.keeper, a = pl.a;
+    return {
+      lead: dir(K, a, 4.2),
+      others: [dir(K, a - 0.62, 4.9), dir(K, a - 0.32, 4.5), dir(K, a + 0.32, 4.5), dir(K, a + 0.62, 4.9)],
+    };
+  }
+
   private async scriptTribute(th: Building) {
     const g = this.g;
     this.begin();
@@ -198,20 +277,20 @@ export class Cutscene {
     await this.wait(0.8);
     await this.fadeTo(0, 1800);
     await this.wait(1.0);
-    const pl = this.plan!, sp = this.speaker, lead = this.bandits[4];
+    const pl = this.plan!, sp = this.speaker, lead = this.lead!;
     const talk = dir(pl.keeper, pl.a, 1.7);
-    // 1. шайка входит в град и встаёт перед жителями
-    this.bandits.forEach((u, i) => { u.flags.scriptState = null; const t = i < 4 ? pl.bandits[i] : dir(pl.keeper, pl.a, 4.8); orderMove(g, u, t.x, t.z, true); });
+    const sp4 = this.tributeSpots(pl);
+    // 1. шайка входит в град и встаёт перед жителями. Дома на пути обходят; кто не дошёл — окажется на своём месте (иначе сцена могла бы зависнуть)
+    this.bandits.forEach((u, i) => { u.flags.scriptState = null; this.goTo(u, u === lead ? sp4.lead : sp4.others[i]); });
     await this.wait(0.3);
-    await this.until(() => this.bandits.every(u => !u.path.length), 18);
-    if (this.skipped) this.bandits.forEach((u, i) => { const t = i < 4 ? pl.bandits[i] : dir(pl.keeper, pl.a, 4.8); u.x = t.x; u.z = t.z; u.path = []; });
+    await this.march(26);
     this.faceOff();
     await this.wait(0.7);
-    // 2. требуют дань
+    // 2. атаман требует дань
     this.dolly = { from: CAM_TD, to: CAM_TD - 2.2, t: 0, dur: 60 };
     await this.say([
-      { who: 'bandit', text: _t('Здорово, мужички! Срок вышел — мы пришли за данью.') },
-      { who: 'bandit', text: _t('Слыхали мы, серебро у вас нынче завелось. Ну-ка, выкладывайте, да поживее!') },
+      { who: 'ataman', text: _t('Здорово, мужички! Срок вышел — мы пришли за данью.') },
+      { who: 'ataman', text: _t('Слыхали мы, серебро у вас нынче завелось. Ну-ка, выкладывайте, да поживее!') },
     ]);
     // 3. один из крестьян выходит вперёд и отдаёт то, что у жителей есть
     if (sp && !sp.dead && !this.skipped) {
@@ -225,22 +304,28 @@ export class Cutscene {
     await this.say([{ who: 'peasant', text: _t('Не гневайтесь, люди добрые. Вот, берите — всё, что мы смогли собрать миром: тридцать монет.') }]);
     this.payTribute();
     await this.say([
-      { who: 'bandit', text: _t('Что?! Тридцать монет?! Да это не дань, а подачка!') },
-      { who: 'bandit', text: _t('Коли хотите жить — платите куда больше. А не то пеняйте на себя!') },
+      { who: 'ataman', text: _t('Что?! Тридцать монет?! Да это не дань, а подачка!') },
+      { who: 'ataman', text: _t('Коли хотите жить — платите куда больше. А не то пеняйте на себя!') },
       { who: 'peasant', text: _t('Помилуйте… Нам ведь тоже надобно на что-то жить. Мы здесь и сами едва концы с концами сводим.') },
+      { who: 'ataman', text: _t('Перечить мне вздумал, смерд?!') },
     ]);
-    // 4. разбойники бьют крестьянина — он падает
+    // 4. атаман сам подходит к крестьянину и бьёт — тот отлетает
     if (sp && !sp.dead && !this.skipped) {
       sp.hp = 1;
-      this.strikers = [this.bandits[1], this.bandits[2]];
-      for (const u of this.strikers) u.flags.scriptState = 'attack';
+      this.goTo(lead, dir(talk, pl.a, 1.6));
+      await this.march(8);
+      lead.path = []; lead.state = 'idle';
+      lead.rot = Math.atan2(sp.x - lead.x, sp.z - lead.z); lead.pr = lead.rr = lead.rot;
+      this.strikers = [lead];
+      lead.flags.scriptState = 'attack';
       await this.until(() => sp.dead, 7);
+      if (!sp.dead && !this.skipped) { sp.hp = 0; die(g.chost, sp, lead, true); } // удар не достал — всё равно отбрасываем
       await this.wait(this.skipped ? 0 : 1.6);
     }
     this.strikers = [];
-    // 5. уходят, пообещав вернуться
-    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.state = 'idle'; orderMove(g, u, pl.spawn.x, pl.spawn.z, true); });
-    await this.say([{ who: 'bandit', text: _t('Вот так-то! Мы ещё воротимся — и чтоб к тому часу у вас было что нам отдать!'), live: true }]);
+    // 5. шайка уходит, атаман бросает напоследок угрозу
+    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.state = 'idle'; this.goTo(u, pl.spawn); });
+    await this.say([{ who: 'ataman', text: _t('Вот так-то! Мы ещё воротимся — и чтоб к тому часу у вас было что нам отдать!'), live: true }]);
     await this.until(() => this.bandits.every(u => dist(u.x, u.z, pl.keeper.x, pl.keeper.z) > 15), 9);
   }
 
@@ -276,14 +361,14 @@ export class Cutscene {
       place(u, p);
     });
     // шайка: четверо и атаман
-    this.bandits = [];
+    this.bandits = []; this.lead = null;
     for (let i = 0; i < 5; i++) {
       const x = pl.spawn.x + Math.cos(pl.a + Math.PI / 2) * (i - 2) * 1.5, z = pl.spawn.z + Math.sin(pl.a + Math.PI / 2) * (i - 2) * 1.5;
       const u = g.spawnUnit(i === 4 ? 'ataman' : 'bandit', 'enemy', x, z);
-      u.order = { type: 'none' }; u.home = { x, z }; u.maxHp = u.hp = 999;
-      u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.bar.visible = false;
+      this.makeActor(u); u.home = { x, z };
       u.rot = Math.atan2(-Math.cos(pl.a), -Math.sin(pl.a)); u.pr = u.rr = u.rot; u.group.rotation.y = u.rot;
       this.bandits.push(u);
+      if (i === 4) this.lead = u;
     }
     g.fogExtra = [{ x: pl.keeper.x, z: pl.keeper.z, r: 28 }];
     g.updateFog(true);
@@ -313,6 +398,7 @@ export class Cutscene {
       const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
       if (th) g.centerOn(th.x, th.z);
     } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
+    this.goals.clear(); this.lead = null; this.strikers = [];
     this.waiters = []; this.advanceCb = null; this.dolly = null;
     this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
     g.cut = null;
@@ -367,8 +453,7 @@ export class Cutscene {
     for (let i = 0; i < 4; i++) {
       const x = pl.spawn.x + Math.cos(pl.a + Math.PI / 2) * (i - 1.5) * 1.5, z = pl.spawn.z + Math.sin(pl.a + Math.PI / 2) * (i - 1.5) * 1.5;
       const u = g.spawnUnit('bandit', 'enemy', x, z);
-      u.order = { type: 'none' }; u.home = { x, z }; u.maxHp = u.hp = 999;
-      u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.bar.visible = false;
+      this.makeActor(u); u.home = { x, z };
       u.rot = Math.atan2(-Math.cos(pl.a), -Math.sin(pl.a)); u.pr = u.rr = u.rot; u.group.rotation.y = u.rot;
       this.bandits.push(u);
     }
@@ -385,7 +470,8 @@ export class Cutscene {
   private faceOff() {
     const k = this.keeper;
     for (const u of this.bandits) { u.path = []; u.state = 'idle'; if (k) u.rot = Math.atan2(k.x - u.x, k.z - u.z); u.pr = u.rr = u.rot; }
-    if (k && this.bandits[1]) { const l = this.bandits[1]; k.rot = Math.atan2(l.x - k.x, l.z - k.z); k.pr = k.rr = k.rot; }
+    const l = this.lead ?? this.bandits[1]; // жители смотрят на атамана (в сцене «Пасека» его нет — на среднего разбойника)
+    if (k && l) { k.rot = Math.atan2(l.x - k.x, l.z - k.z); k.pr = k.rr = k.rot; }
   }
 
   /** пасечник в страхе бежит к Граднице; через пару секунд замирает снова (до конца сцены) */
@@ -419,6 +505,7 @@ export class Cutscene {
       const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
       if (ap) g.centerOn(ap.x, ap.z);
     } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
+    this.goals.clear(); this.lead = null; this.strikers = [];
     this.waiters = []; this.advanceCb = null; this.dolly = null;
     this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
     g.cut = null;

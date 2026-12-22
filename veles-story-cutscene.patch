@@ -1,0 +1,1589 @@
+diff --git "a/README-\320\230\320\241\320\237\320\240\320\220\320\222\320\233\320\225\320\235\320\230\320\257-7.md" "b/README-\320\230\320\241\320\237\320\240\320\220\320\222\320\233\320\225\320\235\320\230\320\257-7.md"
+new file mode 100644
+index 0000000..a345d55
+--- /dev/null
++++ "b/README-\320\230\320\241\320\237\320\240\320\220\320\222\320\233\320\225\320\235\320\230\320\257-7.md"
+@@ -0,0 +1,25 @@
++# Велес — правки: голод по сезонам, серебро для соседей, кат-сцена «Дань»
++
++## Речь крестьянина о голоде зависит от времени года (`story.ts` → `checkFamine`)
++- Когда прогноз говорит, что жители вымрут (`liveOutlook().doomed`):
++  - **осень / зима** — прежняя речь «Беда лютая!»: просить помощи у соседей, выйти на карту мира (`famine`; только если еды в обрез и у соседа есть еда);
++  - **весна / лето** — новая речь `famineFarms` «Зиму не пережить»: нужно больше еды, стройте фермы. Кнопка «Построим фермы» подсвечивает ферму в меню строительства.
++- У каждой речи свой флаг (`famineSent` / `famineFarmsSent`), оба сбрасываются, когда беда миновала (минута без угрозы). Если до осени беда не ушла — осенью прозвучит вторая речь (про соседей).
++
++## Миссия Первого Града: «Помощь соседям» = два шага (`story.ts`, `S1_STORY_VER` = 5)
++1. **«Соберите 100 серебра для соседей (серебра: X из 100)»** — счётчик берёт серебро из казны. Как только набралось 100, флаг `helpEnough` запоминает это навсегда (серебро можно потратить), а крестьянин говорит (`helpEnough`): «столько хватит», пора слать обоз в соседний град. Кнопки: «Отправим обоз» (открывает «Вернуться на карту?») и «Позже».
++2. **«Отправьте обоз со 100 серебра в «Град у рощи» (дошло: N из 100)»** — появляется после шага 1, выполняется, когда серебро доехало (`MapState.helped`, `worldSim.ts`).
++
++## Дневник на карте земель (`journal.ts`, `ui/worldmap/Journal.tsx`)
++- Новый вид записи **«Задание»** (`kind: 'quest'`, значок монет, серебристая полоска).
++- С начала миссии в дневнике висит задание «Отправьте 100 серебра в «{city2}»» из первого града во второй — помочь соседям справиться с разбойниками.
++  Запись закрывается («Серебро доставлено»), когда обоз дошёл: `worldSim.ts` закрывает её сразу при доставке, не заходя в град.
++- В текстах записей работают подстановки `{city}` (град записи) и `{city2}` (соседний град у рощи).
++
++## Кат-сцена «Дань» (`cutscene.ts`, `CutsceneUI.tsx`, `game.ts`, `ai.ts`)
++- **Градница не стреляет** по разбойникам сцены (и башни тоже): у постановочных разбойников флаг `flags.cutscene`, `Game.isFoe()` их игнорирует. То же — в сцене «Пасека».
++- **Дойдут обязательно.** Раньше налётчик искал путь «сквозь постройки» (для врага они проходимы, но дорогие), а при шаге в занятую клетку просто вставал у стены. Теперь:
++  - путь ищется как для своих — дома и стены обходятся (`Cutscene.route`);
++  - если юнит не двигается ~1 с — путь строится заново с того места, где он стоит; после двух неудач он идёт сквозь препятствие (`flags.ghost`, `ai.ts → stepMove`);
++  - по истечении времени тот, кто не дошёл, оказывается на своём месте (`snapToGoals`). Точки, занятые домом, заменяются ближайшей свободной клеткой.
++- **Говорит и бьёт атаман** (Кудеяр): все реплики разбойников в этой сцене — его (свой портрет `assets/ataman.webp`, подпись «Атаман — Кудеяр»); он выходит вперёд, бьёт тяжёлым ударом — крестьянин отлетает; после этого шайка уходит. Если удар не достал — отлёт делается принудительно, сцена не зависнет.
+diff --git a/src/assets/ataman.webp b/src/assets/ataman.webp
+new file mode 100644
+index 0000000000000000000000000000000000000000..96bf053bc38e531857738c79869d1229b3743083
+GIT binary patch
+literal 46418
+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
+CWda!h
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/game/ai.ts b/src/game/ai.ts
+index c7a1869..16bda4d 100644
+--- a/src/game/ai.ts
++++ b/src/game/ai.ts
+@@ -55,7 +55,7 @@ function stepMove(g: Game, u: Unit, dt: number): boolean {
+   if (d <= step + 0.02) { u.x = p.x; u.z = p.z; u.pi++; if (u.pi >= u.path.length) u.path = []; }
+   else {
+     const nx = u.x + (dx / d) * step, nz = u.z + (dz / d) * step;
+-    if (enemy) {
++    if (enemy && !u.flags.ghost) { // ghost — запасной вариант кат-сцены: если обойти здание не вышло, постановочный разбойник идёт сквозь него, но не застревает
+       const cell = Math.floor(nz / CS) * 80 + Math.floor(nx / CS);
+       const o = g.occ[cell];
+       if (o) { const b = g.buildingById(o); if (b && !b.dead && b.team !== 'enemy') { u.flags.blockedBy = b; return false; } }
+diff --git a/src/game/cutscene.ts b/src/game/cutscene.ts
+index 8199709..cd28cf5 100644
+--- a/src/game/cutscene.ts
++++ b/src/game/cutscene.ts
+@@ -21,10 +21,12 @@ import { _t } from '../i18n';
+    выключено (save.ts): записывать посреди постановки нечего, а после загрузки сцена просто проиграется заново.
+    ===================================================================== */
+ 
+-export type CutWho = 'bandit' | 'beekeeper' | 'peasant';
++export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant';
+ export interface CutDlg { who: CutWho; name: string; text: string; i: number; n: number; female: boolean; live: boolean }
+ interface Line { who: CutWho; text: string; live?: boolean }
+ interface P2 { x: number; z: number }
++/** куда идёт постановочный разбойник и как у него дела с дорогой (см. Cutscene.goTo) */
++interface Goal { x: number; z: number; lx: number; lz: number; stuck: number; tries: number }
+ 
+ /** план кадра: куда встают пасечник и разбойники, откуда шайка приходит и куда смотрит камера */
+ interface Plan { a: number; keeper: P2; bandits: P2[]; spawn: P2; cam: P2 }
+@@ -56,6 +58,10 @@ export class Cutscene {
+   private strikers: Unit[] = [];
+   private paid = false;
+   private bandits: Unit[] = [];
++  /** атаман шайки (сцена «Дань»): он говорит за разбойников и сам бьёт крестьянина */
++  private lead: Unit | null = null;
++  /** пункты назначения шайки: следим, чтобы никто не застрял у дома (см. goTo / watchGoals) */
++  private goals = new Map<Unit, Goal>();
+   private plan: Plan | null = null;
+   private throws: { u: Unit; t: number; threw: boolean }[] = [];
+   private dolly: { from: number; to: number; t: number; dur: number } | null = null;
+@@ -74,6 +80,67 @@ export class Cutscene {
+   }
+   private wait(sec: number) { const end = this.clock + sec; return this.until(() => this.clock >= end, sec + 1); }
+   private fadeTo(v: number, ms: number) { this.fade = v; this.fadeMs = ms; this.g.emit(); return this.wait(ms / 1000 + 0.05); }
++  /* ----- движение шайки: дойти до своей точки обязательно ----- */
++  /** Точка, где можно стоять: сама, если проходима, иначе ближайшая свободная клетка (вдруг там уже стоит дом) */
++  private spot(p: P2): P2 {
++    const g = this.g, w = g.world;
++    if (w.heightAt(p.x, p.z) > 0.45 && !g.blockedFor(p.x, p.z, false)) return p;
++    const c = g.nearestPassable(Math.floor(p.x / CS), Math.floor(p.z / CS), false);
++    return c ? { x: (c[0] + 0.5) * CS, z: (c[1] + 0.5) * CS } : p;
++  }
++  /** Проложить путь до t. Ищем его как для наших (дома и стены — препятствия), а не как для налётчика, который «прорубается» сквозь постройки:
++   *  так шайка обходит любой дом на дороге. Пути нет вовсе (ход закрыт полностью) — идём напрямик, дальше подстрахует watchGoals. */
++  private route(u: Unit, t: P2): boolean {
++    const p = this.g.findPath(u.x, u.z, t.x, t.z, false);
++    u.flags.blockedBy = null;
++    if (p) { u.path = p.length ? p : [{ x: t.x, z: t.z }]; u.pi = 0; return true; }
++    u.path = [{ x: t.x, z: t.z }]; u.pi = 0; return false;
++  }
++  /** Отправить постановочного разбойника в точку */
++  private goTo(u: Unit, p: P2) {
++    const t = this.spot(p);
++    this.goals.set(u, { x: t.x, z: t.z, lx: u.x, lz: u.z, stuck: 0, tries: 0 });
++    u.flags.ghost = false; u.state = 'walk';
++    this.route(u, t);
++  }
++  /** Если юнит упёрся (врезался в дом, зажат) — строим путь заново с того места, где он стоит; не помогло трижды — идёт сквозь препятствие (ghost). Сцена не зависнет. */
++  private watchGoals(real: number) {
++    if (this.g.paused) return; // на паузе (реплика) никто не идёт — это не «застрял»
++    for (const [u, k] of this.goals) {
++      if (u.dead || !u.path.length) continue;
++      if (Math.hypot(u.x - k.lx, u.z - k.lz) > 0.25) { k.lx = u.x; k.lz = u.z; k.stuck = 0; continue; }
++      k.stuck += real;
++      if (k.stuck < 0.9) continue;
++      k.stuck = 0; k.tries++; k.lx = u.x; k.lz = u.z;
++      if (k.tries <= 2) this.route(u, k);
++      else { u.flags.ghost = true; u.flags.blockedBy = null; u.path = [{ x: k.x, z: k.z }]; u.pi = 0; }
++    }
++  }
++  /** Все шагнули на место? */
++  private marched() { for (const u of this.goals.keys()) if (!u.dead && u.path.length) return false; return true; }
++  /** Поставить на место тех, кто так и не дошёл (или всех сразу, если сцену пропустили) */
++  private snapToGoals() {
++    const g = this.g;
++    for (const [u, k] of this.goals) {
++      if (u.dead) continue;
++      if (this.skipped || u.path.length || Math.hypot(u.x - k.x, u.z - k.z) > 1.5) {
++        u.x = k.x; u.z = k.z; u.path = []; u.pi = 0; u.y = Math.max(0, g.world.heightAt(u.x, u.z));
++        u.group.position.set(u.x, u.y, u.z);
++      }
++      u.flags.ghost = false; u.flags.blockedBy = null;
++    }
++  }
++  /** Ждать, пока шайка дойдёт (не дольше maxSec); кто не дошёл — оказывается на месте */
++  private async march(maxSec: number) {
++    await this.until(() => this.marched(), maxSec);
++    this.snapToGoals();
++  }
++  /** постановочный разбойник: не цель для градницы и башен, тревоги не поднимает, в бою не участвует */
++  private makeActor(u: Unit) {
++    u.order = { type: 'none' }; u.maxHp = u.hp = 999;
++    u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.flags.cutscene = true; u.bar.visible = false;
++  }
++
+   advance() { const cb = this.advanceCb; if (cb) { this.advanceCb = null; cb(); } }
+   /** «Пропустить»: сцена домотается до итогового состояния */
+   skip() { this.skipped = true; this.advance(); }
+@@ -82,7 +149,7 @@ export class Cutscene {
+   private async say(lines: Line[]) {
+     const g = this.g;
+     for (let i = 0; i < lines.length && !this.skipped; i++) {
+-      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' ? this.speaker : null;
++      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' ? this.speaker : l.who === 'ataman' ? this.lead : null;
+       this.dlg = { who: l.who, name: k?.name ?? '', text: l.text, i, n: lines.length, female: !!k?.female, live: !!l.live };
+       if (l.live) { g.paused = false; this.liveEnd = this.clock + 3.8; } else { g.paused = true; this.liveEnd = 0; }
+       g.emit();
+@@ -112,10 +179,14 @@ export class Cutscene {
+       if (t.t >= 0.65 && !t.threw) { t.threw = true; if (!ap.burning) g.burn.throwTorch(t.u, ap); }
+       if (t.t >= 1.3) { t.u.flags.scriptAlt = null; t.u.flags.scriptState = null; }
+     }
+-    // сцена «Дань»: разбойники бьют крестьянина (боевая система: настоящий замах и падение)
++    this.watchGoals(real);
++    // сцена «Дань»: атаман бьёт крестьянина (боевая система: настоящий замах и отлёт)
+     const sp = this.speaker;
+     if (this.strikers.length && sp && !sp.dead) {
+-      for (const u of this.strikers) { face(u, sp.x, sp.z, 0.3); u.state = 'attack'; tryAttack(g.chost, u, sp); }
++      for (const u of this.strikers) {
++        face(u, sp.x, sp.z, 0.3); u.state = 'attack';
++        if (tryAttack(g.chost, u, sp) && u.cb.plan) { u.cb.plan.finisher = true; u.cb.plan.launch = true; } // удар атамана всегда тяжёлый: промежуточные попадания щадят, последний отбрасывает
++      }
+     }
+     if (this.clock > 240 && !this.skipped) this.skip(); // страховка: сцена не должна затянуться навсегда
+   }
+@@ -143,9 +214,8 @@ export class Cutscene {
+     await this.wait(1.0);
+     // 3. разбойники выходят со стороны Железных гор и подходят к пасечнику
+     const pl = this.plan!;
+-    this.bandits.forEach((u, i) => { u.flags.scriptState = null; orderMove(g, u, pl.bandits[i].x, pl.bandits[i].z, true); });
+-    await this.until(() => this.bandits.every(u => !u.path.length), 18);
+-    if (this.skipped) this.bandits.forEach((u, i) => { u.x = pl.bandits[i].x; u.z = pl.bandits[i].z; u.path = []; });
++    this.bandits.forEach((u, i) => { u.flags.scriptState = null; this.goTo(u, pl.bandits[i]); });
++    await this.march(26); // дойдут обязательно: дома на пути обходят, а кто всё же застрял — окажется на месте
+     this.faceOff();
+     await this.wait(0.7);
+     // 4. разговор
+@@ -173,7 +243,7 @@ export class Cutscene {
+     await this.wait(this.skipped ? 0 : 1.6);
+     // 6. уходят, бросив напоследок угрозу
+     this.throws = [];
+-    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.flags.bld = false; orderMove(g, u, pl.spawn.x, pl.spawn.z, true); });
++    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.flags.bld = false; this.goTo(u, pl.spawn); });
+     await this.say([{ who: 'bandit', text: _t('Мы ещё воротимся…'), live: true }]);
+     await this.until(() => this.bandits.every(u => dist(u.x, u.z, ap.x, ap.z) > 15), 9);
+   }
+@@ -189,6 +259,15 @@ export class Cutscene {
+     try { await this.scriptTribute(th); } catch (e) { console.error('кат-сцена прервана ошибкой', e); } finally { this.finishTribute(); }
+   }
+ 
++  /** Где стоит шайка в сцене «Дань»: атаман — впереди, по центру (он говорит за всех), четверо — за ним полукругом */
++  private tributeSpots(pl: Plan): { lead: P2; others: P2[] } {
++    const K = pl.keeper, a = pl.a;
++    return {
++      lead: dir(K, a, 4.2),
++      others: [dir(K, a - 0.62, 4.9), dir(K, a - 0.32, 4.5), dir(K, a + 0.32, 4.5), dir(K, a + 0.62, 4.9)],
++    };
++  }
++
+   private async scriptTribute(th: Building) {
+     const g = this.g;
+     this.begin();
+@@ -198,20 +277,20 @@ export class Cutscene {
+     await this.wait(0.8);
+     await this.fadeTo(0, 1800);
+     await this.wait(1.0);
+-    const pl = this.plan!, sp = this.speaker, lead = this.bandits[4];
++    const pl = this.plan!, sp = this.speaker, lead = this.lead!;
+     const talk = dir(pl.keeper, pl.a, 1.7);
+-    // 1. шайка входит в град и встаёт перед жителями
+-    this.bandits.forEach((u, i) => { u.flags.scriptState = null; const t = i < 4 ? pl.bandits[i] : dir(pl.keeper, pl.a, 4.8); orderMove(g, u, t.x, t.z, true); });
++    const sp4 = this.tributeSpots(pl);
++    // 1. шайка входит в град и встаёт перед жителями. Дома на пути обходят; кто не дошёл — окажется на своём месте (иначе сцена могла бы зависнуть)
++    this.bandits.forEach((u, i) => { u.flags.scriptState = null; this.goTo(u, u === lead ? sp4.lead : sp4.others[i]); });
+     await this.wait(0.3);
+-    await this.until(() => this.bandits.every(u => !u.path.length), 18);
+-    if (this.skipped) this.bandits.forEach((u, i) => { const t = i < 4 ? pl.bandits[i] : dir(pl.keeper, pl.a, 4.8); u.x = t.x; u.z = t.z; u.path = []; });
++    await this.march(26);
+     this.faceOff();
+     await this.wait(0.7);
+-    // 2. требуют дань
++    // 2. атаман требует дань
+     this.dolly = { from: CAM_TD, to: CAM_TD - 2.2, t: 0, dur: 60 };
+     await this.say([
+-      { who: 'bandit', text: _t('Здорово, мужички! Срок вышел — мы пришли за данью.') },
+-      { who: 'bandit', text: _t('Слыхали мы, серебро у вас нынче завелось. Ну-ка, выкладывайте, да поживее!') },
++      { who: 'ataman', text: _t('Здорово, мужички! Срок вышел — мы пришли за данью.') },
++      { who: 'ataman', text: _t('Слыхали мы, серебро у вас нынче завелось. Ну-ка, выкладывайте, да поживее!') },
+     ]);
+     // 3. один из крестьян выходит вперёд и отдаёт то, что у жителей есть
+     if (sp && !sp.dead && !this.skipped) {
+@@ -225,22 +304,28 @@ export class Cutscene {
+     await this.say([{ who: 'peasant', text: _t('Не гневайтесь, люди добрые. Вот, берите — всё, что мы смогли собрать миром: тридцать монет.') }]);
+     this.payTribute();
+     await this.say([
+-      { who: 'bandit', text: _t('Что?! Тридцать монет?! Да это не дань, а подачка!') },
+-      { who: 'bandit', text: _t('Коли хотите жить — платите куда больше. А не то пеняйте на себя!') },
++      { who: 'ataman', text: _t('Что?! Тридцать монет?! Да это не дань, а подачка!') },
++      { who: 'ataman', text: _t('Коли хотите жить — платите куда больше. А не то пеняйте на себя!') },
+       { who: 'peasant', text: _t('Помилуйте… Нам ведь тоже надобно на что-то жить. Мы здесь и сами едва концы с концами сводим.') },
++      { who: 'ataman', text: _t('Перечить мне вздумал, смерд?!') },
+     ]);
+-    // 4. разбойники бьют крестьянина — он падает
++    // 4. атаман сам подходит к крестьянину и бьёт — тот отлетает
+     if (sp && !sp.dead && !this.skipped) {
+       sp.hp = 1;
+-      this.strikers = [this.bandits[1], this.bandits[2]];
+-      for (const u of this.strikers) u.flags.scriptState = 'attack';
++      this.goTo(lead, dir(talk, pl.a, 1.6));
++      await this.march(8);
++      lead.path = []; lead.state = 'idle';
++      lead.rot = Math.atan2(sp.x - lead.x, sp.z - lead.z); lead.pr = lead.rr = lead.rot;
++      this.strikers = [lead];
++      lead.flags.scriptState = 'attack';
+       await this.until(() => sp.dead, 7);
++      if (!sp.dead && !this.skipped) { sp.hp = 0; die(g.chost, sp, lead, true); } // удар не достал — всё равно отбрасываем
+       await this.wait(this.skipped ? 0 : 1.6);
+     }
+     this.strikers = [];
+-    // 5. уходят, пообещав вернуться
+-    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.state = 'idle'; orderMove(g, u, pl.spawn.x, pl.spawn.z, true); });
+-    await this.say([{ who: 'bandit', text: _t('Вот так-то! Мы ещё воротимся — и чтоб к тому часу у вас было что нам отдать!'), live: true }]);
++    // 5. шайка уходит, атаман бросает напоследок угрозу
++    this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.state = 'idle'; this.goTo(u, pl.spawn); });
++    await this.say([{ who: 'ataman', text: _t('Вот так-то! Мы ещё воротимся — и чтоб к тому часу у вас было что нам отдать!'), live: true }]);
+     await this.until(() => this.bandits.every(u => dist(u.x, u.z, pl.keeper.x, pl.keeper.z) > 15), 9);
+   }
+ 
+@@ -276,14 +361,14 @@ export class Cutscene {
+       place(u, p);
+     });
+     // шайка: четверо и атаман
+-    this.bandits = [];
++    this.bandits = []; this.lead = null;
+     for (let i = 0; i < 5; i++) {
+       const x = pl.spawn.x + Math.cos(pl.a + Math.PI / 2) * (i - 2) * 1.5, z = pl.spawn.z + Math.sin(pl.a + Math.PI / 2) * (i - 2) * 1.5;
+       const u = g.spawnUnit(i === 4 ? 'ataman' : 'bandit', 'enemy', x, z);
+-      u.order = { type: 'none' }; u.home = { x, z }; u.maxHp = u.hp = 999;
+-      u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.bar.visible = false;
++      this.makeActor(u); u.home = { x, z };
+       u.rot = Math.atan2(-Math.cos(pl.a), -Math.sin(pl.a)); u.pr = u.rr = u.rot; u.group.rotation.y = u.rot;
+       this.bandits.push(u);
++      if (i === 4) this.lead = u;
+     }
+     g.fogExtra = [{ x: pl.keeper.x, z: pl.keeper.z, r: 28 }];
+     g.updateFog(true);
+@@ -313,6 +398,7 @@ export class Cutscene {
+       const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
+       if (th) g.centerOn(th.x, th.z);
+     } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
++    this.goals.clear(); this.lead = null; this.strikers = [];
+     this.waiters = []; this.advanceCb = null; this.dolly = null;
+     this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
+     g.cut = null;
+@@ -367,8 +453,7 @@ export class Cutscene {
+     for (let i = 0; i < 4; i++) {
+       const x = pl.spawn.x + Math.cos(pl.a + Math.PI / 2) * (i - 1.5) * 1.5, z = pl.spawn.z + Math.sin(pl.a + Math.PI / 2) * (i - 1.5) * 1.5;
+       const u = g.spawnUnit('bandit', 'enemy', x, z);
+-      u.order = { type: 'none' }; u.home = { x, z }; u.maxHp = u.hp = 999;
+-      u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.bar.visible = false;
++      this.makeActor(u); u.home = { x, z };
+       u.rot = Math.atan2(-Math.cos(pl.a), -Math.sin(pl.a)); u.pr = u.rr = u.rot; u.group.rotation.y = u.rot;
+       this.bandits.push(u);
+     }
+@@ -385,7 +470,8 @@ export class Cutscene {
+   private faceOff() {
+     const k = this.keeper;
+     for (const u of this.bandits) { u.path = []; u.state = 'idle'; if (k) u.rot = Math.atan2(k.x - u.x, k.z - u.z); u.pr = u.rr = u.rot; }
+-    if (k && this.bandits[1]) { const l = this.bandits[1]; k.rot = Math.atan2(l.x - k.x, l.z - k.z); k.pr = k.rr = k.rot; }
++    const l = this.lead ?? this.bandits[1]; // жители смотрят на атамана (в сцене «Пасека» его нет — на среднего разбойника)
++    if (k && l) { k.rot = Math.atan2(l.x - k.x, l.z - k.z); k.pr = k.rr = k.rot; }
+   }
+ 
+   /** пасечник в страхе бежит к Граднице; через пару секунд замирает снова (до конца сцены) */
+@@ -419,6 +505,7 @@ export class Cutscene {
+       const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
+       if (ap) g.centerOn(ap.x, ap.z);
+     } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
++    this.goals.clear(); this.lead = null; this.strikers = [];
+     this.waiters = []; this.advanceCb = null; this.dolly = null;
+     this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
+     g.cut = null;
+diff --git a/src/game/game.ts b/src/game/game.ts
+index e099a62..1e85539 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -1585,8 +1585,9 @@ export class Game {
+     const hostile = u.team === 'enemy' || (u.team === 'wild' && !!u.flags.hostile);
+     return hostile && !u.flags.scripted && this.zones[u.zone]?.owner === 1; // «постановочные» разбойники кат-сцены тревоги не поднимают
+   }
+-  /** противник для башни и градницы: враждебная команда либо спровоцированный зверь, готовый драться */
+-  isFoe(u: Unit) { return u.team === 'enemy' || (u.team === 'wild' && !!u.provoked && u.def.dmg > 0 && !!u.flags.hostile); }
++  /** противник для башни и градницы: враждебная команда либо спровоцированный зверь, готовый драться.
++   *  Постановочные разбойники игровой кат-сцены (flags.cutscene — см. cutscene.ts) не цель: пока идёт сцена, градница и башни по ним не стреляют. */
++  isFoe(u: Unit) { return !u.flags.cutscene && (u.team === 'enemy' || (u.team === 'wild' && !!u.provoked && u.def.dmg > 0 && !!u.flags.hostile)); }
+   /** наша ли земля в точке (район, которым владеет игрок) */
+   ownedAt(x: number, z: number) { return this.zones[this.world.zoneAt(x, z)].owner === 1; }
+   /** Достанет ли башня до точки: свою землю — на весь радиус; за границей района — только узкая полоса (TOWER_OUT ед. после последней нашей точки на линии выстрела). */
+diff --git a/src/game/journal.ts b/src/game/journal.ts
+index fc2e16b..0dffd54 100644
+--- a/src/game/journal.ts
++++ b/src/game/journal.ts
+@@ -16,7 +16,7 @@
+ import { GLOBAL_UNLOCKS, readMap, writeMap, yearOf, type Sid } from './mapState';
+ import { _t } from '../i18n';
+ 
+-export type JournalKind = 'build' | 'threat' | 'info';
++export type JournalKind = 'build' | 'threat' | 'info' | 'quest';
+ export type JournalWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'messenger' | 'chronicle';
+ 
+ export interface JournalEntry {
+@@ -41,7 +41,7 @@ export interface JournalEntry {
+ }
+ 
+ export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), peasant2: _t('Крестьянин'), militia: _t('Ополченец'), druzhinnik: _t('Дружинник'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), messenger: _t('Гонец'), chronicle: _t('Летопись') };
+-export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть') };
++export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть'), quest: _t('Задание') };
+ 
+ /** Таблица записей для диалогов сюжета (ключ — GameEvent.id) */
+ export interface JournalNote { kind: JournalKind; title: string; meaning: string; build?: string; closeOnPick?: boolean; doneNote?: string }
+diff --git a/src/game/portraits.ts b/src/game/portraits.ts
+index 02e06bd..c541bfb 100644
+--- a/src/game/portraits.ts
++++ b/src/game/portraits.ts
+@@ -17,6 +17,7 @@ import leshy from '../assets/leshy.webp';
+ import wolf from '../assets/wolf.webp';
+ import bear from '../assets/bear.webp';
+ import bandit from '../assets/bandit.webp';
++import ataman from '../assets/ataman.webp';
+ import militia from '../assets/militia.jpg';
+ 
+ export const PORTRAITS = {
+@@ -30,5 +31,6 @@ export const PORTRAITS = {
+   wolf,
+   bear,
+   bandit,
++  ataman,
+   militia,
+ };
+diff --git a/src/game/story.ts b/src/game/story.ts
+index 469091c..0c3899a 100644
+--- a/src/game/story.ts
++++ b/src/game/story.ts
+@@ -33,12 +33,14 @@ const fireOn = (g: Game) => !!g.flags.fireStarted;
+ const apiaryBurning = (g: Game) => g.buildings.some(b => b.type === 'apiary' && !b.dead && b.burning);
+ const apiaryWhole = (g: Game) => g.buildings.some(b => b.type === 'apiary' && b.done && !b.dead && !b.burning && !b.repairReq && b.hp >= b.maxHp - 0.5);
+ const s1m = (g: Game) => !!g.flags.s1Mission;
++/** как игрок назвал соседний град (град у рощи) */
++function neighborName(): string { return settlementName('s2') ?? _t('Град у рощи'); }
+ /** сколько жителей нужно, чтобы Первый Град считался процветающим */
+ const S1_POP = 20;
+ /** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
+ const STORY_VER = 2;
+-/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
+-const S1_STORY_VER = 4;
++/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка ; 5 — «Помощь соседям» разбита на два шага: накопить 100 серебра (счётчик, крестьянин говорит «хватит») → отправить обоз (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
++const S1_STORY_VER = 5;
+ 
+ /* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
+    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
+@@ -112,8 +114,13 @@ const S1_STAGES: Stage[] = [{
+ }, {
+   title: _t('Помощь соседям'),
+   items: [
+-    { id: 'help', text: _t('Соберите на рынке 100 серебра и отправьте их в соседний град'), when: s1m,
+-      dyn: () => { const n = Math.min(SILVER_AID, readMap().silverSent ?? 0); return n > 0 && !readMap().helped ? _t('Соберите на рынке 100 серебра и отправьте их в соседний град (дошло: {0} из {1})', n, SILVER_AID) : _t('Соберите на рынке 100 серебра и отправьте их в соседний град'); },
++    // шаг 1: счётчик серебра в казне (серебро собирают торговлей на рынке). Дошло до 100 — крестьянин говорит «этого хватит» (helpEnoughEvent), флаг helpEnough запоминает это навсегда
++    { id: 'collect', text: _t('Соберите {0} серебра для соседей', SILVER_AID), when: s1m,
++      dyn: g => _t('Соберите {0} серебра для соседей (серебра: {1} из {2})', SILVER_AID, g.flags.helpEnough ? SILVER_AID : Math.min(SILVER_AID, Math.floor(g.res.silver)), SILVER_AID),
++      check: g => !!g.flags.helpEnough },
++    // шаг 2: обоз. Появляется, когда серебра набрали; выполнен, когда серебро дошло до соседнего града (карта мира: worldSim → MapState.helped)
++    { id: 'send', text: _t('Отправьте обоз со {0} серебра в соседний град', SILVER_AID), when: g => !!g.flags.helpEnough,
++      dyn: () => { const n = Math.min(SILVER_AID, readMap().silverSent ?? 0); const t = _t('Отправьте обоз со {0} серебра в «{1}»', SILVER_AID, neighborName()); return n > 0 && !readMap().helped ? _t('{0} (дошло: {1} из {2})', t, n, SILVER_AID) : t; },
+       check: () => !!readMap().helped },
+   ],
+ }, {
+@@ -495,6 +502,8 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
+     case 'councilTalk': return councilTalkEvent(g);
+     case 'cityGrows': return cityGrowsEvent(g);
+     case 'famine': return famineEvent(g);
++    case 'famineFarms': return famineFarmsEvent(g);
++    case 'helpEnough': return helpEnoughEvent(g);
+     case 'warehouseTalk': return revertUnansweredWarehouse(g); // новые сохранения этот диалог не хранят (soft); он лежит только в старых
+     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
+   }
+@@ -681,11 +690,42 @@ function cityGrowsEvent(g: Game): GameEvent {
+     }],
+   };
+ }
++/** Серебро для соседей собрано: крестьянин говорит, что столько хватит, и что пора слать обоз в соседний град */
++function helpEnoughEvent(g: Game): GameEvent {
++  const from = settlementName('s1') ?? _t('Первый Град'), to = neighborName();
++  return {
++    id: 'helpEnough', title: _t('Серебра довольно'), icon: '🪙', kind: 'good', who: 'peasant',
++    text: _t('Гляньте-ка, люд честной: {0} монет в казне! Столько соседям будет в самый раз — и откупиться от разбойников на первое время, и дружину снарядить. Надобно теперь снарядить обоз и отправить его в «{1}».', SILVER_AID, to),
++    options: [
++      {
++        label: _t('Отправим обоз'),
++        sub: _t('Окно «Земли» → «На карту мира» → «Передача»: отправьте {0} серебра из «{1}» в «{2}». Обоз выедет в конце года.', SILVER_AID, from, to),
++        act: () => { g.notify(_t('Новая цель: отправьте обоз со {0} серебра в «{1}»', SILVER_AID, to), 'info', true); if (g.sid && g.started) g.mapPrompt = true; g.emit(); },
++      },
++      { label: _t('Позже'), sub: _t('Серебро никуда не денется. Задание ждёт в дневнике на карте земель.'), act: () => g.notify(_t('Задание остаётся в дневнике: отправить серебро соседям.'), 'info') },
++    ],
++  };
++}
++/** Дневник на карте земель: с начала миссии там висит задание «отправить 100 серебра из первого града во второй, чтобы соседи справились с разбойниками» */
++const HELP_JOURNAL = 'helpNeighbors:s1';
++function addHelpJournal(g: Game) {
++  addJournal({
++    id: HELP_JOURNAL, sid: 's1', kind: 'quest', who: 'peasant', year: g.year,
++    title: _t('Отправьте {0} серебра в «{city2}»', SILVER_AID),
++    said: _t('Соседям одним с разбойниками не сладить. Соберём серебра — откупятся они на первое время да дружину снарядят. Подсобим им, люди добрые!'),
++    meaning: _t('Соберите в граде «{city}» {0} серебра (его приносит торговля на рынке) и отправьте обозом в «{city2}», чтобы соседи справились с разбойниками. На карте земель нажмите «Передача», выберите, откуда и куда, положите в обоз серебро и закончите год: обоз выедет в конце года.', SILVER_AID),
++  });
++}
++
+ function updateFirstCity(g: Game, dt: number) {
+   const f = g.flags; f._s1T = (f._s1T ?? 0) + dt;
+   if (f._s1T < 0.5) return;
+   f._s1T = 0;
+   if (!f.s1Mission || !g.started || g.over) return;
++  if (!f.helpJournal) { f.helpJournal = true; addHelpJournal(g); } // задание в дневнике карты земель
++  // серебра накопилось (или соседям уже помогли — сохранение другой версии): запоминаем навсегда, даже если потом серебро потратят
++  if (!f.helpEnough && (g.res.silver >= SILVER_AID || readMap().helped)) { f.helpEnough = true; if (readMap().helped) f.helpEnoughTalk = true; }
++  if (readMap().helped && !f.helpJournalClosed) { f.helpJournalClosed = true; closeJournal(HELP_JOURNAL, _t('Серебро доставлено'), g.year); }
+   if (f.s1Done && f.s1HelpDone === undefined) f.s1HelpDone = true; // сохранение прежней версии: «помощь соседям» входила в первый этап — раз он пройден, соседям уже помогли (сообщение второй раз не нужно)
+   let fresh = 0;
+   g.objectives.forEach((st, si) => st.items.forEach((it, k) => {
+@@ -703,11 +743,15 @@ function updateFirstCity(g: Game, dt: number) {
+     if (core && !f.s1Done) { f.s1Done = true; f.s1HelpDone ??= false; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); }
+     if (help && !f.s1HelpDone) { f.s1HelpDone = true; g.notify(_t('Задание выполнено: серебро доставлено соседям!'), 'good', true); }
+   }
++  // серебра набрали: крестьянин говорит, что столько хватит и нужно отправить обоз в соседний град (один раз, когда никто другой не говорит)
++  if (f.helpEnough && !f.helpEnoughTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.helpEnoughTalk = true; g0 = g; pushEvent(g, helpEnoughEvent(g)); }
+   // рынок есть, торговец нанят, жителей 20: крестьянин говорит, что град растёт (один раз), когда никто больше не говорит — открываются усадьбы и квест про них
+   if (core && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
+ }
+ 
+-/* ---------- голод: «без помощи соседей мы все умрём» ---------- */
++/* ---------- голод: «без еды нам не выжить» ---------- */
++/** Что говорит крестьянин, зависит от времени года. Осенью и зимой запасать еду уже поздно — остаётся просить помощи у соседей (famineEvent).
++ *  Весной и летом ещё можно успеть вырастить хлеб: крестьянин говорит, что зиму мы не переживём, и зовёт строить фермы (famineFarmsEvent). */
+ function famineEvent(g: Game): GameEvent {
+   return {
+     id: 'famine', title: _t('Голод!'), icon: '🌾', kind: 'bad', who: 'peasant',
+@@ -718,12 +762,27 @@ function famineEvent(g: Game): GameEvent {
+     ],
+   };
+ }
++function famineFarmsEvent(g: Game): GameEvent {
++  return {
++    id: 'famineFarms', title: _t('Зиму не пережить'), icon: '🌾', kind: 'bad', who: 'peasant',
++    text: _t('Худо дело, люд честной! Еды у нас мало, а ртов много. Коли так пойдёт, зиму нам не пережить: зимой поля встанут, а есть мы станем куда больше. Надобно больше еды! Давайте строить фермы, пока земля родит.'),
++    options: [{
++      label: _t('Построим фермы'),
++      sub: _t('Поставьте больше ферм и назначьте на них земледельцев: летом поля дают больше всего еды.'),
++      act: () => {
++        if (g.isUnlocked('farm')) (g.flags.hl ??= {}).farm = true; // ферма подсвечена в меню строительства
++        g.notify(_t('Новая цель: стройте фермы — к зиме нужно больше еды'), 'info', true); g.emit();
++      },
++    }],
++  };
++}
+ /** есть ли у кого просить помощи: соседний град основан и у него есть чем поделиться */
+ function neighborHasFood(g: Game): boolean {
+   return !!g.sid && neighbors(g.sid).some(n => (readVState(n)?.res.food ?? 0) >= 30);
+ }
+ /** Раз в несколько секунд прикидываем: если оставить град как есть — доживут ли люди до того, как хозяйство оправится? Если почти все крестьяне вымрут
+- *  (расчёт тот же, что на карте земель), а еды уже в обрез — крестьянин говорит, что нужна помощь соседей. Снова напомнит, только когда беда минует и вернётся. */
++ *  (расчёт тот же, что на карте земель), крестьянин бьёт тревогу. Осенью и зимой (и когда еды уже в обрез) — просит помощи соседей; весной и летом —
++ *  говорит, что зиму не пережить, и зовёт строить фермы. Каждая речь звучит один раз за беду: снова — только когда беда минует и вернётся. */
+ function checkFamine(g: Game, dt: number) {
+   if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
+   const f = g.flags; f._fmT = (f._fmT ?? 0) + dt;
+@@ -731,9 +790,15 @@ function checkFamine(g: Game, dt: number) {
+   f._fmT = 0;
+   if (g.ecoHist.length < 90 || g.time < 480) return; // первые минуты игры хозяйство только налаживается, а прогноз ещё сырой: тревогу не бьём
+   const o = liveOutlook(g);
+-  if (!o.doomed) { f._fmOk = (f._fmOk ?? 0) + 4; if (f._fmOk >= 60) f.famineSent = false; return; }
++  if (!o.doomed) { f._fmOk = (f._fmOk ?? 0) + 4; if (f._fmOk >= 60) { f.famineSent = false; f.famineFarmsSent = false; } return; }
+   f._fmOk = 0;
+-  const scarce = g.res.food <= Math.max(25, g.foodUse * DAY_LEN * 2); // еды осталось меньше чем на двое суток (или голод уже начался)
+-  if (f.famineSent || !scarce || g.cut?.active || g.events.some(e => e.who) || !neighborHasFood(g)) return;
+-  f.famineSent = true; g0 = g; pushEvent(g, famineEvent(g));
++  if (g.cut?.active || g.events.some(e => e.who)) return;
++  if (g.season >= 2) { // осень, зима: хлеб уже не вырастить — помощь соседей
++    const scarce = g.res.food <= Math.max(25, g.foodUse * DAY_LEN * 2); // еды осталось меньше чем на двое суток (или голод уже начался)
++    if (f.famineSent || !scarce || !neighborHasFood(g)) return;
++    f.famineSent = true; g0 = g; pushEvent(g, famineEvent(g));
++  } else { // весна, лето: ещё можно успеть — стройте фермы
++    if (f.famineFarmsSent) return;
++    f.famineFarmsSent = true; g0 = g; pushEvent(g, famineFarmsEvent(g));
++  }
+ }
+diff --git a/src/game/worldSim.ts b/src/game/worldSim.ts
+index 31a12ef..a7a266c 100644
+--- a/src/game/worldSim.ts
++++ b/src/game/worldSim.ts
+@@ -18,6 +18,7 @@
+ import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
+ import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, readMap, writeMap, yearOf, type MapState } from './mapState';
+ import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
++import { closeJournal } from './journal';
+ import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
+ import { _t } from '../i18n';
+ 
+@@ -487,7 +488,9 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
+         // серебро для соседнего града (первая задача первого города): когда дошло 100 — «помощь соседям» оказана, а на карте крестьянин скажет спасибо
+         if (c.to === 's2' && (got.res.silver ?? 0) > 0) {
+           const m0 = readMap(), sent = (m0.silverSent ?? 0) + (got.res.silver ?? 0);
+-          writeMap(!m0.helped && sent >= SILVER_AID ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
++          const done = !m0.helped && sent >= SILVER_AID;
++          writeMap(done ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
++          if (done) closeJournal('helpNeighbors:s1', _t('Серебро доставлено'), yearOf(to)); // задание «отправить серебро соседям» уходит в архив дневника
+         }
+         if (left.note) mv.note = left.note;
+         if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
+diff --git a/src/locales/en.json b/src/locales/en.json
+index 5d2b6d7..fd0af8b 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1768,5 +1768,29 @@
+  "Весть из соседнего града": "News from the neighboring town",
+  "Добре, добре! Сего серебра нам станет и откупиться на первое время, и дружину снабдить. Благодарствуем, братие!": "Good, good! This silver will be enough both to buy them off for now and to supply our warband. We thank you, brethren!",
+  "Славно": "Splendid",
+- "Гонец": "Messenger"
++ "Гонец": "Messenger",
++ "Соберите {0} серебра для соседей": "Collect {0} silver for our neighbours",
++ "Соберите {0} серебра для соседей (серебра: {1} из {2})": "Collect {0} silver for our neighbours (silver: {1} of {2})",
++ "Отправьте обоз со {0} серебра в соседний град": "Send a convoy with {0} silver to the neighbouring town",
++ "Отправьте обоз со {0} серебра в «{1}»": "Send a convoy with {0} silver to “{1}”",
++ "{0} (дошло: {1} из {2})": "{0} (delivered: {1} of {2})",
++ "Серебра довольно": "Silver enough",
++ "Гляньте-ка, люд честной: {0} монет в казне! Столько соседям будет в самый раз — и откупиться от разбойников на первое время, и дружину снарядить. Надобно теперь снарядить обоз и отправить его в «{1}».": "Look here, good folk: {0} coins in the treasury! That is just enough for our neighbours — to buy off the bandits for a while and to equip a warband. Now we must ready a convoy and send it to “{1}”.",
++ "Отправим обоз": "Send the convoy",
++ "Окно «Земли» → «На карту мира» → «Передача»: отправьте {0} серебра из «{1}» в «{2}». Обоз выедет в конце года.": "Lands window → “To the world map” → “Transfer”: send {0} silver from “{1}” to “{2}”. The convoy leaves at the end of the year.",
++ "Новая цель: отправьте обоз со {0} серебра в «{1}»": "New goal: send a convoy with {0} silver to “{1}”",
++ "Позже": "Later",
++ "Серебро никуда не денется. Задание ждёт в дневнике на карте земель.": "The silver is not going anywhere. The task waits in the journal on the world map.",
++ "Задание остаётся в дневнике: отправить серебро соседям.": "The task stays in the journal: send silver to our neighbours.",
++ "Задание": "Task",
++ "Отправьте {0} серебра в «{city2}»": "Send {0} silver to “{city2}”",
++ "Соседям одним с разбойниками не сладить. Соберём серебра — откупятся они на первое время да дружину снарядят. Подсобим им, люди добрые!": "Our neighbours cannot handle the bandits alone. Let us gather silver — they will buy them off for a while and equip a warband. Let us lend them a hand, good people!",
++ "Соберите в граде «{city}» {0} серебра (его приносит торговля на рынке) и отправьте обозом в «{city2}», чтобы соседи справились с разбойниками. На карте земель нажмите «Передача», выберите, откуда и куда, положите в обоз серебро и закончите год: обоз выедет в конце года.": "Collect {0} silver in “{city}” (trade at the market brings it in) and send it by convoy to “{city2}” so our neighbours can deal with the bandits. On the world map press “Transfer”, choose where from and where to, load the silver into the convoy and end the year: the convoy leaves at the end of the year.",
++ "Серебро доставлено": "Silver delivered",
++ "Зиму не пережить": "We will not survive the winter",
++ "Худо дело, люд честной! Еды у нас мало, а ртов много. Коли так пойдёт, зиму нам не пережить: зимой поля встанут, а есть мы станем куда больше. Надобно больше еды! Давайте строить фермы, пока земля родит.": "Bad news, good folk! We have little food and many mouths. If this goes on, we will not survive the winter: the fields will stand idle, and we will eat far more. We need more food! Let us build farms while the earth still bears.",
++ "Построим фермы": "Let us build farms",
++ "Поставьте больше ферм и назначьте на них земледельцев: летом поля дают больше всего еды.": "Build more farms and assign farmers to them: the fields give the most food in summer.",
++ "Новая цель: стройте фермы — к зиме нужно больше еды": "New goal: build farms — we need more food before winter",
++ "Перечить мне вздумал, смерд?!": "You dare talk back to me, peasant?!"
+ }
+\ No newline at end of file
+diff --git a/src/ui/CutsceneUI.tsx b/src/ui/CutsceneUI.tsx
+index 224c6e1..55327b7 100644
+--- a/src/ui/CutsceneUI.tsx
++++ b/src/ui/CutsceneUI.tsx
+@@ -7,7 +7,7 @@ import { _t } from '../i18n';
+ /* Интерфейс игровой кат-сцены (game/cutscene.ts): затемнение экрана, реплика с портретом и кнопка «Пропустить».
+    Реплика выглядит так же, как в обучении (ui/TutorialUI.tsx): золотая рамка, портрет, текст печатается по буквам;
+    у разбойников — красная рамка. Дальше — клик или Пробел / Enter. «Живая» реплика (последняя угроза) закрывается сама. */
+-const { woodcutter, woman, bandit } = PORTRAITS;
++const { woodcutter, woman, bandit, ataman } = PORTRAITS;
+ 
+ function CutLine({ g }: { g: Game }) {
+   const c = g.cut!, d = c.dlg!;
+@@ -24,9 +24,10 @@ function CutLine({ g }: { g: Game }) {
+     window.addEventListener('keydown', h, true);
+     return () => window.removeEventListener('keydown', h, true);
+   }, []);
+-  const evil = d.who === 'bandit';
+-  const src = evil ? bandit : d.female ? woman : woodcutter;
+-  const title = evil ? _t('Разбойник') : d.who === 'peasant' ? (d.female ? _t('Крестьянка') : _t('Крестьянин')) : d.female ? _t('Пасечница') : _t('Пасечник');
++  const boss = d.who === 'ataman'; // атаман говорит от лица шайки: свой портрет, титул и имя (Кудеяр)
++  const evil = d.who === 'bandit' || boss;
++  const src = boss ? ataman : evil ? bandit : d.female ? woman : woodcutter;
++  const title = boss ? _t('Атаман') : evil ? _t('Разбойник') : d.who === 'peasant' ? (d.female ? _t('Крестьянка') : _t('Крестьянин')) : d.female ? _t('Пасечница') : _t('Пасечник');
+   return (
+     <div className="absolute inset-x-0 bottom-0 flex justify-center pb-5 px-3 pointer-events-auto" style={{ zIndex: 80 }} onClick={next}>
+       <div key={d.i} className={`panel ${evil ? '' : 'panel-gold'} pop-in flex gap-4 items-stretch p-3.5 w-[min(900px,96vw)] cursor-pointer select-none`}
+@@ -37,7 +38,7 @@ function CutLine({ g }: { g: Game }) {
+         <div className="flex-1 min-w-0 flex flex-col">
+           <div className="flex items-baseline gap-2 mb-1.5">
+             <span className="font-title text-[21px] tracking-wide" style={{ color: evil ? '#ff9a8a' : '#f3d27a' }}>{title}</span>
+-            {d.name && !evil && <span className="font-title text-[18px] text-amber-50/95" style={{ textShadow: '0 1px 2px #000' }}>— {d.name}</span>}
++            {d.name && (!evil || boss) && <span className="font-title text-[18px] text-amber-50/95" style={{ textShadow: '0 1px 2px #000' }}>— {d.name}</span>}
+           </div>
+           <div className="text-[17px] leading-relaxed text-amber-50 whitespace-pre-line flex-1" style={{ textShadow: '0 1px 2px #000', minHeight: 62 }}>
+             «{d.text.slice(0, shown)}<span className="opacity-0">{d.text.slice(shown)}</span>{done ? '»' : ''}
+diff --git a/src/ui/worldmap.css b/src/ui/worldmap.css
+index cc49808..d2e6f02 100644
+--- a/src/ui/worldmap.css
++++ b/src/ui/worldmap.css
+@@ -497,7 +497,7 @@
+ .wm-jr-list { overflow-y: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: rgba(232, 194, 106, .4) transparent; }
+ .wm-jr-empty { padding: 14px 6px; font-size: 13.5px; line-height: 1.5; color: #a89f8a; font-style: italic; text-align: center; }
+ .wm-jr-e { padding: 9px 11px 10px; border-radius: 7px; cursor: pointer; background: rgba(255, 255, 255, .035); border: 1px solid rgba(232, 194, 106, .2); border-left: 3px solid #e8c26a; }
+-.wm-jr-e.build { border-left-color: #e8c26a; } .wm-jr-e.threat { border-left-color: #e0584a; } .wm-jr-e.info { border-left-color: #8fd3e6; }
++.wm-jr-e.build { border-left-color: #e8c26a; } .wm-jr-e.threat { border-left-color: #e0584a; } .wm-jr-e.info { border-left-color: #8fd3e6; } .wm-jr-e.quest { border-left-color: #d3dbe6; }
+ .wm-jr-e:hover { background: rgba(255, 255, 255, .06); }
+ .wm-jr-e.done { opacity: .72; border-left-color: #6fae78; }
+ .wm-jr-e header { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em; color: #cdb88a; text-transform: uppercase; }
+diff --git a/src/ui/worldmap/Journal.tsx b/src/ui/worldmap/Journal.tsx
+index b3de4f8..fcc1528 100644
+--- a/src/ui/worldmap/Journal.tsx
++++ b/src/ui/worldmap/Journal.tsx
+@@ -1,5 +1,5 @@
+ import { useEffect, useMemo, useState } from 'react';
+-import { Archive, BookOpen, ChevronDown, Check, Hammer, ScrollText, Swords } from 'lucide-react';
++import { Archive, BookOpen, ChevronDown, Check, Coins, Hammer, ScrollText, Swords } from 'lucide-react';
+ import { KIND_LABEL, WHO_LABEL, type JournalEntry, type JournalKind } from '../../game/journal';
+ import type { Sid } from '../../game/mapState';
+ import { _t } from '../../i18n';
+@@ -13,7 +13,7 @@ import { _t } from '../../i18n';
+    ===================================================================== */
+ const SEEN_KEY = 'veles-journal-seen';
+ const readSeen = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[]; } catch { return []; } };
+-const KIND_ICON: Record<JournalKind, typeof Hammer> = { build: Hammer, threat: Swords, info: ScrollText };
++const KIND_ICON: Record<JournalKind, typeof Hammer> = { build: Hammer, threat: Swords, info: ScrollText, quest: Coins };
+ 
+ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; names: Record<Sid, string>; hide?: boolean }) {
+   const [open, setOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 1100);
+@@ -33,6 +33,8 @@ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; nam
+   }, [open, entries, seen]);
+   const list = tab === 'now' ? now : arch;
+   const city = (e: JournalEntry) => (e.sid ? names[e.sid] : _t('Земли Велеса'));
++  /** в тексте записи {city} — град, где её записали, {city2} — соседний град у рощи (s2) */
++  const fill = (e: JournalEntry, t: string) => t.split('{city}').join(city(e)).split('{city2}').join(names.s2 ?? _t('Град у рощи'));
+   return (
+     <div data-ui className={`wm-ui wm-jr ${open ? 'open' : ''} ${hide ? 'hide' : ''}`}>
+       <button className={`wm-jr-head ${fresh ? 'fresh' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
+@@ -61,9 +63,9 @@ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; nam
+                     <span className="wm-jr-kind">{KIND_LABEL[e.kind]}</span>
+                     <span className="wm-jr-year">{_t('год')} {e.year}</span>
+                   </header>
+-                  <h4>{e.title}</h4>
+-                  <blockquote><span>{WHO_LABEL[e.who]}</span>«{e.said}»</blockquote>
+-                  <p className="wm-jr-mean"><b>{_t('Что это значит')}</b>{e.meaning.replace('{city}', city(e))}</p>
++                  <h4>{fill(e, e.title)}</h4>
++                  <blockquote><span>{WHO_LABEL[e.who]}</span>«{fill(e, e.said)}»</blockquote>
++                  <p className="wm-jr-mean"><b>{_t('Что это значит')}</b>{fill(e, e.meaning)}</p>
+                   {e.done && <footer><Check size={13} /> {e.doneNote ?? _t('Выполнено')}{e.doneYear ? _t(' · год {0}', e.doneYear) : ''}</footer>}
+                 </article>
+               );

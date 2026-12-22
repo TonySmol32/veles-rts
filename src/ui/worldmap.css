@@ -497,7 +497,7 @@
 .wm-jr-list { overflow-y: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: rgba(232, 194, 106, .4) transparent; }
 .wm-jr-empty { padding: 14px 6px; font-size: 13.5px; line-height: 1.5; color: #a89f8a; font-style: italic; text-align: center; }
 .wm-jr-e { padding: 9px 11px 10px; border-radius: 7px; cursor: pointer; background: rgba(255, 255, 255, .035); border: 1px solid rgba(232, 194, 106, .2); border-left: 3px solid #e8c26a; }
-.wm-jr-e.build { border-left-color: #e8c26a; } .wm-jr-e.threat { border-left-color: #e0584a; } .wm-jr-e.info { border-left-color: #8fd3e6; }
+.wm-jr-e.build { border-left-color: #e8c26a; } .wm-jr-e.threat { border-left-color: #e0584a; } .wm-jr-e.info { border-left-color: #8fd3e6; } .wm-jr-e.quest { border-left-color: #d3dbe6; }
 .wm-jr-e:hover { background: rgba(255, 255, 255, .06); }
 .wm-jr-e.done { opacity: .72; border-left-color: #6fae78; }
 .wm-jr-e header { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em; color: #cdb88a; text-transform: uppercase; }

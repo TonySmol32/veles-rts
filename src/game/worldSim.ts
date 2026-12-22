@@ -18,6 +18,7 @@
 import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
 import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
+import { closeJournal } from './journal';
 import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
 import { _t } from '../i18n';
 
@@ -487,7 +488,9 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
         // серебро для соседнего града (первая задача первого города): когда дошло 100 — «помощь соседям» оказана, а на карте крестьянин скажет спасибо
         if (c.to === 's2' && (got.res.silver ?? 0) > 0) {
           const m0 = readMap(), sent = (m0.silverSent ?? 0) + (got.res.silver ?? 0);
-          writeMap(!m0.helped && sent >= SILVER_AID ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
+          const done = !m0.helped && sent >= SILVER_AID;
+          writeMap(done ? { silverSent: sent, helped: true, helpTalk: true } : { silverSent: sent });
+          if (done) closeJournal('helpNeighbors:s1', _t('Серебро доставлено'), yearOf(to)); // задание «отправить серебро соседям» уходит в архив дневника
         }
         if (left.note) mv.note = left.note;
         if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });

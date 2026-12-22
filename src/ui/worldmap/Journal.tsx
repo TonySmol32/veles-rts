@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, BookOpen, ChevronDown, Check, Hammer, ScrollText, Swords } from 'lucide-react';
+import { Archive, BookOpen, ChevronDown, Check, Coins, Hammer, ScrollText, Swords } from 'lucide-react';
 import { KIND_LABEL, WHO_LABEL, type JournalEntry, type JournalKind } from '../../game/journal';
 import type { Sid } from '../../game/mapState';
 import { _t } from '../../i18n';
@@ -13,7 +13,7 @@ import { _t } from '../../i18n';
    ===================================================================== */
 const SEEN_KEY = 'veles-journal-seen';
 const readSeen = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[]; } catch { return []; } };
-const KIND_ICON: Record<JournalKind, typeof Hammer> = { build: Hammer, threat: Swords, info: ScrollText };
+const KIND_ICON: Record<JournalKind, typeof Hammer> = { build: Hammer, threat: Swords, info: ScrollText, quest: Coins };
 
 export function Journal({ entries, names, hide }: { entries: JournalEntry[]; names: Record<Sid, string>; hide?: boolean }) {
   const [open, setOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 1100);
@@ -33,6 +33,8 @@ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; nam
   }, [open, entries, seen]);
   const list = tab === 'now' ? now : arch;
   const city = (e: JournalEntry) => (e.sid ? names[e.sid] : _t('Земли Велеса'));
+  /** в тексте записи {city} — град, где её записали, {city2} — соседний град у рощи (s2) */
+  const fill = (e: JournalEntry, t: string) => t.split('{city}').join(city(e)).split('{city2}').join(names.s2 ?? _t('Град у рощи'));
   return (
     <div data-ui className={`wm-ui wm-jr ${open ? 'open' : ''} ${hide ? 'hide' : ''}`}>
       <button className={`wm-jr-head ${fresh ? 'fresh' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
@@ -61,9 +63,9 @@ export function Journal({ entries, names, hide }: { entries: JournalEntry[]; nam
                     <span className="wm-jr-kind">{KIND_LABEL[e.kind]}</span>
                     <span className="wm-jr-year">{_t('год')} {e.year}</span>
                   </header>
-                  <h4>{e.title}</h4>
-                  <blockquote><span>{WHO_LABEL[e.who]}</span>«{e.said}»</blockquote>
-                  <p className="wm-jr-mean"><b>{_t('Что это значит')}</b>{e.meaning.replace('{city}', city(e))}</p>
+                  <h4>{fill(e, e.title)}</h4>
+                  <blockquote><span>{WHO_LABEL[e.who]}</span>«{fill(e, e.said)}»</blockquote>
+                  <p className="wm-jr-mean"><b>{_t('Что это значит')}</b>{fill(e, e.meaning)}</p>
                   {e.done && <footer><Check size={13} /> {e.doneNote ?? _t('Выполнено')}{e.doneYear ? _t(' · год {0}', e.doneYear) : ''}</footer>}
                 </article>
               );

@@ -16,7 +16,7 @@
 import { GLOBAL_UNLOCKS, readMap, writeMap, yearOf, type Sid } from './mapState';
 import { _t } from '../i18n';
 
-export type JournalKind = 'build' | 'threat' | 'info';
+export type JournalKind = 'build' | 'threat' | 'info' | 'quest';
 export type JournalWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv' | 'messenger' | 'chronicle';
 
 export interface JournalEntry {
@@ -41,7 +41,7 @@ export interface JournalEntry {
 }
 
 export const WHO_LABEL: Record<JournalWho, string> = { peasant: _t('Крестьянин'), peasant2: _t('Крестьянин'), militia: _t('Ополченец'), druzhinnik: _t('Дружинник'), bandit: _t('Посланец разбойников'), leshy: _t('Хозяин Рощи'), volkhv: _t('Волхв'), messenger: _t('Гонец'), chronicle: _t('Летопись') };
-export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть') };
+export const KIND_LABEL: Record<JournalKind, string> = { build: _t('Постройка'), threat: _t('Угроза'), info: _t('Весть'), quest: _t('Задание') };
 
 /** Таблица записей для диалогов сюжета (ключ — GameEvent.id) */
 export interface JournalNote { kind: JournalKind; title: string; meaning: string; build?: string; closeOnPick?: boolean; doneNote?: string }

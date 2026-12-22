@@ -33,12 +33,14 @@ const fireOn = (g: Game) => !!g.flags.fireStarted;
 const apiaryBurning = (g: Game) => g.buildings.some(b => b.type === 'apiary' && !b.dead && b.burning);
 const apiaryWhole = (g: Game) => g.buildings.some(b => b.type === 'apiary' && b.done && !b.dead && !b.burning && !b.repairReq && b.hp >= b.maxHp - 0.5);
 const s1m = (g: Game) => !!g.flags.s1Mission;
+/** как игрок назвал соседний град (град у рощи) */
+function neighborName(): string { return settlementName('s2') ?? _t('Град у рощи'); }
 /** сколько жителей нужно, чтобы Первый Град считался процветающим */
 const S1_POP = 20;
 /** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
 const STORY_VER = 2;
-/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
-const S1_STORY_VER = 4;
+/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца»; 4 — помощь соседям = 100 серебра, «Главный град Велеса» — квест-заглушка ; 5 — «Помощь соседям» разбита на два шага: накопить 100 серебра (счётчик, крестьянин говорит «хватит») → отправить обоз (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
+const S1_STORY_VER = 5;
 
 /* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
@@ -112,8 +114,13 @@ const S1_STAGES: Stage[] = [{
 }, {
   title: _t('Помощь соседям'),
   items: [
-    { id: 'help', text: _t('Соберите на рынке 100 серебра и отправьте их в соседний град'), when: s1m,
-      dyn: () => { const n = Math.min(SILVER_AID, readMap().silverSent ?? 0); return n > 0 && !readMap().helped ? _t('Соберите на рынке 100 серебра и отправьте их в соседний град (дошло: {0} из {1})', n, SILVER_AID) : _t('Соберите на рынке 100 серебра и отправьте их в соседний град'); },
+    // шаг 1: счётчик серебра в казне (серебро собирают торговлей на рынке). Дошло до 100 — крестьянин говорит «этого хватит» (helpEnoughEvent), флаг helpEnough запоминает это навсегда
+    { id: 'collect', text: _t('Соберите {0} серебра для соседей', SILVER_AID), when: s1m,
+      dyn: g => _t('Соберите {0} серебра для соседей (серебра: {1} из {2})', SILVER_AID, g.flags.helpEnough ? SILVER_AID : Math.min(SILVER_AID, Math.floor(g.res.silver)), SILVER_AID),
+      check: g => !!g.flags.helpEnough },
+    // шаг 2: обоз. Появляется, когда серебра набрали; выполнен, когда серебро дошло до соседнего града (карта мира: worldSim → MapState.helped)
+    { id: 'send', text: _t('Отправьте обоз со {0} серебра в соседний град', SILVER_AID), when: g => !!g.flags.helpEnough,
+      dyn: () => { const n = Math.min(SILVER_AID, readMap().silverSent ?? 0); const t = _t('Отправьте обоз со {0} серебра в «{1}»', SILVER_AID, neighborName()); return n > 0 && !readMap().helped ? _t('{0} (дошло: {1} из {2})', t, n, SILVER_AID) : t; },
       check: () => !!readMap().helped },
   ],
 }, {
@@ -495,6 +502,8 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'councilTalk': return councilTalkEvent(g);
     case 'cityGrows': return cityGrowsEvent(g);
     case 'famine': return famineEvent(g);
+    case 'famineFarms': return famineFarmsEvent(g);
+    case 'helpEnough': return helpEnoughEvent(g);
     case 'warehouseTalk': return revertUnansweredWarehouse(g); // новые сохранения этот диалог не хранят (soft); он лежит только в старых
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
@@ -681,11 +690,42 @@ function cityGrowsEvent(g: Game): GameEvent {
     }],
   };
 }
+/** Серебро для соседей собрано: крестьянин говорит, что столько хватит, и что пора слать обоз в соседний град */
+function helpEnoughEvent(g: Game): GameEvent {
+  const from = settlementName('s1') ?? _t('Первый Град'), to = neighborName();
+  return {
+    id: 'helpEnough', title: _t('Серебра довольно'), icon: '🪙', kind: 'good', who: 'peasant',
+    text: _t('Гляньте-ка, люд честной: {0} монет в казне! Столько соседям будет в самый раз — и откупиться от разбойников на первое время, и дружину снарядить. Надобно теперь снарядить обоз и отправить его в «{1}».', SILVER_AID, to),
+    options: [
+      {
+        label: _t('Отправим обоз'),
+        sub: _t('Окно «Земли» → «На карту мира» → «Передача»: отправьте {0} серебра из «{1}» в «{2}». Обоз выедет в конце года.', SILVER_AID, from, to),
+        act: () => { g.notify(_t('Новая цель: отправьте обоз со {0} серебра в «{1}»', SILVER_AID, to), 'info', true); if (g.sid && g.started) g.mapPrompt = true; g.emit(); },
+      },
+      { label: _t('Позже'), sub: _t('Серебро никуда не денется. Задание ждёт в дневнике на карте земель.'), act: () => g.notify(_t('Задание остаётся в дневнике: отправить серебро соседям.'), 'info') },
+    ],
+  };
+}
+/** Дневник на карте земель: с начала миссии там висит задание «отправить 100 серебра из первого града во второй, чтобы соседи справились с разбойниками» */
+const HELP_JOURNAL = 'helpNeighbors:s1';
+function addHelpJournal(g: Game) {
+  addJournal({
+    id: HELP_JOURNAL, sid: 's1', kind: 'quest', who: 'peasant', year: g.year,
+    title: _t('Отправьте {0} серебра в «{city2}»', SILVER_AID),
+    said: _t('Соседям одним с разбойниками не сладить. Соберём серебра — откупятся они на первое время да дружину снарядят. Подсобим им, люди добрые!'),
+    meaning: _t('Соберите в граде «{city}» {0} серебра (его приносит торговля на рынке) и отправьте обозом в «{city2}», чтобы соседи справились с разбойниками. На карте земель нажмите «Передача», выберите, откуда и куда, положите в обоз серебро и закончите год: обоз выедет в конце года.', SILVER_AID),
+  });
+}
+
 function updateFirstCity(g: Game, dt: number) {
   const f = g.flags; f._s1T = (f._s1T ?? 0) + dt;
   if (f._s1T < 0.5) return;
   f._s1T = 0;
   if (!f.s1Mission || !g.started || g.over) return;
+  if (!f.helpJournal) { f.helpJournal = true; addHelpJournal(g); } // задание в дневнике карты земель
+  // серебра накопилось (или соседям уже помогли — сохранение другой версии): запоминаем навсегда, даже если потом серебро потратят
+  if (!f.helpEnough && (g.res.silver >= SILVER_AID || readMap().helped)) { f.helpEnough = true; if (readMap().helped) f.helpEnoughTalk = true; }
+  if (readMap().helped && !f.helpJournalClosed) { f.helpJournalClosed = true; closeJournal(HELP_JOURNAL, _t('Серебро доставлено'), g.year); }
   if (f.s1Done && f.s1HelpDone === undefined) f.s1HelpDone = true; // сохранение прежней версии: «помощь соседям» входила в первый этап — раз он пройден, соседям уже помогли (сообщение второй раз не нужно)
   let fresh = 0;
   g.objectives.forEach((st, si) => st.items.forEach((it, k) => {
@@ -703,11 +743,15 @@ function updateFirstCity(g: Game, dt: number) {
     if (core && !f.s1Done) { f.s1Done = true; f.s1HelpDone ??= false; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); }
     if (help && !f.s1HelpDone) { f.s1HelpDone = true; g.notify(_t('Задание выполнено: серебро доставлено соседям!'), 'good', true); }
   }
+  // серебра набрали: крестьянин говорит, что столько хватит и нужно отправить обоз в соседний град (один раз, когда никто другой не говорит)
+  if (f.helpEnough && !f.helpEnoughTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.helpEnoughTalk = true; g0 = g; pushEvent(g, helpEnoughEvent(g)); }
   // рынок есть, торговец нанят, жителей 20: крестьянин говорит, что град растёт (один раз), когда никто больше не говорит — открываются усадьбы и квест про них
   if (core && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
 }
 
-/* ---------- голод: «без помощи соседей мы все умрём» ---------- */
+/* ---------- голод: «без еды нам не выжить» ---------- */
+/** Что говорит крестьянин, зависит от времени года. Осенью и зимой запасать еду уже поздно — остаётся просить помощи у соседей (famineEvent).
+ *  Весной и летом ещё можно успеть вырастить хлеб: крестьянин говорит, что зиму мы не переживём, и зовёт строить фермы (famineFarmsEvent). */
 function famineEvent(g: Game): GameEvent {
   return {
     id: 'famine', title: _t('Голод!'), icon: '🌾', kind: 'bad', who: 'peasant',
@@ -718,12 +762,27 @@ function famineEvent(g: Game): GameEvent {
     ],
   };
 }
+function famineFarmsEvent(g: Game): GameEvent {
+  return {
+    id: 'famineFarms', title: _t('Зиму не пережить'), icon: '🌾', kind: 'bad', who: 'peasant',
+    text: _t('Худо дело, люд честной! Еды у нас мало, а ртов много. Коли так пойдёт, зиму нам не пережить: зимой поля встанут, а есть мы станем куда больше. Надобно больше еды! Давайте строить фермы, пока земля родит.'),
+    options: [{
+      label: _t('Построим фермы'),
+      sub: _t('Поставьте больше ферм и назначьте на них земледельцев: летом поля дают больше всего еды.'),
+      act: () => {
+        if (g.isUnlocked('farm')) (g.flags.hl ??= {}).farm = true; // ферма подсвечена в меню строительства
+        g.notify(_t('Новая цель: стройте фермы — к зиме нужно больше еды'), 'info', true); g.emit();
+      },
+    }],
+  };
+}
 /** есть ли у кого просить помощи: соседний град основан и у него есть чем поделиться */
 function neighborHasFood(g: Game): boolean {
   return !!g.sid && neighbors(g.sid).some(n => (readVState(n)?.res.food ?? 0) >= 30);
 }
 /** Раз в несколько секунд прикидываем: если оставить град как есть — доживут ли люди до того, как хозяйство оправится? Если почти все крестьяне вымрут
- *  (расчёт тот же, что на карте земель), а еды уже в обрез — крестьянин говорит, что нужна помощь соседей. Снова напомнит, только когда беда минует и вернётся. */
+ *  (расчёт тот же, что на карте земель), крестьянин бьёт тревогу. Осенью и зимой (и когда еды уже в обрез) — просит помощи соседей; весной и летом —
+ *  говорит, что зиму не пережить, и зовёт строить фермы. Каждая речь звучит один раз за беду: снова — только когда беда минует и вернётся. */
 function checkFamine(g: Game, dt: number) {
   if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
   const f = g.flags; f._fmT = (f._fmT ?? 0) + dt;
@@ -731,9 +790,15 @@ function checkFamine(g: Game, dt: number) {
   f._fmT = 0;
   if (g.ecoHist.length < 90 || g.time < 480) return; // первые минуты игры хозяйство только налаживается, а прогноз ещё сырой: тревогу не бьём
   const o = liveOutlook(g);
-  if (!o.doomed) { f._fmOk = (f._fmOk ?? 0) + 4; if (f._fmOk >= 60) f.famineSent = false; return; }
+  if (!o.doomed) { f._fmOk = (f._fmOk ?? 0) + 4; if (f._fmOk >= 60) { f.famineSent = false; f.famineFarmsSent = false; } return; }
   f._fmOk = 0;
-  const scarce = g.res.food <= Math.max(25, g.foodUse * DAY_LEN * 2); // еды осталось меньше чем на двое суток (или голод уже начался)
-  if (f.famineSent || !scarce || g.cut?.active || g.events.some(e => e.who) || !neighborHasFood(g)) return;
-  f.famineSent = true; g0 = g; pushEvent(g, famineEvent(g));
+  if (g.cut?.active || g.events.some(e => e.who)) return;
+  if (g.season >= 2) { // осень, зима: хлеб уже не вырастить — помощь соседей
+    const scarce = g.res.food <= Math.max(25, g.foodUse * DAY_LEN * 2); // еды осталось меньше чем на двое суток (или голод уже начался)
+    if (f.famineSent || !scarce || !neighborHasFood(g)) return;
+    f.famineSent = true; g0 = g; pushEvent(g, famineEvent(g));
+  } else { // весна, лето: ещё можно успеть — стройте фермы
+    if (f.famineFarmsSent) return;
+    f.famineFarmsSent = true; g0 = g; pushEvent(g, famineFarmsEvent(g));
+  }
 }
