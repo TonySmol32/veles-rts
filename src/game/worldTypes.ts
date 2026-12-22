@@ -45,7 +45,7 @@ export interface VState {
   pop: number; army: Record<string, number>; housing: number;
   eco: Eco | null;
   /** дробные доли между шагами расчёта (голод, рождаемость) — не сохраняются; нужны, чтобы небольшой недобор не округлялся в ноль на каждом шаге */
-  carry?: { starve: number; grow: number };
+  carry?: { starve: number; grow: number; /** доля воинов среди умерших (чтобы воины умирали поровну с крестьянами) */ sk?: number };
 }
 
 /** Обоз (ресурсы) и/или дружина (воины), идущие из деревни в деревню */

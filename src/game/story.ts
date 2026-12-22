@@ -30,6 +30,8 @@ const has = (g: Game, t: string, n = 1) => (g.stats.built[t] ?? 0) >= n;
 /** на здании этого типа есть работник (пристань — рыбак, пасека — пасечник) */
 const staffed = (g: Game, t: string) => g.buildings.some(b => b.type === t && b.done && !b.dead && b.workers.some(u => !u.dead));
 const fireOn = (g: Game) => !!g.flags.fireStarted;
+/** пасека, подожжённая разбойниками, сгорела дотла (не успели потушить) — миссия на этом не провалена, а просто заканчивается */
+const apiaryGone = (g: Game) => !!g.flags.apiaryBurned;
 const apiaryBurning = (g: Game) => g.buildings.some(b => b.type === 'apiary' && !b.dead && b.burning);
 const apiaryWhole = (g: Game) => g.buildings.some(b => b.type === 'apiary' && b.done && !b.dead && !b.burning && !b.repairReq && b.hp >= b.maxHp - 0.5);
 const s1m = (g: Game) => !!g.flags.s1Mission;
@@ -57,8 +59,8 @@ const STAGES: Stage[] = [
   {
     title: _t('II. Потушите пожар'),
     items: [
-      { id: 'douse', text: _t('Потушите пожар на пасеке'), when: fireOn, check: g => fireOn(g) && !apiaryBurning(g) },
-      { id: 'repair', text: _t('Почините пасеку'), when: fireOn, check: g => fireOn(g) && !apiaryBurning(g) && apiaryWhole(g) },
+      { id: 'douse', text: _t('Потушите пожар на пасеке'), when: fireOn, dyn: g => apiaryGone(g) ? _t('Пожар не потушен: пасека сгорела до основания') : _t('Потушите пожар на пасеке'), check: g => fireOn(g) && (apiaryGone(g) || !apiaryBurning(g)) },
+      { id: 'repair', text: _t('Почините пасеку'), when: fireOn, dyn: g => apiaryGone(g) ? _t('Пасеку чинить не нужно: от неё ничего не осталось') : _t('Почините пасеку'), check: g => fireOn(g) && (apiaryGone(g) || (!apiaryBurning(g) && apiaryWhole(g))) },
     ],
   },
   {
@@ -554,6 +556,7 @@ export function updateStory(g: Game, dt: number) {
     st.items.forEach((it, k) => {
       const def = STAGES[i].items[k];
       it.vis = !def.when || it.done || def.when(g);
+      if (def.dyn) it.text = def.dyn(g);
       if (!it.done && it.vis && def.check(g)) { it.done = true; fresh++; }
     });
     if (fresh && g.started) { sfx.onQuest(); if (st.items.every(it => it.done)) sfx.onStage(); } // «зачёркивание» задания
@@ -652,7 +655,9 @@ function stoneEvent(g: Game): GameEvent {
 function fireTalkEvent(g: Game): GameEvent {
   return {
     id: 'fireTalk', title: _t('После пожара'), icon: '🔥', kind: 'neutral', who: 'peasant',
-    text: _t('Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.'),
+    text: g.flags.apiaryBurned
+      ? _t('Сожгли пасеку до основания, душегубы — одни головешки остались! Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.')
+      : _t('Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.'),
     options: [{ label: _t('Продолжить'), act: () => pushEvent(g, councilTalkEvent(g)) }],
   };
 }

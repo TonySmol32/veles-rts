@@ -35,6 +35,7 @@ import { IntroCutscene, preloadIntroVideo } from './ui/IntroCutscene';
 import { isDialogOpen } from './ui/dialog';
 import { showFirstCityIntro, syncGlobalUnlocks } from './game/story';
 import { CutsceneLayer } from './ui/CutsceneUI';
+import { ExtinctScreen } from './ui/ExtinctScreen';
 import { _t } from './i18n';
 import './ui/hud.css';
 
@@ -161,6 +162,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
       <Boundary name="Tutorial" {...bp}><TutorialLayer g={g} /></Boundary>
       <Boundary name="Cutscene" {...bp}><CutsceneLayer g={g} /></Boundary>
       {briefing && <Boundary name="StartScreen" variant="screen" {...bp}><StartScreen onStart={startGame} /></Boundary>}
+      {g.extinct && !g.over && <Boundary name="ExtinctScreen" variant="screen" {...bp}><ExtinctScreen g={g} /></Boundary>}
       {g.over && <Boundary name="EndScreen" variant="screen" {...bp}><EndScreen g={g} /></Boundary>}
       {menu && <div className="pointer-events-auto"><Boundary name="Menu" variant="screen" {...bp}><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
         onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}

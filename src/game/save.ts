@@ -73,7 +73,7 @@ const NUM_KEYS = [
 
 /* ---------- ссылки на объекты внутри JSON: юнит {$u}, здание {$b}, дерево {$t}, рудный камень {$n} ---------- */
 /** служебные флаги защиты от сбоев (game.ts) — в сохранение не попадают */
-const TRANSIENT_FLAGS = new Set(['verr', 'vbad']);
+const TRANSIENT_FLAGS = new Set(['verr', 'vbad', 'cutHidden']);
 function enc(v: any, depth = 0, skip?: Set<string>): any {
   if (v === null) return null;
   const t = typeof v;

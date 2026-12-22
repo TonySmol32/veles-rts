@@ -1,4 +1,5 @@
-import { markS2Won } from './mapState';
+import { markS2Won, SETTLEMENTS } from './mapState';
+import { readMeta } from './saveStore';
 import * as THREE from 'three';
 import {
   BASE_BUILDINGS, BDEFS, STORY_LOCKED_ZONES, DAY_LEN, MAPCFG, banditZoneId, leshyZoneId, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
@@ -89,6 +90,8 @@ export class Game {
   hist: Record<Res, number>[] = [];
   housing = 6; pop = 0; free = 0; working = 0; military = 0; foodUse = 0;
   growT = 0; starveT = 0; coldT = 0;
+  /** вся деревня сгинула: не осталось ни одного жителя и воина (окно «Вся деревня сгинула», ui/ExtinctScreen.tsx). Не сохраняется — считается заново по живым юнитам */
+  extinct = false;
   units: Unit[] = []; buildings: Building[] = [];
   villagePaths = new VillagePaths();
   /** пространственная сетка юнитов (перестраивается в начале каждого шага симуляции) */
@@ -833,7 +836,7 @@ export class Game {
     }
   }
   /** pre — юнит уже помечен мёртвым боевой системой (она проиграла анимацию смерти): выполняем остальное — добычу, учёт, уведомления */
-  killUnit(u: Unit, by: Unit | null, pre = false) {
+  killUnit(u: Unit, by: Unit | null, pre = false, quiet = false) {
     if (u.dead && !pre) return;
     u.dead = true; u.state = 'dead'; u.deadT = 0; u.hp = 0; u.killedBy = by; u.target = null; u.path = [];
     sfx.onDeath(u);
@@ -842,7 +845,7 @@ export class Game {
     u.bar.visible = false;
     if (u.team === 'player') {
       this.stats.lost++;
-      this.notify(u.female ? _t('{0} ({1}) погибла', u.name, u.title) : _t('{0} ({1}) погиб', u.name, u.title), 'bad');
+      if (!quiet) this.notify(u.female ? _t('{0} ({1}) погибла', u.name, u.title) : _t('{0} ({1}) погиб', u.name, u.title), 'bad');
       return;
     }
     this.stats.kills[u.kind] = (this.stats.kills[u.kind] ?? 0) + 1;
@@ -901,7 +904,12 @@ export class Game {
     this.scene.remove(b.group);
     this.buildings = this.buildings.filter(x => x !== b);
     if (this.input.selBuilding === b) this.input.clearSel();
-    if (!voluntary) this.notify(_t('{0} разрушено', b.def.name), 'bad');
+    if (!voluntary) {
+      if (b.type === 'apiary' && this.flags.fireBid === b.id) { // пасека, подожжённая разбойниками в кат-сцене, сгорела дотла: миссия не провалена, она просто заканчивается
+        this.flags.apiaryBurned = true;
+        this.notify(_t('Разбойники сожгли пасеку до основания! Спасать и чинить здесь больше нечего.'), 'bad', true, { x: b.x, z: b.z });
+      } else this.notify(_t('{0} разрушено', b.def.name), 'bad');
+    }
     this.recalcCaps();
     if (b.type === 'townhall') this.finish('lose');
   }
@@ -1292,7 +1300,7 @@ export class Game {
       for (let i = 0; i < zg.length; i++) { const open = zg[i] <= 1 ? 1 : 0; f.visible[i] = open; f.explored[i] = open; }
       f.refresh(force);
       this.zones.forEach((z, i) => { z.explored = i <= 1 ? 1 : 0; });
-      for (const u of this.units) u.group.visible = u.team === 'player' ? !u.flags.inTower : this.cellVisible(u.x, u.z); // враги и павшие видны только на открытой земле: шайка выходит из тумана
+      for (const u of this.units) u.group.visible = u.team === 'player' ? !u.flags.inTower && !u.flags.cutHidden : this.cellVisible(u.x, u.z); // враги и павшие видны только на открытой земле: шайка выходит из тумана
       return;
     }
     f.visible.fill(0);
@@ -1314,7 +1322,7 @@ export class Game {
     this.zones.forEach((z, i) => { z.explored = cnt[i] / Math.max(1, this.world.zoneCells[i].length); });
     // видимость нейтральных/вражеских юнитов
     for (const u of this.units) {
-      if (u.team === 'player') { u.group.visible = !u.flags.inTower; continue; } // часовой на посту скрыт внутри башни
+      if (u.team === 'player') { u.group.visible = !u.flags.inTower && !u.flags.cutHidden; continue; } // часовой на посту скрыт внутри башни
       const vis = this.cellVisible(u.x, u.z);
       u.group.visible = vis || u.dead && vis;
       if (vis && !this.flags['seen_' + u.kind]) { this.flags['seen_' + u.kind] = true; }
@@ -1384,8 +1392,22 @@ export class Game {
     for (const k in out) out[k] = -out[k] / n * 60;
     return { inc, out };
   }
+  /** Нет ни одного юнита — вся деревня сгинула (голод, набеги, холод). Игра встаёт на паузу, показывается окно: восстановить деревню можно только крестьянами из соседних деревень (карта земель → «Отправить людей»). */
+  checkExtinct() {
+    if (this.tut || MAPCFG.sandbox || !this.started || this.over || this.cut?.active || this.disposed) return;
+    const alive = this.units.some(u => !u.dead && u.team === 'player');
+    if (alive) { if (this.extinct) { this.extinct = false; this.emit(); } return; }
+    if (this.extinct) return;
+    // деревня одна (старая партия без карты) или помочь больше некому — это конец
+    const helpers = this.sid ? SETTLEMENTS.filter(s => s !== this.sid && (readMeta(s)?.pop ?? 0) > 0) : [];
+    if (!helpers.length) { this.finish('lose'); return; }
+    this.extinct = true; this.paused = true;
+    this.input?.clearSel?.();
+    this.emit();
+  }
   econTick() {
     const units = this.refreshCounts();
+    this.checkExtinct();
     this.stats.peakPop = Math.max(this.stats.peakPop, this.pop);
     this.recalcCaps();
     // питание
@@ -1402,8 +1424,12 @@ export class Game {
       if (this.starveT === 1) this.notify(_t('Нет еды! Жители голодают!'), 'bad');
       if (this.starveT >= 14) {
         this.starveT = 0;
-        const vs = units.filter(u => u.kind === 'villager'); const v = vs[Math.floor(Math.random() * vs.length)];
-        if (v && this.pop > 1) { this.stats.starved++; this.killUnit(v, null); this.notify(v.female ? _t('{0} умерла от голода', v.name) : _t('{0} умер от голода', v.name), 'bad'); }
+        // голод не щадит никого: умереть может и крестьянин, и воин, и последний житель — деревня способна сгинуть целиком
+        const v = units[Math.floor(Math.random() * units.length)];
+        if (v) {
+          this.stats.starved++; this.killUnit(v, null, false, true);
+          this.notify(v.isSoldier ? (v.female ? _t('Воин {0} умерла от голода', v.name) : _t('Воин {0} умер от голода', v.name)) : (v.female ? _t('{0} умерла от голода', v.name) : _t('{0} умер от голода', v.name)), 'bad');
+        }
       }
     } else this.starveT = 0;
     // серебро: содержание дружины
@@ -1416,7 +1442,7 @@ export class Game {
       if (this.coldT === 1) this.notify(_t('Нет дров! Люди мёрзнут, добыча падает'), 'bad');
     } else this.coldT = 0;
     // рост населения
-    const canGrow = !this.tut && this.pop < this.housing && this.res.food >= 15;
+    const canGrow = !this.tut && this.pop < this.housing && this.res.food >= 15 && this.free + this.working > 0; // родиться некому, если не осталось ни одного крестьянина
     if (canGrow) {
       this.growT += this.seasonMul('grow');
       if (this.growT >= 26) {
@@ -1829,7 +1855,7 @@ export class Game {
     _tv.subVectors(this.sun.position, this.sun.target.position);
     const shReach = this.sun.castShadow ? Math.min(4, Math.hypot(_tv.x, _tv.z) / Math.max(0.12, _tv.y)) : 0;
     for (const u of this.units) {
-     if (u.flags.vbad) { u.group.visible = false; continue; } // анимация юнита ломалась 10 раз — модель скрыта
+     if (u.flags.vbad || u.flags.cutHidden) { u.group.visible = false; u.bar.visible = false; continue; } // анимация юнита ломалась 10 раз — модель скрыта
      try { // сбой одной модели не должен ронять весь кадр
       // положение для отрисовки: при фиксированном шаге — между состоянием до и после последнего шага; телепорт (> 3 ед. за шаг) не «растягиваем»
       let rx = u.x, ry = u.y, rz = u.z, rr = u.rot;

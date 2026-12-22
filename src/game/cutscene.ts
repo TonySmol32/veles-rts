@@ -57,6 +57,8 @@ export class Cutscene {
   private speaker: Unit | null = null;
   private strikers: Unit[] = [];
   private paid = false;
+  /** наши воины, спрятанные на время сцены: в кадре с беззащитными селянами им не место (иначе непонятно, почему они не защищают людей) */
+  private hidden: Unit[] = [];
   private bandits: Unit[] = [];
   /** атаман шайки (сцена «Дань»): он говорит за разбойников и сам бьёт крестьянина */
   private lead: Unit | null = null;
@@ -139,6 +141,24 @@ export class Cutscene {
   private makeActor(u: Unit) {
     u.order = { type: 'none' }; u.maxHp = u.hp = 999;
     u.flags.scripted = true; u.flags.immortal = true; u.flags.noBar = true; u.flags.cutscene = true; u.bar.visible = false;
+  }
+
+  /** Поставить юнита ровно в точку (без пути): положение, высота, модель */
+  private put(u: Unit, p: P2) {
+    const g = this.g;
+    u.x = p.x; u.z = p.z; u.y = Math.max(0, g.world.heightAt(p.x, p.z)); u.path = []; u.pi = 0;
+    u.group.position.set(u.x, u.y, u.z);
+  }
+  /** Наши воины уходят из кадра на всё время сцены (прячем модели — их положение и приказы не трогаем) */
+  private hideArmy() {
+    for (const u of this.g.units) {
+      if (u.dead || u.team !== 'player' || !(u.isSoldier || u.prof === 'warrior')) continue;
+      u.flags.cutHidden = true; u.group.visible = false; u.bar.visible = false; this.hidden.push(u);
+    }
+  }
+  private showArmy() {
+    for (const u of this.hidden) { u.flags.cutHidden = false; if (!u.dead) u.group.visible = true; }
+    this.hidden = [];
   }
 
   advance() { const cb = this.advanceCb; if (cb) { this.advanceCb = null; cb(); } }
@@ -263,8 +283,8 @@ export class Cutscene {
   private tributeSpots(pl: Plan): { lead: P2; others: P2[] } {
     const K = pl.keeper, a = pl.a;
     return {
-      lead: dir(K, a, 4.2),
-      others: [dir(K, a - 0.62, 4.9), dir(K, a - 0.32, 4.5), dir(K, a + 0.32, 4.5), dir(K, a + 0.62, 4.9)],
+      lead: dir(K, a, 2.9), // атаман стоит почти вплотную к тому, с кем говорит и кого потом ударит
+      others: [dir(K, a - 0.62, 4.7), dir(K, a - 0.32, 4.3), dir(K, a + 0.32, 4.3), dir(K, a + 0.62, 4.7)],
     };
   }
 
@@ -278,7 +298,7 @@ export class Cutscene {
     await this.fadeTo(0, 1800);
     await this.wait(1.0);
     const pl = this.plan!, sp = this.speaker, lead = this.lead!;
-    const talk = dir(pl.keeper, pl.a, 1.7);
+    const talk = dir(pl.keeper, pl.a, 1.5);
     const sp4 = this.tributeSpots(pl);
     // 1. шайка входит в град и встаёт перед жителями. Дома на пути обходят; кто не дошёл — окажется на своём месте (иначе сцена могла бы зависнуть)
     this.bandits.forEach((u, i) => { u.flags.scriptState = null; this.goTo(u, u === lead ? sp4.lead : sp4.others[i]); });
@@ -292,13 +312,14 @@ export class Cutscene {
       { who: 'ataman', text: _t('Здорово, мужички! Срок вышел — мы пришли за данью.') },
       { who: 'ataman', text: _t('Слыхали мы, серебро у вас нынче завелось. Ну-ка, выкладывайте, да поживее!') },
     ]);
-    // 3. один из крестьян выходит вперёд и отдаёт то, что у жителей есть
+    // 3. один из крестьян выходит вперёд (прямо к атаману) и отдаёт то, что у жителей есть
     if (sp && !sp.dead && !this.skipped) {
       sp.flags.hold = false; sp.flags.fleeing = false;
       orderMove(g, sp, talk.x, talk.z, true);
       await this.wait(0.3);
       await this.until(() => !sp.path.length, 8);
       sp.path = []; sp.state = 'idle'; sp.flags.hold = true;
+      if (dist(sp.x, sp.z, talk.x, talk.z) > 1.5) this.put(sp, this.spot(talk)); // не дошёл (дома на пути) — оказывается на месте
       sp.rot = Math.atan2(lead.x - sp.x, lead.z - sp.z); sp.pr = sp.rr = sp.rot;
     }
     await this.say([{ who: 'peasant', text: _t('Не гневайтесь, люди добрые. Вот, берите — всё, что мы смогли собрать миром: тридцать монет.') }]);
@@ -309,13 +330,18 @@ export class Cutscene {
       { who: 'peasant', text: _t('Помилуйте… Нам ведь тоже надобно на что-то жить. Мы здесь и сами едва концы с концами сводим.') },
       { who: 'ataman', text: _t('Перечить мне вздумал, смерд?!') },
     ]);
-    // 4. атаман сам подходит к крестьянину и бьёт — тот отлетает
+    // 4. атаман сам подходит к крестьянину и бьёт — тот отлетает. Крестьянин, которого бьют, ВСЕГДА рядом с атаманом: если кто-то не дошёл, его ставим вплотную
     if (sp && !sp.dead && !this.skipped) {
       sp.hp = 1;
-      this.goTo(lead, dir(talk, pl.a, 1.6));
+      this.goTo(lead, dir(sp, pl.a, 1.25));
       await this.march(8);
       lead.path = []; lead.state = 'idle';
+      if (dist(lead.x, lead.z, sp.x, sp.z) > 2.0) {
+        const p = this.spot(dir(lead, pl.a + Math.PI, 1.25));
+        this.put(sp, dist(lead.x, lead.z, p.x, p.z) < 2.0 ? p : dir(lead, pl.a + Math.PI, 1.2));
+      }
       lead.rot = Math.atan2(sp.x - lead.x, sp.z - lead.z); lead.pr = lead.rr = lead.rot;
+      sp.rot = Math.atan2(lead.x - sp.x, lead.z - sp.z); sp.pr = sp.rr = sp.rot;
       this.strikers = [lead];
       lead.flags.scriptState = 'attack';
       await this.until(() => sp.dead, 7);
@@ -381,6 +407,7 @@ export class Cutscene {
   private finishTribute() {
     const g = this.g, th = g.townhall;
     try {
+      this.showArmy();
       this.strikers = [];
       this.payTribute();
       const sp = this.speaker;
@@ -413,6 +440,7 @@ export class Cutscene {
     g.input.clearSel(); g.input.cancelPlacing();
     this.cine = true; this.fade = 0;
     for (const u of g.units) if (!u.dead && u.team === 'player') { u.flags.hold = true; u.path = []; u.state = 'idle'; }
+    this.hideArmy();
     g.emit();
   }
 
@@ -487,6 +515,7 @@ export class Cutscene {
   private finish() {
     const g = this.g, ap = this.apiary;
     try {
+      this.showArmy();
       for (const u of this.bandits) if (!u.dead) {
         u.flags.retired = true; u.dead = true; u.state = 'dead'; u.hp = 0; u.path = []; u.target = null; u.order = { type: 'none' };
         try { u.bar.visible = false; g.scene.remove(u.group); u.dispose(); } catch { /* ignore */ }

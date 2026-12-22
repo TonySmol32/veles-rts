@@ -1792,5 +1792,16 @@
  "Построим фермы": "Let us build farms",
  "Поставьте больше ферм и назначьте на них земледельцев: летом поля дают больше всего еды.": "Build more farms and assign farmers to them: the fields give the most food in summer.",
  "Новая цель: стройте фермы — к зиме нужно больше еды": "New goal: build farms — we need more food before winter",
- "Перечить мне вздумал, смерд?!": "You dare talk back to me, peasant?!"
+ "Перечить мне вздумал, смерд?!": "You dare talk back to me, peasant?!",
+ "Воин {0} умерла от голода": "Warrior {0} died of hunger",
+ "Воин {0} умер от голода": "Warrior {0} died of hunger",
+ "Вся деревня сгинула! Чтобы её восстановить, пришлите крестьян из соседних деревень.": "The whole village has perished! To restore it, send peasants from the neighboring villages.",
+ "Вся деревня сгинула. Чтобы восстановить её, пришлите крестьян из соседних деревень (кнопка «Отправить людей» в соседнем граде).": "The whole village has perished. To restore it, send peasants from the neighboring villages (the \"Send people\" button in the neighboring city).",
+ "Вся деревня сгинула": "The whole village has perished",
+ "Не осталось ни одного жителя и ни одного воина: избы пусты, очаги погасли. Чтобы возродить деревню, нужно прислать крестьян из соседних деревень.": "Not a single villager or warrior is left: the huts are empty and the hearths have gone cold. To revive the village, you must send peasants from the neighboring villages.",
+ "Выйдите на карту земель, откройте соседний град и нажмите «Отправить людей». Крестьяне придут в конце года.": "Go to the world map, open a neighboring city and press \"Send people\". The peasants will arrive at the end of the year.",
+ "Разбойники сожгли пасеку до основания! Спасать и чинить здесь больше нечего.": "The bandits burned the apiary to the ground! There is nothing left to save or repair.",
+ "Пожар не потушен: пасека сгорела до основания": "The fire was not put out: the apiary burned to the ground",
+ "Пасеку чинить не нужно: от неё ничего не осталось": "No need to repair the apiary: nothing is left of it",
+ "Сожгли пасеку до основания, душегубы — одни головешки остались! Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.": "They burned the apiary to the ground, the cutthroats — only charred logs are left! We have to figure out what to do next. With these bandits around, there will be no life for us here."
 }

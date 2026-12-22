@@ -195,7 +195,8 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
                 <div><span>{_t('Построек')}</span><b>{meta?.buildings ?? '—'}</b><i>{meta ? _t('земель: {0}', meta.zones) : ''}</i></div>
               </div>
             ) : <p className="wm-lead">{_t('Град ещё не основан.')}</p>}
-            {view?.doom && <div className="wm-warn strong" style={{ marginBottom: 8 }}>🌾 {_t('Беда: без помощи соседей все жители умрут от голода раньше, чем град оправится. Отправьте сюда обоз с едой!')}</div>}
+            {view?.extinct && <div className="wm-warn strong" style={{ marginBottom: 8 }}>☠ {_t('Вся деревня сгинула. Чтобы восстановить её, пришлите крестьян из соседних деревень (кнопка «Отправить людей» в соседнем граде).')}</div>}
+            {view?.doom && !view.extinct && <div className="wm-warn strong" style={{ marginBottom: 8 }}>🌾 {_t('Беда: без помощи соседей все жители умрут от голода раньше, чем град оправится. Отправьте сюда обоз с едой!')}</div>}
             {place.hint && <div className="wv-hint">{place.hint}</div>}
             {mine.length > 0 && <>
               <h3 className="wm-h3">{_t('Обозы и дружины в пути')}</h3>

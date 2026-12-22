@@ -54,11 +54,13 @@ const cloneState = (v: VState): VState => ({ ...v, res: cloneBag(v.res), cap: cl
 export interface SimOut {
   gain: ResBag; spend: ResBag; wasted: ResBag;
   births: number; deaths: number;
+  /** из умерших — воины, по видам (остальные — крестьяне): голод не щадит и дружину */
+  lostArmy: Record<string, number>;
   /** сколько природного ресурса взято с земель */
   taken: Record<NatRes, number>;
   starved: boolean; cold: boolean;
 }
-const newOut = (): SimOut => ({ gain: zeroBag(), spend: zeroBag(), wasted: zeroBag(), births: 0, deaths: 0, taken: { wood: 0, stone: 0, iron: 0 }, starved: false, cold: false });
+const newOut = (): SimOut => ({ gain: zeroBag(), spend: zeroBag(), wasted: zeroBag(), births: 0, deaths: 0, lostArmy: {}, taken: { wood: 0, stone: 0, iron: 0 }, starved: false, cold: false });
 /** шаг расчёта, с: одни игровые сутки */
 export const SIM_STEP = DAY_LEN;
 /** в игре голодающий умирает раз в 14 секунд (game.econTick: starveT) */
@@ -80,7 +82,7 @@ function step(v: VState, t: number, secs: number, out: SimOut): void {
   const eco = v.eco; if (!eco || secs <= 0) return;
   const season = ((Math.floor(t / SEASON_LEN + 1e-9) % 4) + 4) % 4;
   const heads = v.pop, soldiers = Math.min(heads, armyTotal(v.army)), villagers = Math.max(0, heads - soldiers);
-  const carry = (v.carry ??= { starve: 0, grow: 0 });
+  const carry = (v.carry ??= { starve: 0, grow: 0, sk: 0 });
   const eatRate = eco.eatHead * seasonMulOf('eat', season);   // еды на одного жителя в секунду
   const eatChunk = eatRate * secs;                              // … за этот шаг
   const pos = zeroBag(), neg = zeroBag();
@@ -91,6 +93,8 @@ function step(v: VState, t: number, secs: number, out: SimOut): void {
       if (q >= 0) pos[r.id] += q; else neg[r.id] -= q;
     }
   }
+  // без крестьян работать некому: деревня, где остались одни воины (или никого), ничего не добывает
+  if (villagers <= 0) for (const r of RES_LIST) pos[r.id] = 0;
   // природные запасы: нельзя добыть больше, чем осталось на землях
   for (const n of NAT_RES) {
     const left = Math.max(0, eco.reserve[n] ?? 0);
@@ -110,19 +114,32 @@ function step(v: VState, t: number, secs: number, out: SimOut): void {
     v.res[id] = end;
     out.gain[id] += pos[id]; out.spend[id] += Math.min(neg[id], before + pos[id]);
   }
-  // голод: в игре при нуле еды раз в 14 с умирает один житель; здесь — столько, сколько нужно, чтобы остальным хватило (каждый ушедший
-  // «экономит» половину шага еды), но не больше, чем успело бы умереть за этот шаг, и не больше 40 % работников
+  // голод: в игре при нуле еды раз в 14 с умирает один житель — любой: крестьянин или воин, и даже последний (деревня может сгинуть целиком).
+  // Здесь — столько, сколько нужно, чтобы остальным хватило (каждый ушедший «экономит» половину шага еды), но не больше, чем успело бы умереть за этот шаг, и не больше 40 % людей
   let starving = false;
-  if (foodShort > eatChunk * heads * 0.02 && eatChunk > 0) { // нехватка меньше 2 % суточной нормы — это округление, а не голод
+  if (heads > 0 && foodShort > eatChunk * heads * 0.02 && eatChunk > 0) { // нехватка меньше 2 % суточной нормы — это округление, а не голод
     starving = true; out.starved = true;
     carry.starve += foodShort / (eatChunk * 0.5);
-    const max = Math.min(Math.max(0, villagers - 1), Math.ceil(villagers * 0.4), Math.ceil(secs / STARVE_SECS));
+    const max = Math.min(heads, Math.ceil(heads * 0.4), Math.ceil(secs / STARVE_SECS));
     const want = Math.floor(carry.starve + 1e-9), dead = Math.min(max, want);
-    if (dead > 0) { v.pop -= dead; out.deaths += dead; }
+    if (dead > 0) {
+      // кто умирает: поровну по долям (воинов столько же процентов, сколько их в деревне); крестьяне кончились — умирают воины
+      let vl = villagers, sl = soldiers, killed = 0;
+      for (let i = 0; i < dead && vl + sl > 0; i++) {
+        carry.sk = (carry.sk ?? 0) + sl / (vl + sl);
+        if (sl > 0 && (vl <= 0 || carry.sk >= 1 - 1e-9)) {
+          sl--; carry.sk = Math.max(0, carry.sk - 1);
+          const k = Object.keys(v.army).filter(x => v.army[x] > 0).sort((a, b) => v.army[b] - v.army[a])[0];
+          if (k) { v.army[k]--; out.lostArmy[k] = (out.lostArmy[k] ?? 0) + 1; }
+        } else vl--;
+        killed++;
+      }
+      v.pop -= killed; out.deaths += killed;
+    }
     carry.starve = Math.min(1, carry.starve - dead);
   } else carry.starve = 0;
   // рост населения: пока есть жильё, еда на складе и деревня кормит людей и в среднем за год
-  if (eco.growth && !starving && v.pop < v.housing && v.res.food >= 15) {
+  if (eco.growth && !starving && v.pop < v.housing && v.res.food >= 15 && v.pop - armyTotal(v.army) > 0) { // родиться некому, если нет ни одного крестьянина
     carry.grow = Math.min(carry.grow + secs * seasonMulOf('grow', season) / GROW_SECS, 12);
     const byTime = Math.min(Math.floor(carry.grow), v.housing - v.pop);
     if (byTime > 0) {
@@ -187,7 +204,7 @@ export function forecast(v0: VState, fromClock: number): Forecast {
 export interface Outlook {
   /** без помощи извне почти все крестьяне вымрут раньше, чем хозяйство оправится (новые не придут: родиться без еды некому) */
   doomed: boolean;
-  /** наименьшее число крестьян за горизонт расчёта (расчёт не убивает последнего, поэтому «1» значит «вымерли все») */
+  /** наименьшее число крестьян за горизонт расчёта (расчёт может убить и последнего: «0» значит «вымерли все») */
   minVillagers: number;
   deaths: number;
   /** в течение ближайшего года еда кончалась (голод) */
@@ -288,9 +305,16 @@ function killVillagers(d: Doc, n: number): void {
   if (!d.save || n <= 0) return;
   const units: any[] = d.save.units; const vs = units.map((u, i) => ({ u, i })).filter(x => x.u.team === 'player' && x.u.kind === 'villager');
   vs.sort((a, b) => (a.u.prof === 'free' ? 0 : 1) - (b.u.prof === 'free' ? 0 : 1));
-  const kill = new Set(vs.slice(0, Math.min(n, Math.max(0, vs.length - 1))).map(x => x.i));
+  const kill = new Set(vs.slice(0, Math.min(n, vs.length)).map(x => x.i)); // голод не щадит и последнего: деревня может сгинуть целиком
   d.save.units = units.filter((_, i) => !kill.has(i));
 }
+/** воины, умершие от голода: убрать из сохранения по видам */
+function killSoldiers(d: Doc, lost: Record<string, number>): void {
+  if (!d.save) return;
+  for (const k in lost) { const n = lost[k]; if (n > 0) takeSoldiers(d, k, n); }
+}
+/** деревня опустела: в ней не осталось ни крестьян, ни воинов */
+export const isExtinct = (v: { pop: number }) => v.pop <= 0;
 
 /* =====================================================================
    КАРТА: названия, тропы, маршруты
@@ -334,6 +358,8 @@ export interface VillageView {
   /** сколько можно отдать (запас минус уже запланированное) и сколько ещё поместится (вместимость минус то, что едет) */
   give: ResBag; room: ResBag; giveTroops: Record<string, number>; roomPeople: number;
   heads: number; villagers: number;
+  /** вся деревня сгинула: ни крестьян, ни воинов — восстановить её можно, только прислав людей из соседних деревень */
+  extinct: boolean;
 }
 export function viewVillage(sid: Sid, map = readMap()): VillageView | null {
   const v = readVState(sid); if (!v) return null;
@@ -343,7 +369,7 @@ export function viewVillage(sid: Sid, map = readMap()): VillageView | null {
   // крестьяне идут первой строкой; в граде всегда остаётся хотя бы один крестьянин
   const giveTroops: Record<string, number> = { [PEASANT]: Math.max(0, villagers - 1 - (p.outTroops[PEASANT] ?? 0)) };
   for (const k in v.army) if (k !== PEASANT) giveTroops[k] = Math.max(0, v.army[k] - (p.outTroops[k] ?? 0));
-  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), doom: outlook(v, map.clock).doomed, give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers };
+  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), doom: outlook(v, map.clock).doomed, give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers, extinct: isExtinct(v) };
 }
 
 /* =====================================================================
@@ -420,7 +446,7 @@ function advanceDocs(docs: Doc[], map: MapState, fromOf: (sid: Sid) => number, t
     const from = fromOf(d.sid); if (from >= toClock - 1e-6) continue;
     const before = snapOf(d.v), sim = simulate(d.v, from, toClock);
     if (sim.births) addVillagers(d, sim.births);
-    if (sim.deaths) killVillagers(d, sim.deaths);
+    if (sim.deaths) { const sold = Object.values(sim.lostArmy).reduce((a, b) => a + b, 0); killSoldiers(d, sim.lostArmy); killVillagers(d, sim.deaths - sold); }
     const dep = (deplete[d.sid] ??= {});
     for (const n of NAT_RES) if (sim.taken[n] > 0) dep[n] = (dep[n] ?? 0) + sim.taken[n];
     d.dirty = true; res.set(d.sid, { sim, before });
@@ -431,6 +457,7 @@ function advanceDocs(docs: Doc[], map: MapState, fromOf: (sid: Sid) => number, t
 
 const notesOf = (sim: SimOut, d: VState): string[] => {
   const n: string[] = [];
+  if (d.pop <= 0 && sim.deaths > 0) n.push(_t('Вся деревня сгинула! Чтобы её восстановить, пришлите крестьян из соседних деревень.'));
   if (sim.starved) n.push(sim.deaths ? _t('Голод: умерло жителей — {0}.', sim.deaths) : _t('Еды в обрез: жители голодают.'));
   if (sim.cold) n.push(_t('Зимой не хватило дров — люди мёрзли.'));
   const lost = RES_LIST.filter(r => sim.wasted[r.id] > 1).map(r => `${r.name} ${Math.round(sim.wasted[r.id])}`);

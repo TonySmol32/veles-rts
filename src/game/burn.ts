@@ -187,10 +187,8 @@ export class Burn {
       if (b.douseP >= 1) { this.stop(b); continue; }
       // потеря прочности — медленно; чем сильнее потушено, тем слабее горит
       b.hp -= burnRate(b) * dt * (1 - b.douseP * 0.8);
-      // сюжетный пожар (cutscene.ts): подожжённая разбойниками пасека не сгорает дотла — её можно потушить и починить
-      const keep = g.flags.fireBid === b.id ? b.maxHp * 0.12 : 0;
-      if (keep > 0 && b.hp < keep) b.hp = keep;
-      else if (b.hp <= 0) { b.hp = 0; g.destroyBuilding(b); continue; }
+      // сюжетный пожар (cutscene.ts): не потушили вовремя — пасека сгорает дотла (это не провал миссии: сюжет идёт дальше, см. story.ts → apiaryGone)
+      if (b.hp <= 0) { b.hp = 0; g.destroyBuilding(b); continue; }
       if (slow) {
         const gy = b.group.position.y, top = Math.max(2, b.top);
         if (Math.random() < 0.7) g.puff(b.x + (Math.random() - 0.5) * b.w * CS * 0.7, gy + top * (0.5 + Math.random() * 0.5), b.z + (Math.random() - 0.5) * b.h * CS * 0.7, 'smoke', 1);
