@@ -1094,6 +1094,20 @@ export class Game {
     return d?.unique && this.buildings.some(b => b.type === id && !b.dead) ? _t('«{0}» уже есть — второй строить нельзя', d.name) : null;
   }
   /** постройка только что открыта сюжетом и ещё не «замечена» игроком: в меню строительства она подсвечена (flags.hl) */
+  /** Воины возвращаются к мирной жизни: человек остаётся в поселении (место в жилье и еда те же), но откладывает оружие и становится свободным крестьянином */
+  disbandToPeasants(list: Unit[]): number {
+    if (this.tut) return 0;
+    let n = 0;
+    for (const u of list) {
+      if (u.dead || !u.isSoldier) continue;
+      u.prof = 'free'; u.setKind('villager');
+      u.carry = null; u.target = null; u.job = null; u.order = { type: 'none' }; u.ws = 'seek'; u.stance = 'aggr'; u.state = 'idle';
+      this.applyTechsTo(u); u.hp = Math.min(u.hp, u.maxHp);
+      this.puff(u.x, 1.5, u.z, 'heal', 6); n++;
+    }
+    if (n) { this.notify(n === 1 ? _t('Воин сложил оружие и снова стал крестьянином') : _t('Воины сложили оружие и стали крестьянами: {0}', n), 'info'); sfx.onCommand(list.filter(u => !u.dead), 'move'); this.emit(); }
+    return n;
+  }
   isHighlighted(id: string): boolean { return !!this.flags.hl?.[id] && this.isUnlocked(id); }
   /** игрок заметил подсвеченную постройку (нажал на неё) — подсветка гаснет */
   seeBuilding(id: string) { if (this.flags.hl?.[id]) { delete this.flags.hl[id]; this.emit(); } }

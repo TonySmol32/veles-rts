@@ -18,7 +18,7 @@
 import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
 import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
-import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
+import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
 import { _t } from '../i18n';
 
 export const zeroBag = (): ResBag => Object.fromEntries(RES_LIST.map(r => [r.id, 0])) as ResBag;
@@ -181,6 +181,42 @@ export function forecast(v0: VState, fromClock: number): Forecast {
 }
 
 /* =====================================================================
+   ОБРЕЧЕНА ЛИ ДЕРЕВНЯ: хватит ли жителям еды, чтобы дожить до выздоровления
+   ===================================================================== */
+export interface Outlook {
+  /** без помощи извне почти все крестьяне вымрут раньше, чем хозяйство оправится (новые не придут: родиться без еды некому) */
+  doomed: boolean;
+  /** наименьшее число крестьян за горизонт расчёта (расчёт не убивает последнего, поэтому «1» значит «вымерли все») */
+  minVillagers: number;
+  deaths: number;
+  /** в течение ближайшего года еда кончалась (голод) */
+  starvedYear: boolean;
+  /** как изменится запас еды ровно через год */
+  foodYear: number;
+  known: boolean;
+}
+/** Живём дальше по снимку экономики (как в forecast), но смотрим не на таблицу, а на людей: сколько крестьян останется в худшую минуту.
+ *  Горизонт — два года: хватает, чтобы увидеть и зиму, и следующую весну, когда уже можно оправиться. */
+export function outlook(v0: VState, fromClock: number, years = 2): Outlook {
+  if (!v0.eco) return { doomed: false, minVillagers: Math.max(0, v0.pop - armyTotal(v0.army)), deaths: 0, starvedYear: false, foodYear: 0, known: false };
+  const w = cloneState(v0);
+  const villagersOf = (x: VState) => Math.max(0, x.pop - Math.min(x.pop, armyTotal(x.army)));
+  const start = villagersOf(w), food0 = w.res.food, to = fromClock + years * YEAR_LEN, y1 = fromClock + YEAR_LEN;
+  let minV = start, deaths = 0, starvedYear = false, foodYear = 0, gotYear = false;
+  for (let t = fromClock, guard = 0; t < to - 1e-6 && guard++ < 40;) {
+    const idx = Math.floor(t / SEASON_LEN + 1e-9);
+    let end = Math.min(to, (idx + 1) * SEASON_LEN); if (t < y1 - 1e-6) end = Math.min(end, y1);
+    const o = simulate(w, t, end);
+    deaths += o.deaths; if (t < y1 - 1e-6 && o.starved) starvedYear = true;
+    minV = Math.min(minV, villagersOf(w));
+    t = end;
+    if (!gotYear && t >= y1 - 1e-6) { gotYear = true; foodYear = w.res.food - food0; }
+  }
+  const doomed = start >= 2 && deaths > 0 && minV <= Math.max(1, Math.floor(start * 0.2));
+  return { doomed, minVillagers: minV, deaths, starvedYear, foodYear, known: true };
+}
+
+/* =====================================================================
    ДОКУМЕНТ ДЕРЕВНИ: сводка + сохранение. Изменения воинов и жителей пишутся прямо в сохранение,
    чтобы при входе в деревню там стояли те самые солдаты.
    ===================================================================== */
@@ -210,14 +246,22 @@ function townhallPos(save: any): { x: number; z: number } {
   return t ? { x: t.cx * 2 + 4, z: t.cz * 2 + 4 } : { x: 40, z: 62 };
 }
 const isSoldierSave = (u: any) => u.team === 'player' && u.kind !== 'villager';
-
-/** убрать из сохранения n воинов вида kind; вернуть их сохранения */
+/** крестьяне в обозе: отдельный «вид» в составе (troops.villager); в дружину они не входят и жильё занимают так же, как воины */
+export const PEASANT = 'villager';
+/** убрать из сохранения n воинов (или крестьян) вида kind; вернуть их сохранения. Крестьян берём сначала свободных, потом занятых работой */
 function takeSoldiers(d: Doc, kind: string, n: number): unknown[] {
   if (!d.save) return [];
-  const idx: number[] = []; const units: any[] = d.save.units;
-  for (let i = units.length - 1; i >= 0 && idx.length < n; i--) if (isSoldierSave(units[i]) && units[i].kind === kind) idx.push(i);
+  const units: any[] = d.save.units;
+  const cand: number[] = [];
+  for (let i = units.length - 1; i >= 0; i--) {
+    const u = units[i];
+    if (kind === PEASANT ? (u.team === 'player' && u.kind === PEASANT) : (isSoldierSave(u) && u.kind === kind)) cand.push(i);
+  }
+  if (kind === PEASANT) cand.sort((a, b) => (units[a].prof === 'free' ? 0 : 1) - (units[b].prof === 'free' ? 0 : 1));
+  const idx = cand.slice(0, Math.max(0, n));
   const out = idx.map(i => units[i]);
-  d.save.units = units.filter((_, i) => !idx.includes(i));
+  const gone = new Set(idx);
+  d.save.units = units.filter((_, i) => !gone.has(i));
   return out;
 }
 /** поставить воинов у градницы */
@@ -228,6 +272,7 @@ function placeSoldiers(d: Doc, data: unknown[]): void {
     const u = JSON.parse(JSON.stringify(raw)); const a = i * 2.4 + rnd(), r = 6 + (i % 4) * 1.4;
     const x = th.x + Math.cos(a) * r, z = th.z + 5 + Math.sin(a) * r;
     Object.assign(u, { id: id++, x, z, path: [], pi: 0, order: { type: 'none' }, target: null, job: null, cd: 0, ws: 'seek', wt: 0, carry: null, site: null, home: { x, z }, wanderT: 0, state: 'idle', provoked: null, fleeT: 0, lastHit: 99, flags: {}, hp: u.maxHp ?? u.hp });
+    if (u.kind === PEASANT) u.prof = 'free'; // пришёл крестьянин: прежней работы у него здесь нет
     d.save.units.push(u);
   });
   d.save.uid = id;
@@ -283,6 +328,8 @@ export function pendingFor(map: MapState, sid: Sid) {
 
 export interface VillageView {
   sid: Sid; name: string; v: VState; forecast: Forecast;
+  /** без чужой помощи все крестьяне умрут от голода раньше, чем деревня оправится (см. outlook) */
+  doom: boolean;
   /** сколько можно отдать (запас минус уже запланированное) и сколько ещё поместится (вместимость минус то, что едет) */
   give: ResBag; room: ResBag; giveTroops: Record<string, number>; roomPeople: number;
   heads: number; villagers: number;
@@ -291,9 +338,11 @@ export function viewVillage(sid: Sid, map = readMap()): VillageView | null {
   const v = readVState(sid); if (!v) return null;
   const p = pendingFor(map, sid), give = zeroBag(), room = zeroBag();
   for (const r of RES_LIST) { give[r.id] = Math.max(0, Math.floor(v.res[r.id] - p.outRes[r.id])); room[r.id] = Math.max(0, Math.floor(v.cap[r.id] - v.res[r.id] - p.inRes[r.id])); }
-  const giveTroops: Record<string, number> = {}; for (const k in v.army) giveTroops[k] = Math.max(0, v.army[k] - (p.outTroops[k] ?? 0));
-  const army = armyTotal(v.army);
-  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers: Math.max(0, v.pop - army) };
+  const army = armyTotal(v.army), villagers = Math.max(0, v.pop - army);
+  // крестьяне идут первой строкой; в граде всегда остаётся хотя бы один крестьянин
+  const giveTroops: Record<string, number> = { [PEASANT]: Math.max(0, villagers - 1 - (p.outTroops[PEASANT] ?? 0)) };
+  for (const k in v.army) if (k !== PEASANT) giveTroops[k] = Math.max(0, v.army[k] - (p.outTroops[k] ?? 0));
+  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), doom: outlook(v, map.clock).doomed, give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers };
 }
 
 /* =====================================================================
@@ -307,7 +356,7 @@ export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok:
   for (const r of RES_LIST) { const n = Math.floor(inp.res[r.id] ?? 0); if (n > 0) res[r.id] = n; }
   for (const k in inp.troops) { const n = Math.floor(inp.troops[k] ?? 0); if (n > 0) troops[k] = n; }
   const nTroops = Object.values(troops).reduce((a, b) => a + b, 0);
-  if (!Object.keys(res).length && !nTroops) return { ok: false, error: _t('Выберите, что отправить: ресурсы или воинов.') };
+  if (!Object.keys(res).length && !nTroops) return { ok: false, error: _t('Выберите, что отправить: ресурсы, крестьян или воинов.') };
   const path = findPath(inp.from, inp.to);
   if (!path) return { ok: false, error: _t('Между этими деревнями нет тропы.') };
   const a = viewVillage(inp.from, map), b = viewVillage(inp.to, map);
@@ -317,8 +366,8 @@ export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok:
     if (n > a.give[r.id]) return { ok: false, error: _t('В «{0}» не хватает ресурса «{1}»: свободно {2}.', a.name, r.name, a.give[r.id]) };
     if (n > b.room[r.id]) return { ok: false, error: _t('В «{0}» не хватит места на складе: «{1}» — можно принять не больше {2}.', b.name, r.name, b.room[r.id]) };
   }
-  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: _t('В «{0}» нет столько воинов: {1} — доступно {2}.', a.name, unitName(k), a.giveTroops[k] ?? 0) };
-  if (nTroops > b.roomPeople) return { ok: false, error: _t('В «{0}» негде расселить людей (свободного жилья: {1}) — отправка дружины невозможна.', b.name, b.roomPeople) };
+  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: _t('В «{0}» нет столько людей: {1} — доступно {2}.', a.name, unitName(k), a.giveTroops[k] ?? 0) };
+  if (nTroops > b.roomPeople) return { ok: false, error: _t('В «{0}» негде расселить людей (свободного жилья: {1}) — отправка невозможна.', b.name, b.roomPeople) };
   const convoy: Convoy = { id: map.nextId, from: inp.from, to: inp.to, path, leg: 0, loaded: false, res, troops, units: {}, year: yearOf(map.clock) };
   writeMap({ convoys: [...map.convoys, convoy], nextId: map.nextId + 1 });
   return { ok: true, convoy };
@@ -405,6 +454,7 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
 
   // 1. обозы: погрузка → отрезок пути → доставка
   const moves: MoveRep[] = []; const notes: string[] = []; const keep: Convoy[] = [];
+  const arrivals: NonNullable<MapState['arrivals']> = JSON.parse(JSON.stringify(map.arrivals ?? {}));
   for (const c of map.convoys) {
     const src = byId.get(c.from);
     if (!c.loaded) {
@@ -414,8 +464,9 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
       for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) notes.push(_t('Обозу не хватило: «{0}» ({1}) — взято {2} из {3}.', resName(r.id), villageName(c.from), got, want)); }
       const troops: Record<string, number> = {}, units: Record<string, unknown[]> = {};
       for (const k in c.troops) {
-        const got = takeSoldiers(src, k, Math.min(c.troops[k], src.v.army[k] ?? 0));
-        if (got.length) { troops[k] = got.length; units[k] = got; src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
+        const have = k === PEASANT ? Math.max(0, src.v.pop - armyTotal(src.v.army) - 1) : (src.v.army[k] ?? 0); // крестьян оставляем хотя бы одного
+        const got = takeSoldiers(src, k, Math.min(c.troops[k], have));
+        if (got.length) { troops[k] = got.length; units[k] = got; if (k !== PEASANT) src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
       }
       c.res = load; c.troops = troops; c.units = units; c.loaded = true; src.dirty = true;
       if (!Object.keys(load).length && !Object.keys(troops).length) { notes.push(_t('Обоз ушёл пустым и вернулся — отменён.')); continue; }
@@ -428,7 +479,12 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
       if (!dst) { mv.note = _t('Деревня назначения недоступна — обоз вернулся.'); if (home) giveBack(home, c); }
       else {
         const left = deliver(dst, c);
-        if (Object.values(c.troops).some(n => n > 0)) writeMap({ helped: true }); // дружина дошла до соседа — «помощь соседям» оказана
+        // что именно приняла деревня (без возвращённого остатка) — об этом скажут при входе
+        const got: Arrival = { from: c.from, res: {}, troops: {} };
+        for (const r of RES_LIST) { const n = (c.res[r.id] ?? 0) - (left.res[r.id] ?? 0); if (n > 0) got.res[r.id] = n; }
+        for (const k in c.troops) { const n = c.troops[k] - (left.units[k]?.length ?? 0); if (n > 0) got.troops[k] = n; }
+        if (Object.keys(got.res).length || Object.keys(got.troops).length) (arrivals[c.to] ??= []).push(got);
+        if (Object.entries(c.troops).some(([k, n]) => k !== PEASANT && n > 0)) writeMap({ helped: true }); // дружина дошла до соседа — «помощь соседям» оказана
         if (left.note) mv.note = left.note;
         if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
       }
@@ -446,7 +502,7 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
   });
   docs.forEach(closeDoc);
   const asOf: MapState['asOf'] = {}; for (const d of docs) asOf[d.sid] = to;
-  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: keep, deplete, help: null });
+  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: keep, arrivals, deplete, help: null });
   return { ok: true, report: { kind: 'year', fromClock: from, toClock: to, years: (to - from) / YEAR_LEN, villages, moves, notes } };
 }
 
@@ -461,7 +517,7 @@ function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; unit
   let room = Math.max(0, dst.v.housing - dst.v.pop); const accept: unknown[] = [];
   for (const k in c.units) {
     const arr = c.units[k]; const take = Math.min(arr.length, room); room -= take;
-    if (take > 0) { accept.push(...arr.slice(0, take)); dst.v.army[k] = (dst.v.army[k] ?? 0) + take; dst.v.pop += take; }
+    if (take > 0) { accept.push(...arr.slice(0, take)); if (k !== PEASANT) dst.v.army[k] = (dst.v.army[k] ?? 0) + take; dst.v.pop += take; }
     if (take < arr.length) { leftUnits[k] = arr.slice(take); parts.push(_t('негде расселить: {0} ×{1}', unitName(k), arr.length - take)); }
   }
   if (accept.length) placeSoldiers(dst, accept);
@@ -469,7 +525,7 @@ function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; unit
 }
 function giveBack(home: Doc, c: Pick<Convoy, 'res' | 'units'>): void {
   for (const r of RES_LIST) { const n = c.res[r.id] ?? 0; if (n) home.v.res[r.id] = Math.min(Math.max(home.v.cap[r.id], home.v.res[r.id]), home.v.res[r.id] + n); }
-  const back: unknown[] = []; for (const k in c.units) { back.push(...c.units[k]); home.v.army[k] = (home.v.army[k] ?? 0) + c.units[k].length; home.v.pop += c.units[k].length; }
+  const back: unknown[] = []; for (const k in c.units) { back.push(...c.units[k]); if (k !== PEASANT) home.v.army[k] = (home.v.army[k] ?? 0) + c.units[k].length; home.v.pop += c.units[k].length; }
   if (back.length) placeSoldiers(home, back);
   home.dirty = true;
 }

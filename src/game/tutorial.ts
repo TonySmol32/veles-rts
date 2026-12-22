@@ -426,10 +426,10 @@ export class Tutorial {
 
     /* ---------- 1. Высадка ---------- */
     await this.say([
-      { who: 'peasant', text: _t('Вот и добрались... Долго же нас несло по этой воде. И куда теперь?') },
-      { who: 'militia', text: _t('Куда князь велел, туда и пришли. Говорят, за этими водами земли богатые. Леса полны зверя, реки рыбой.') },
-      { who: 'peasant', text: _t('Говорить-то можно что угодно. А кто знает, что нас здесь ждёт?') },
-      { who: 'druzhinnik', text: _t('Сперва осмотрим окрестности. Найдём место для деревни, проверим, есть ли поблизости лес и камень. Без припасов долго не протянем.') },
+      { who: 'peasant', text: _t('Вот и добрались, слава богам... Долго же нас по водам несло. Куда ж теперь путь держать?') },
+      { who: 'militia', text: _t('Куда князь велел, туда и пришли. Сказывают, за этими водами земли тучные: леса зверем полны, реки — рыбой.') },
+      { who: 'peasant', text: _t('Сказывать-то всякое можно. А что нас тут ждёт — один Велес ведает.') },
+      { who: 'druzhinnik', text: _t('Сперва оглядим окрестности. Сыщем место для села, поглядим, есть ли окрест лес да камень. Без припасов долго нам не протянуть.') },
     ]);
     this.cine = false;
     this.holdUnits(false); // камера остаётся на том же стандартном плане, что и в начале (без отдаления)
@@ -450,7 +450,7 @@ export class Tutorial {
     await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 9); // быстрее прежних 14 с
     this.gatherAtBorder(bp); // пока камера далеко, отряд встаёт у самой границы — до поляны идти недалеко
     await this.wait(0.8);
-    await this.say([{ who: 'druzhinnik', text: _t('Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!') }]);
+    await this.say([{ who: 'druzhinnik', text: _t('Вот здесь и встанет наш первый Град. Отсюда и пойдёт Велес!') }]);
     // барьер у поляны снят
     for (let i = 0; i < GW * GH; i++) if (w.zoneGrid[i] === 1) w.block[i] &= ~4;
     g.cam.ty = 0.55; g.centerOn(bp.x + 2, bp.z, false);
@@ -479,7 +479,7 @@ export class Tutorial {
     if (this.druz && !this.druz.dead) this.druz.hp = Math.max(this.druz.hp, this.druz.maxHp * 0.65);
     this.cine = true; g.input.clearSel(); this.stopAll(); // камера остаётся на месте, к говорящему не прыгает
     g.cam.td = STD_TD; g.cam.tp = STD_TP; // после схватки — снова обычный план (без приближения)
-    await this.say([{ who: 'druzhinnik', text: _t('Всё. Что вы встали? Принимайтесь за работу! Здесь и будем возводить Градницу!') }]);
+    await this.say([{ who: 'druzhinnik', text: _t('Ну, будет! Что стали, как вкопанные? Беритесь за дело! Здесь и срубим Градницу!') }]);
     this.cine = false;
     g.cam.td = STD_TD; g.cam.tp = STD_TP;
 
@@ -490,7 +490,7 @@ export class Tutorial {
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'lumberjack' && u.job?.type === 'sawmill'));
     this.tick1(1); await this.wait(1.2);
     this.cine = true; // на стройке камера принадлежит игроку: к говорящим не приближается
-    await this.say([{ who: 'lumberjack', text: _t('Зима близко, а еда заканчивается. Что делать будем?') }]);
+    await this.say([{ who: 'lumberjack', text: _t('Зима у порога, а харчи на исходе. Что ж делать-то станем?') }]);
     this.cine = false;
 
     /* ---------- 6. Ферма ---------- */
@@ -500,7 +500,7 @@ export class Tutorial {
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'farmer' && u.job?.type === 'farm'));
     this.tick1(1); await this.wait(1.2);
     this.cine = true; 
-    await this.say([{ who: 'druzhinnik', text: _t('Ну вот и всё. Начало положено.') }]);
+    await this.say([{ who: 'druzhinnik', text: _t('Ну вот и почин сделан. Дай-то боги, чтобы и дальше так шло.') }]);
     this.cine = false;
 
     /* ---------- 7. Градница ---------- */
@@ -508,7 +508,7 @@ export class Tutorial {
     this.setTask(_t('Построить Градницу'), [_t('Построить каменоломню и назначить каменщика'), '', '', ''],
       _t('Для Градницы нужны запасы. Поставьте каменоломню на светящееся место, назначьте работников и дождитесь, пока счётчики наполнятся. Если долго — ускорьте время кнопками слева внизу.'));
     this.cine = true; 
-    await this.say([{ who: 'peasant', text: _t('Нам нужно больше камней, еды и дерева!') }]);
+    await this.say([{ who: 'peasant', text: _t('Надобно нам больше камня, хлеба и дерева!') }]);
     this.cine = false;
     await this.buildOne('quarry', 0);
     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'mason' && u.job?.type === 'quarry'));
@@ -534,8 +534,8 @@ export class Tutorial {
     await this.fadeTo(0, 2000); await this.wait(1.2);
     
     await this.say([
-      { who: 'druzhinnik', text: _t('Вот и началась наша история. И история нового Града.') },
-      { who: 'peasant', text: _t('Да здравствует Велес!') },
+      { who: 'druzhinnik', text: _t('Вот и начался наш сказ — сказ о новом Граде.') },
+      { who: 'peasant', text: _t('Слава Велесу!') },
     ]);
     // музыка затихает; тишина, потом дрожь земли и полёт змея
     hushMusic(3.2);
@@ -543,8 +543,8 @@ export class Tutorial {
     await this.dragonScene();
     await this.wait(0.8);
     await this.say([
-      { who: 'peasant', text: _t('Ох, чую я, ждёт нас большая беда...') },
-      { who: 'druzhinnik', text: _t('Ждёт нас большое приключение!') },
+      { who: 'peasant', text: _t('Ох, чует сердце моё — ждёт нас лихо великое...') },
+      { who: 'druzhinnik', text: _t('Ждёт нас путь дальний да дела славные!') },
     ]);
     // заставка с названием: без затемнения — надпись проявляется прямо поверх сцены, где остановилась камера
     this.title = playStory('veles-title.mp3', 'music', { fadeIn: 1.2 });
@@ -699,18 +699,18 @@ export class Tutorial {
     g.cam.td = STD_TD; g.cam.tp = STD_TP; g.cam.tx = mx + Math.sin(yaw) * 2.6; g.cam.tz = mz + Math.cos(yaw) * 2.6;
     
     await this.say([
-      { who: 'bandit', text: _t('Эй! А ну стоять!') },
-      { who: 'militia', text: _t('Вы кто такие? Назовитесь!') },
-      { who: 'bandit', text: _t('Здесь мы вопросы задаём! Вам кто разрешал деревья из нашего леса рубить?') },
-      { who: 'peasant', text: _t('Мы не знали, что здесь кто-то живёт!') },
-      { who: 'druzhinnik', text: _t('Мы здесь по указу Князя! Нам велено отстроить здесь Град! Не мешайте нам!') },
-      { who: 'bandit', text: _t('Князь? Ха! Далеко ваш князь отсюда. Здесь его власть ничего не значит.') },
-      { who: 'druzhinnik', text: _t('Мы не ищем ссоры. Нам нужна земля для поселения. Не станем мешать вам, если вы не станете мешать нам.') },
-      { who: 'bandit', text: _t('А мы, значит, должны просто смотреть, как вы тут обживаетесь? Оставьте все свои припасы здесь, а сами валите к своему Князю!') },
-      { who: 'druzhinnik', text: _t('Негоже так с людьми общаться!') },
-      { who: 'bandit', text: _t('Слышал, братцы? Похоже, гости не понимают по-хорошему.') },
-      { who: 'peasant', text: _t('Что же теперь будет?!') },
-      { who: 'druzhinnik', text: _t('Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!') },
+      { who: 'bandit', text: _t('Эй, ты! А ну, стой!') },
+      { who: 'militia', text: _t('Кто такие будете? Назовитесь!') },
+      { who: 'bandit', text: _t('Тут мы спрашиваем! Кто вам дозволил наш лес рубить?') },
+      { who: 'peasant', text: _t('Не ведали мы, что здесь кто живёт!') },
+      { who: 'druzhinnik', text: _t('Мы здесь по княжьему слову! Велено нам Град тут поставить! Не чините нам помех!') },
+      { who: 'bandit', text: _t('Князь? Ха! Далече ваш князь отсель. Здесь его слово — что ветер в поле.') },
+      { who: 'druzhinnik', text: _t('Мы ссоры не ищем. Земля нам надобна, чтобы селиться. Не тронем вас, коли и вы нас не тронете.') },
+      { who: 'bandit', text: _t('А нам, стало быть, глядеть, как вы тут обживаетесь? Оставьте припасы все до крохи, а сами ступайте восвояси, к своему Князю!') },
+      { who: 'druzhinnik', text: _t('Негоже так с людьми речи вести!') },
+      { who: 'bandit', text: _t('Слыхали, братцы? Гости-то по-хорошему разуметь не желают.') },
+      { who: 'peasant', text: _t('Что же теперь станется с нами?!') },
+      { who: 'druzhinnik', text: _t('Делайте своё дело да держитесь купно. Эти земли нам ещё отстаивать придётся!') },
     ]);
     // кино продолжается: сразу за разговором — схватка (камера приблизится в beginFight)
   }
@@ -728,7 +728,7 @@ export class Tutorial {
     await this.wait(0.6);
     await this.fadeTo(0, 1300);
     await this.wait(1.6); // леса поднимаются на глазах
-    await this.say([{ who: 'peasant', text: _t('Наш Град будет прекрасен!') }]);
+    await this.say([{ who: 'peasant', text: _t('Красен будет наш Град!') }]);
     await this.fadeTo(1, 900);
     g.centerOn(back.x, back.z, true);
     await this.wait(0.5);

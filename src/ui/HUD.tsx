@@ -120,11 +120,11 @@ export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
 function ObjectivesView({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
   if (MAPCFG.sandbox) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
-  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} title={_t('Миссия: «Процветающий Град»')} />;
+  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} title={g.flags.s1Grown ? _t('Миссия: «Главный град Велеса»') : _t('Миссия: «Процветающий Град»')} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
       <div className="vm-obj-head"><IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
-      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.')}</div></div>
+      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте окно «Земли» и нажмите «На карту мира», чтобы вернуться на карту земель Велеса.')}</div></div>
     </div>
   );
   return <MissionObjectives g={g} forceOpen={forceOpen} />;

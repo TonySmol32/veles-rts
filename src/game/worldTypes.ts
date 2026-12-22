@@ -67,6 +67,9 @@ export interface Convoy {
   year: number;
 }
 
+/** Что приехало в деревню обозом: показывается при входе в неё («Прибыл обоз…»), чтобы было видно, откуда взялись припасы и люди */
+export interface Arrival { from: Sid; res: Partial<Record<Res, number>>; troops: Record<string, number> }
+
 export interface VillageSnap { res: ResBag; cap: ResBag; pop: number; army: number; housing: number }
 export interface VillageDelta {
   sid: Sid;

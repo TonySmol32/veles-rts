@@ -30,7 +30,7 @@ function ToWorldMap({ g, onClose }: { g: Game; onClose: () => void }) {
       <MenuButton label={_t('На карту мира')} icon="map" on={on}
         onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} onFocus={() => setOn(true)} onBlur={() => setOn(false)}
         onClick={() => { onClose(); requestReturnToMap(g); }} />
-      <span className="lands-map-note">{_t('Поселение сохранится — на карте можно отправить обоз или дружину в другой град.')}</span>
+      <span className="lands-map-note">{_t('Поселение сохранится — на карте можно отправить в другой град обоз, крестьян или дружину.')}</span>
     </div>
   );
 }

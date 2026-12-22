@@ -44,7 +44,7 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, trans
         {blocked ? _t('Деревня просит помощи') : _t('Промотать год {0} → {1}', y, y + 1)}
       </button>
       <button className={`wm-btn wm-xfer ${transferOn ? 'on' : ''}`} disabled={busy || !canTransfer()} onClick={onTransfer}
-        title={canTransfer() ? _t('Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов') : _t('Появится, когда на карте будет два соединённых града')}>
+        title={canTransfer() ? _t('Режим передачи: выберите на карте, откуда и куда отправить припасы, крестьян и воинов') : _t('Появится, когда на карте будет два соединённых града')}>
         <CartIcon size={20} /><SquadIcon size={20} /> {transferOn ? _t('Передача включена') : _t('Передача')}
       </button>
     </div>
@@ -169,6 +169,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
   const canSend = !!view && neighbors(sid).some(n => !!readMeta(n));
   const army = view ? Object.entries(view.v.army).filter(([, n]) => n > 0) : [];
   const armyN = army.reduce((a, [, n]) => a + n, 0);
+  const peopleN = view ? Object.values(view.giveTroops).reduce((a, n) => a + n, 0) : 0; // крестьяне и воины, которых можно отправить
   const meta = readMeta(sid);
   const s = seasonOf(map.clock);
   return (
@@ -194,12 +195,13 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
                 <div><span>{_t('Построек')}</span><b>{meta?.buildings ?? '—'}</b><i>{meta ? _t('земель: {0}', meta.zones) : ''}</i></div>
               </div>
             ) : <p className="wm-lead">{_t('Град ещё не основан.')}</p>}
+            {view?.doom && <div className="wm-warn strong" style={{ marginBottom: 8 }}>🌾 {_t('Беда: без помощи соседей все жители умрут от голода раньше, чем град оправится. Отправьте сюда обоз с едой!')}</div>}
             {place.hint && <div className="wv-hint">{place.hint}</div>}
             {mine.length > 0 && <>
               <h3 className="wm-h3">{_t('Обозы и дружины в пути')}</h3>
               {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
             </>}
-            {!canSend && <p className="wm-namehint">{_t('Обоз и дружину отправлять пока некуда: соседний град ещё не основан.')}</p>}
+            {!canSend && <p className="wm-namehint">{_t('Обоз и людей отправлять пока некуда: соседний град ещё не основан.')}</p>}
           </div>
 
           <div className="wv-right">
@@ -211,7 +213,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
 
         <div className="wv-foot">
           <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title={_t('Отправить припасы в другой град — выедут в конце года')}><CartIcon size={24} />  {_t('Отправить обоз')}</button>
-          <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title={_t('Отправить воинов в другой град — выступят в конце года')}><SquadIcon size={24} />  {_t('Отправить дружину')}</button>
+          <button className="vm-cbtn dark wv-act" disabled={!canSend || !peopleN} onClick={() => onTransfer('squad')} title={_t('Отправить крестьян и воинов в другой град — выступят в конце года')}><SquadIcon size={24} />  {_t('Отправить людей')}</button>
           <span className="wv-grow" />
           {travel && <span className="wv-travel" title={_t('В очереди есть поставки: сначала они доедут — пройдёт год, все грады проживут его, обозы придут, и только потом вы войдёте')}>{_t('📦 Сначала доедут поставки: пройдёт год')}</span>}
           <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? _t('Войти в град')}</button>
@@ -262,7 +264,7 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
   const year = yearOf(map.clock);
   return (
     <Shell title={_t('Передача между градами')} onClose={onClose} width={680}
-      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>{_t('Отмена')}</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />}  {_t('Отправить')}{nRes ? _t(' · ресурсов {0}', nRes) : ''}{nTroops ? _t(' · воинов {0}', nTroops) : ''}</button></div>}>
+      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>{_t('Отмена')}</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />}  {_t('Отправить')}{nRes ? _t(' · ресурсов {0}', nRes) : ''}{nTroops ? _t(' · людей {0}', nTroops) : ''}</button></div>}>
       <div className="wm-send-route">
         <div className="wm-xroute-end"><span>{_t('Откуда')}</span><b>«{a.name}»</b></div>
         <button className="wm-swap" onClick={swap} disabled={!canSwap} title={_t('Поменять направление')} aria-label={_t('Поменять направление')}><ArrowLeftRight size={20} /></button>
@@ -275,7 +277,7 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
 
       <div className="wm-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'cart'} className={`wm-tab ${tab === 'cart' ? 'on' : ''}`} onClick={() => setTab('cart')}><CartIcon size={22} />  {_t('Обоз')}{nRes > 0 && <em>{nRes}</em>}</button>
-        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} />  {_t('Дружина')}{nTroops > 0 && <em>{nTroops}</em>}</button>
+        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} />  {_t('Люди и дружина')}{nTroops > 0 && <em>{nTroops}</em>}</button>
       </div>
 
       {tab === 'cart' ? (
@@ -303,15 +305,15 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
             const set = (x: number) => { setTroops({ ...troops, [k]: Math.max(0, Math.min(max, Math.floor(x || 0))) }); setErr(''); };
             return (
               <div key={k} className="wm-sendrow">
-                <span className="wm-sr-name"><i style={{ background: '#b8372d' }} />{UDEFS[k]?.name ?? k}</span>
+                <span className="wm-sr-name"><i style={{ background: k === 'villager' ? '#7fae5a' : '#b8372d' }} />{UDEFS[k]?.name ?? k}</span>
                 <input type="range" min={0} max={max} step={1} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
                 <input className="wm-num" type="number" min={0} max={max} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
                 <span className="wm-sr-av">{_t('в наличии')} {n}</span>
               </div>
             );
           })}
-          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">{_t('В «')}{a.name}{_t('» нет воинов, которых можно отправить.')}</p>}
-          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>{_t('Свободного жилья в «')}{b.name}»: {lim.people}{lim.people <= 0 ? _t(' — расселить дружину негде') : ''}.</p>
+          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">{_t('В «')}{a.name}{_t('» нет людей, которых можно отправить.')}</p>}
+          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>{_t('Свободного жилья в «')}{b.name}»: {lim.people}{lim.people <= 0 ? _t(' — расселить людей негде') : ''}.</p>
         </div>
       )}
       {err && <div className="wm-warn strong">⛔ {err}</div>}
@@ -333,7 +335,7 @@ export function TransferBanner({ step, from, note, onCancel }: { step: 'from' | 
       <span className="wm-xb-ico"><CartIcon size={26} /><SquadIcon size={26} /></span>
       <div className="wm-xb-txt">
         <b>{_t('Передача между градами · шаг')} {step === 'from' ? 1 : 2}  {_t('из 2')}</b>
-        <span>{step === 'from' ? _t('Нажмите на град на карте, ОТКУДА отправить припасы и воинов.') : _t('Теперь выберите град назначения — отсюда: «{0}». Доступные подсвечены.', villageName(from!))}</span>
+        <span>{step === 'from' ? _t('Нажмите на град на карте, ОТКУДА отправить припасы, крестьян и воинов.') : _t('Теперь выберите град назначения — отсюда: «{0}». Доступные подсвечены.', villageName(from!))}</span>
         {note && <em>{note}</em>}
       </div>
       <button className="vm-cbtn dark sm" onClick={onCancel}>{_t('Отмена')} <kbd>Esc</kbd></button>

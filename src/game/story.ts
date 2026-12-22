@@ -1,5 +1,7 @@
 import type { Game } from './game';
-import { MAPCFG, type Cost } from './defs';
+import { DAY_LEN, MAPCFG, type Cost } from './defs';
+import { liveOutlook } from './ecoSnapshot';
+import { neighbors, readVState } from './worldSim';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { noticeDialog } from '../ui/dialog';
@@ -60,6 +62,20 @@ const STAGES: Stage[] = [
   },
 ];
 
+/** сколько усадеб нужно построить, чтобы стать главным градом Велеса */
+const S1_MANORS = 3;
+const manorsBuilt = (g: Game) => Math.max(g.stats.built.manor ?? 0, g.buildings.filter(b => b.type === 'manor' && b.done && !b.dead).length);
+/** второй этап миссии открывает разговор «Град растёт» (cityGrowsEvent) */
+const s1g = (g: Game) => !!g.flags.s1Grown;
+
+/** Град «процветает сам», если по прогнозу на год еда не убывает и никто не голодает — то есть он прокормит себя и без игрока (тот же расчёт, что в окне «Вернуться на карту?»).
+ *  Считается раз в три секунды (прогноз — это расчёт на годы вперёд), результат лежит в g.flags._thrive. */
+function thrivingNow(g: Game): boolean {
+  if (!g.started || g.ecoHist.length < 60) return false; // пока мало наблюдений, прогнозу верить нельзя
+  const o = liveOutlook(g);
+  return o.known && !o.doomed && !o.starvedYear && o.foodYear >= 0;
+}
+
 /** Миссия Первого Града после совета деревень (включается диалогом крестьянина при первом входе — showFirstCityIntro) */
 const S1_STAGES: Stage[] = [{
   title: _t('Цели миссии'),
@@ -67,6 +83,12 @@ const S1_STAGES: Stage[] = [{
     { id: 'market', text: _t('Постройте рынок'), when: s1m, check: g => has(g, 'market') },
     { id: 'prosper', text: _t('Постройте процветающий Град'), when: s1m, dyn: g => _t('Постройте процветающий Град (жителей: {0} из {1})', Math.min(S1_POP, g.stats.peakPop), S1_POP), check: g => g.stats.peakPop >= S1_POP },
     { id: 'help', text: _t('Помогите соседям справиться с разбойниками'), when: s1m, check: () => !!readMap().helped },
+  ],
+}, {
+  title: _t('Главный град Велеса'),
+  items: [
+    { id: 'manors', text: _t('Постройте усадьбы'), when: s1g, dyn: g => _t('Постройте усадьбы (построено: {0} из {1})', Math.min(S1_MANORS, manorsBuilt(g)), S1_MANORS), check: g => manorsBuilt(g) >= S1_MANORS },
+    { id: 'thrive', text: _t('Град должен процветать: еда в плюсе, даже когда вас нет рядом'), when: s1g, check: g => !!g.flags._thrive },
   ],
 }];
 
@@ -227,7 +249,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
     {
       id: 'wolfpack', w: 1, ok: g.buildings.length > 5 && g.time > 700 && cooled(g, 'wolfpack'), make: () => ({
         id: 'wolfpack', title: _t('Волки у околицы'), icon: '🐺', kind: 'bad', who: 'peasant',
-        text: _t('Беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что будем делать?'),
+        text: _t('Беда! Мужики у околицы волков приметили — целая стая, голодная. Скотина мечется, а бабы за ворота выйти боятся. Что делать станем?'),
         options: [
           { label: _t('Дать отпор'), sub: _t('Три волка нападут. Нужны воины. Шкуры — трофеи.'), act: () => launch(g, { type: 'wolf', n: 3 }) },
           { label: _t('Бросить стае мяса (−30 еды)'), sub: _t('Волки наедятся и уйдут.'), need: { food: 30 }, act: () => g.notify(_t('Волки ушли, получив мясо.'), 'info') },
@@ -249,7 +271,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
     {
       id: 'badharvest', w: 1, ok: g.season !== 3 && (g.stats.built.farm ?? 0) > 0 && g.time > 800 && cooled(g, 'badharvest'), make: () => ({
         id: 'badharvest', title: _t('Плохой урожай'), icon: '🌾', kind: 'bad', who: 'peasant',
-        text: _t('С урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?'),
+        text: _t('С урожаем неладно: градом посевы побило, а на колосьях ржа. Коли сидеть сложа руки, половина поля пропадёт. Как поступим?'),
         options: [
           { label: _t('Выделить семена (−25 еды, −10 дерева)'), sub: _t('Посевы пересеют — урожай удастся спасти.'), need: { food: 25, wood: 10 }, act: () => g.notify(_t('Посевы пересеяны. Беда миновала.'), 'info') },
           { label: _t('Потерпеть'), sub: _t('Еда с ферм −45% на 2 минуты.'), act: () => { g.badHarvestUntil = g.time + 120; g.notify(_t('Плохой урожай: фермы дают меньше 2 минуты.'), 'warn'); } },
@@ -259,7 +281,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
     {
       id: 'forestgift', w: 3, ok: g.flags.leshy === 'friendly', make: () => ({
         id: 'forestgift', title: _t('Лесной дар'), icon: '🍃', kind: 'good', who: 'leshy',
-        text: _t('Я оставил у края рощи корзины с дичью, мёдом и шкурами. Это благодарность за то, что роща цела.'),
+        text: _t('Оставил я у края рощи короба с дичью, мёдом да шкурами. То мой поклон вам за то, что роща цела.'),
         options: [
           { label: _t('Принять дар'), sub: _t('+30 еды, +3 меха, +2 мёда.'), act: () => { g.addRes('food', 30, undefined, undefined, 'event'); g.addRes('fur', 3, undefined, undefined, 'event'); g.addRes('honey', 2, undefined, undefined, 'event'); g.notify(_t('Дары леса приняты.'), 'good'); } },
           { label: _t('Вернуть мёд духам (3 мёда)'), sub: _t('+15 духа и +40 дерева от благодарного леса.'), need: { honey: 3 }, act: () => { g.addRes('spirit', 15, undefined, undefined, 'event'); g.addRes('wood', 40, undefined, undefined, 'event'); g.notify(_t('Лес отплатил щедро.'), 'good'); } },
@@ -283,14 +305,14 @@ function randomEvent(g: Game) {
 function shoreEvent(): GameEvent {
   return {
     id: 'shoreTalk', title: _t('Побережье'), icon: '🎣', kind: 'good', who: 'peasant',
-    text: _t('Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.'),
+    text: _t('Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для лова не сыскать. Поставим тут пристань да посадим рыбака — будет и хлеб-соль на столе, и запас на зиму.'),
     options: [{ label: _t('Построим пристань'), sub: _t('Открыта постройка: Рыбацкая пристань.'), act: () => g0.notify(_t('Открыта постройка: Рыбацкая пристань'), 'good') }],
   };
 }
 function berryEvent(): GameEvent {
   return {
     id: 'berryTalk', title: _t('Ягодная поляна'), icon: '🐝', kind: 'good', who: 'peasant',
-    text: _t('Сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой: его и торговцам продать можно, и духов задобрить.'),
+    text: _t('Сколько цветов-то, и пчёлы гудят над каждым кустом! Славное место для пасеки. Мёд — товар дорогой: и торговому люду продать можно, и духов задобрить.'),
     options: [{ label: _t('Заведём пасеку'), sub: _t('Открыта постройка: Пасека.'), act: () => g0.notify(_t('Открыта постройка: Пасека'), 'good') }],
   };
 }
@@ -311,8 +333,8 @@ function tributeEvent(g: Game): GameEvent {
 function councilEvent(): GameEvent {
   return {
     id: 'council', title: _t('Совет градов'), icon: '🏛️', kind: 'neutral', who: 'peasant',
-    text: _t('Одним нам не потянуть: и разбойники у порога, и зверь в лесу, и дальние земли ждут. Надо созывать совет градов. Выйдем на карту земель Велеса — там и решим, как нам жить дальше.'),
-    options: [{ label: _t('Отправимся на карту земель'), sub: _t('Меню (Esc) → «На карту земель».'), act: () => g0.notify(_t('Откройте меню (Esc) и выберите «На карту земель».'), 'info') }],
+    text: _t('Одним нам не сдюжить: и разбойники у порога, и зверь в лесу, и дальние земли зовут. Надобно созвать совет градов. Выйдем на карту земель Велеса — там и порешим, как нам дальше жить.'),
+    options: [{ label: _t('Отправимся на карту земель'), sub: _t('Окно «Земли» → «На карту мира».'), act: () => g0.notify(_t('Откройте окно «Земли» и нажмите «На карту мира».'), 'info') }],
   };
 }
 /** Первый вход в Первый Град после совета деревень: крестьянин говорит о людях с побережья, дальше — миссия «Процветающий Град» (рынок подсвечен в меню) */
@@ -320,7 +342,7 @@ export function marketIntroEvent(g: Game): GameEvent {
   const city = settlementName('s1') ?? _t('Первый Град');
   return {
     id: 'marketIntro', title: _t('Люди с побережья'), icon: '⚖️', kind: 'good', who: 'peasant',
-    text: _t('Слыхали вести? К нам с побережья потянется множество людей — кто за работой, кто за защитой. Нужно быть готовыми принять всех. Я верю: «{0}» имеет все шансы стать процветающим Градом!', city),
+    text: _t('Слыхали вести? К нам с побережья потянется люд несметный — кто за работой, кто за защитой. Надобно быть готовыми принять всех. Верю я: быть «{0}» градом процветающим!', city),
     options: [{
       label: _t('Принять всех, кто придёт'),
       sub: _t('Миссия: постройте рынок, вырастите процветающий Град и помогите соседям справиться с разбойниками.'),
@@ -344,7 +366,7 @@ export function showFirstCityIntro(g: Game) {
 function warehouseEvent(): GameEvent {
   return {
     id: 'warehouseTalk', title: _t('Негде хранить'), icon: '📦', kind: 'good', who: 'peasant',
-    text: _t('Закрома полны до краёв — новое добро класть некуда, и оно пропадает. Нам негде хранить товары! Нужен склад: тогда и запасов станет больше, и рабочие не будут возвращаться с полными руками.'),
+    text: _t('Закрома полны до краёв — новое добро класть некуда, и пропадает оно зазря. Негде нам товар хранить! Надобен склад: и запасов прибавится, и работникам не придётся ходить с полными руками.'),
     options: [{ label: _t('Построим склад'), sub: _t('Открыта постройка: Склад (+150 к вместимости запасов).'), act: () => g0.notify(_t('Открыта постройка: Склад'), 'good') }],
   };
 }
@@ -362,7 +384,7 @@ export function checkWarehouse(g: Game) {
 function raidEvent(g: Game): GameEvent {
   return {
     id: 'raid', title: _t('Набег разбойников!'), icon: '🪓', kind: 'bad', who: 'peasant',
-    text: _t('Дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?'),
+    text: _t('Дозорные кричат: Кудеяр всю шайку собрал и идёт на нас с востока! Хотят припасы забрать да избы пожечь. Сбирать ли нам дружину — или попробуем откупиться?'),
     options: [
       { label: _t('К бою!'), sub: _t('Налёт: 7 разбойников (с атаманом).'), act: () => launch(g, { type: 'raid', n: 7 }) },
       { label: _t('Откупиться (60 серебра)'), sub: _t('Разбойников придёт только 4.'), need: { silver: 60 }, act: () => launch(g, { type: 'raid', n: 4 }) },
@@ -372,7 +394,7 @@ function raidEvent(g: Game): GameEvent {
 function smallRaidEvent(g: Game, n: number): GameEvent {
   return {
     id: 'smallraid', arg: n, title: _t('Дань за покой'), icon: '🗡️', kind: 'bad', who: 'bandit',
-    text: _t('Срок вышел — дань подавайте! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)', n),
+    text: _t('Срок вышел — подавайте дань! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)', n),
     options: [
       { label: _t('Встретить шайку'), sub: _t('Соберите воинов — разбойники скоро будут у поселения.'), act: () => launch(g, { type: 'small', n }) },
       { label: _t('Откупиться (35 серебра)'), sub: _t('Шайка повернёт обратно.'), need: { silver: 35 }, act: () => g.notify(_t('Разбойники взяли серебро и ушли.'), 'info') },
@@ -410,6 +432,8 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'marketIntro': return marketIntroEvent(g);
     case 'fireTalk': return fireTalkEvent(g);
     case 'councilTalk': return councilTalkEvent(g);
+    case 'cityGrows': return cityGrowsEvent(g);
+    case 'famine': return famineEvent(g);
     case 'warehouseTalk': return warehouseEvent();
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
@@ -420,6 +444,7 @@ export function updateStory(g: Game, dt: number) {
   if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
+  checkFamine(g, dt); // «нам не выжить без еды» — во всех поселениях, кроме обучения и песочницы
   if (g.tut) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
   if (MAPCFG.tutorial) { updateFirstCity(g, dt); return; } // Первый Град: своя миссия (после совета деревень)
   const s = (g as any).story as StoryState;
@@ -493,14 +518,14 @@ export function updateStory(g: Game, dt: number) {
 function fireTalkEvent(g: Game): GameEvent {
   return {
     id: 'fireTalk', title: _t('После пожара'), icon: '🔥', kind: 'neutral', who: 'peasant',
-    text: _t('Нам нужно придумать, что делать дальше. С этими разбойниками жизни нам здесь не будет.'),
+    text: _t('Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.'),
     options: [{ label: _t('Продолжить'), act: () => pushEvent(g, councilTalkEvent(g)) }],
   };
 }
 function councilTalkEvent(g: Game): GameEvent {
   return {
     id: 'councilTalk', title: _t('Совет деревень'), icon: '🏛️', kind: 'neutral', who: 'druzhinnik',
-    text: _t('Собираем совет деревень.'),
+    text: _t('Созываем совет деревень.'),
     options: [{ label: _t('Отправимся на глобальную карту'), act: () => { g.flags.councilCalled = true; showMapNotice(g); } }],
   };
 }
@@ -510,25 +535,80 @@ function showMapNotice(g: Game) {
   const was = g.paused; g.paused = true; g.emit();
   void noticeDialog(
     _t('Глобальная карта'),
-    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте меню (Esc) и выберите «Вернуться на карту».'),
+    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте окно «Земли» (кнопка на верхней панели) и нажмите «На карту мира».'),
   ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
 }
 
 /* ---------- Первый Град: миссия «Процветающий Град» ---------- */
+/** Когда миссия выполнена, крестьяне говорят, что град растёт и скоро станет главным в Велесе: открывается Усадьба и появляется второй этап миссии */
+function cityGrowsEvent(g: Game): GameEvent {
+  const city = settlementName('s1') ?? _t('Первый Град');
+  return {
+    id: 'cityGrows', title: _t('Град растёт'), icon: '🏰', kind: 'good', who: 'peasant',
+    text: _t('Гляди-ка, люд честной, как наш «{0}» разросся! Что ни день — то новые избы да новые люди. Скоро станем мы главным градом всего Велеса.', city),
+    options: [{
+      label: _t('Возведём усадьбы'),
+      sub: _t('Открыта постройка: Усадьба. Миссия: постройте 3 усадьбы и сделайте так, чтобы град кормил себя и без вас.'),
+      act: () => {
+        g.flags.s1Grown = true; unlockBuilding(g, 'manor');
+        g.notify(_t('Открыта постройка: Усадьба'), 'good'); g.notify(_t('Новая миссия: «Главный град Велеса»'), 'info', true); g.emit();
+      },
+    }],
+  };
+}
 function updateFirstCity(g: Game, dt: number) {
   const f = g.flags; f._s1T = (f._s1T ?? 0) + dt;
   if (f._s1T < 0.5) return;
   f._s1T = 0;
   if (!f.s1Mission || !g.started || g.over) return;
-  const st = g.objectives[0]; if (!st) return;
+  // «город процветает сам»: раз в три секунды прикидываем год вперёд — только когда второй этап открыт и цель ещё не выполнена
+  if (f.s1Grown && !g.objectives[1]?.items[1]?.done) {
+    f._thrT = (f._thrT ?? 0) + 0.5;
+    if (f._thrT >= 3) { f._thrT = 0; f._thrive = thrivingNow(g); }
+  }
   let fresh = 0;
-  st.items.forEach((it, k) => {
-    const def = S1_STAGES[0].items[k];
-    it.vis = true;
+  g.objectives.forEach((st, si) => st.items.forEach((it, k) => {
+    const def = S1_STAGES[si]?.items[k]; if (!def) return;
+    it.vis = !def.when || it.done || def.when(g);
     if (def.dyn) it.text = def.dyn(g);
-    if (!it.done && def.check(g)) { it.done = true; fresh++; }
-  });
-  const all = st.items.every(it => it.done);
-  g.stageIdx = all ? 1 : 0;
-  if (fresh) { sfx.onQuest(); if (all) { sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); } }
+    if (!it.done && it.vis && def.check(g)) { it.done = true; fresh++; }
+  }));
+  const cur = g.objectives.findIndex(st => st.items.some(it => !it.done));
+  g.stageIdx = cur < 0 ? g.objectives.length : cur;
+  const first = g.objectives[0]?.items.every(it => it.done), second = g.objectives[1]?.items.every(it => it.done);
+  if (fresh) { sfx.onQuest(); if (first && !f.s1Done) { f.s1Done = true; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); } }
+  if (fresh && second && !f.s1Done2) { f.s1Done2 = true; sfx.onStage(); g.notify(_t('Миссия выполнена: наш град — главный град Велеса!'), 'good', true); }
+  // град вырос: крестьянин говорит об этом (один раз), когда никто больше не говорит
+  if (first && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
+}
+
+/* ---------- голод: «без помощи соседей мы все умрём» ---------- */
+function famineEvent(g: Game): GameEvent {
+  return {
+    id: 'famine', title: _t('Голод!'), icon: '🌾', kind: 'bad', who: 'peasant',
+    text: _t('Беда лютая! Закрома пусты, а до новой жатвы нам не дотянуть: перемрём мы все до единого, ежели соседи не подсобят. Без хлеба не выжить нам! Надобно просить подмоги у соседнего града — выйти на карту мира и направить к нам обоз с едой.'),
+    options: [
+      { label: _t('Выйти на карту мира'), sub: _t('Окно «Земли» → «На карту мира». Отправьте обоз с едой из соседнего града.'), act: () => { if (g.sid && g.started) { g.mapPrompt = true; g.emit(); } } },
+      { label: _t('Потерпим ещё'), sub: _t('Положимся на свои силы.'), act: () => g.notify(_t('Люди затянули пояса и надеются на лучшее.'), 'warn') },
+    ],
+  };
+}
+/** есть ли у кого просить помощи: соседний град основан и у него есть чем поделиться */
+function neighborHasFood(g: Game): boolean {
+  return !!g.sid && neighbors(g.sid).some(n => (readVState(n)?.res.food ?? 0) >= 30);
+}
+/** Раз в несколько секунд прикидываем: если оставить град как есть — доживут ли люди до того, как хозяйство оправится? Если почти все крестьяне вымрут
+ *  (расчёт тот же, что на карте земель), а еды уже в обрез — крестьянин говорит, что нужна помощь соседей. Снова напомнит, только когда беда минует и вернётся. */
+function checkFamine(g: Game, dt: number) {
+  if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
+  const f = g.flags; f._fmT = (f._fmT ?? 0) + dt;
+  if (f._fmT < 4) return;
+  f._fmT = 0;
+  if (g.ecoHist.length < 90 || g.time < 480) return; // первые минуты игры хозяйство только налаживается, а прогноз ещё сырой: тревогу не бьём
+  const o = liveOutlook(g);
+  if (!o.doomed) { f._fmOk = (f._fmOk ?? 0) + 4; if (f._fmOk >= 60) f.famineSent = false; return; }
+  f._fmOk = 0;
+  const scarce = g.res.food <= Math.max(25, g.foodUse * DAY_LEN * 2); // еды осталось меньше чем на двое суток (или голод уже начался)
+  if (f.famineSent || !scarce || g.cut?.active || g.events.some(e => e.who) || !neighborHasFood(g)) return;
+  f.famineSent = true; g0 = g; pushEvent(g, famineEvent(g));
 }

@@ -3,7 +3,7 @@
    Модуль лёгкий (без three.js): им пользуются и карта, и игра. */
 
 import { YEAR_LEN } from './defs';
-import type { Convoy, Sid, WorldReport } from './worldTypes';
+import type { Arrival, Convoy, Sid, WorldReport } from './worldTypes';
 import type { JournalEntry } from './journal';
 export type { Sid };
 
@@ -54,6 +54,8 @@ export interface MapState {
   help: Sid | null;
   /** запланированные и идущие обозы / дружины */
   convoys: Convoy[];
+  /** что доехало до деревни, а игрок ещё не заходил: при входе об этом скажут (и запись сотрётся) */
+  arrivals?: Partial<Record<Sid, Arrival[]>>;
   nextId: number;
   /** сколько природного ресурса деревня взяла со своих земель, пока игрока там не было: применяется при входе (деревья срубаются, жилы истощаются) */
   deplete: Partial<Record<Sid, { wood?: number; stone?: number; iron?: number }>>;
@@ -87,7 +89,7 @@ export function readMap(): MapState {
     const r = localStorage.getItem(MAP_KEY);
     if (!r) return blank();
     const d = JSON.parse(r) as MapState;
-    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [], unlocked: d.unlocked ?? {}, told: d.told ?? {} } : blank();
+    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], arrivals: d.arrivals ?? {}, asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [], unlocked: d.unlocked ?? {}, told: d.told ?? {} } : blank();
   } catch { return blank(); }
 }
 export function writeMap(patch: Partial<MapState>): MapState {
@@ -99,7 +101,7 @@ export function clearMap(): void { try { localStorage.removeItem(MAP_KEY); } cat
 export const hasMapProgress = () => readMap().tutorialDone;
 
 /** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
-export const GLOBAL_UNLOCKS = ['pier', 'warehouse'] as const;
+export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor'] as const;
 /** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
 export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
 

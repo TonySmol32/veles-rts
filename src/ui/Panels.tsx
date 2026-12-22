@@ -8,7 +8,7 @@ import { orderMove } from '../game/ai';
 import { sfx } from '../game/sfx';
 import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
 import { GW, GH, W, H, CS } from '../game/world';
-import { Crosshair, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
+import { Crosshair, Shield, Swords, Sword, Hand, Wheat, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
 import { _t } from '../i18n';
 import settlementArt from '../assets/hud/settlement-field.webp';
 import { CompassMark, HouseEmblem, IcFirGreen, IcHammer, IcHouse, IcLeaf, IcPeople, IcSwords } from './hudIcons';
@@ -431,6 +431,7 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
             <button className="btn !text-xs" onClick={() => g.input.stop()}><Hand size={13} />  {_t('Стоять')} <kbd className="opacity-60">X</kbd></button>
             <button className="btn !text-xs" onClick={() => g.input.hold()}><Shield size={13} />  {_t('Держать позицию')} <kbd className="opacity-60">H</kbd></button>
             <button className={`btn !text-xs ${g.input.attackMode ? 'gold' : ''}`} onClick={() => g.input.toggleAttackMove()}><Swords size={13} />  {_t('Атака-марш')} <kbd className="opacity-60">F</kbd></button>
+            <button className="btn !text-xs" disabled={!!g.tut} title={_t('Воины сложат оружие и снова станут свободными крестьянами')} onClick={() => g.disbandToPeasants(units.filter(x => x.isSoldier))}><Wheat size={13} />  {_t('В крестьяне')}</button>
           </div>
         )}
         {!allVill && !hasSold && null}

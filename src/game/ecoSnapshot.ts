@@ -4,8 +4,10 @@ import type { Game } from './game';
 import { MAPCFG, RES_LIST, seasonMulOf, type Res } from './defs';
 import { readMap, writeMap } from './mapState';
 import { KINDS, NAT_RES, type Eco, type Kind, type NatRes } from './worldTypes';
-import { forecast, stateFromMeta } from './worldSim';
+import { UDEFS } from './defs';
+import { forecast, outlook, stateFromMeta, villageName, type Outlook } from './worldSim';
 import type { SaveMeta } from './saveStore';
+import { _t } from '../i18n';
 
 /** Метки источников (Game.addRes, последний аргумент), которые не считаются постоянным доходом/расходом */
 const IGNORE = new Set(['build', 'refund', 'kill', 'event', 'trade', 'capture', 'other', 'eat_v', 'eat_s', 'upkeep', 'fire']);
@@ -58,8 +60,8 @@ export function ecoOf(g: Game): Eco {
   };
 }
 
-/** Прогноз на год для окна «Вернуться на карту?» — по живому состоянию игры */
-export function liveForecast(g: Game) {
+/** Состояние деревни по живой игре — в том же виде, в каком его считает карта (worldSim) */
+function liveState(g: Game) {
   const eco = ecoOf(g);
   const meta: Partial<SaveMeta> = {
     res: Object.fromEntries(RES_LIST.map(r => [r.id, g.res[r.id]])), cap: Object.fromEntries(RES_LIST.map(r => [r.id, g.cap[r.id]])),
@@ -67,14 +69,38 @@ export function liveForecast(g: Game) {
   };
   const armyBy: Record<string, number> = {};
   for (const u of g.units) if (!u.dead && u.isSoldier) armyBy[u.kind] = (armyBy[u.kind] ?? 0) + 1;
-  const v = stateFromMeta(g.sid ?? 's1', { ...(meta as SaveMeta), armyBy });
-  const calendar = g.time + g.calOff;
+  return stateFromMeta(g.sid ?? 's1', { ...(meta as SaveMeta), armyBy });
+}
+
+/** Прогноз на год для окна «Вернуться на карту?» — по живому состоянию игры */
+export function liveForecast(g: Game) {
+  const v = liveState(g), calendar = g.time + g.calOff;
   return { forecast: forecast(v, calendar), calendar };
 }
 
+/** Что будет с людьми, если сейчас оставить деревню как есть (голод, вымирание) — для сообщений о беде и целей миссии */
+export function liveOutlook(g: Game): Outlook {
+  return outlook(liveState(g), g.time + g.calOff);
+}
+
 /** После загрузки поселения: применить то, что деревня взяла со своих земель, пока игрока не было (срубленный лес, выработанные жилы) */
+/** Вошли в деревню, куда доехал обоз: говорим, что именно приехало (и стираем запись) */
+export function announceArrivals(g: Game): void {
+  const sid = g.sid; if (!sid) return;
+  const map = readMap(), list = map.arrivals?.[sid]; if (!list?.length) return;
+  for (const a of list) {
+    const parts = [
+      ...RES_LIST.filter(r => (a.res[r.id] ?? 0) > 0).map(r => `${r.name} ${a.res[r.id]}`),
+      ...Object.entries(a.troops).filter(([, n]) => n > 0).map(([k, n]) => `${UDEFS[k]?.name ?? k} ×${n}`),
+    ];
+    if (parts.length) g.notify(_t('Прибыл обоз из «{0}»: {1}', villageName(a.from), parts.join(', ')), 'good');
+  }
+  const rest = { ...(map.arrivals ?? {}) }; delete rest[sid]; writeMap({ arrivals: rest });
+}
+
 export function applyOffscreenWork(g: Game): void {
   const sid = g.sid; if (!sid) return;
+  announceArrivals(g);
   const map = readMap(), dep = map.deplete?.[sid]; if (!dep) return;
   const th = g.townhall, sf = g.seasonF % 4;
   const zones = new Set<number>(g.zones.filter(z => z.owner === 1).map(z => z.def.id));

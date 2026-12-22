@@ -1,0 +1,1340 @@
+diff --git a/src/game/ai.ts b/src/game/ai.ts
+index 83ee542..c7a1869 100644
+--- a/src/game/ai.ts
++++ b/src/game/ai.ts
+@@ -536,7 +536,7 @@ function seek(g: Game, u: Unit, b: Building) {
+     }
+     case 'pier': { if (!b.spot) { u.ws = 'wait'; u.wt = 5; return; } startGo(g, u, b.spot.x + (rnd() - 0.5), b.spot.z + (rnd() - 0.5), 7); return; }
+     case 'craft': startGo(g, u, b.x + 2.3, b.z + 1.6, 9); return;
+-    case 'market': startGo(g, u, b.x + (rnd() - 0.5) * 3.5, b.z + 3.4 + rnd(), 12); return; // сделка дольше (было 8 с) — вместе с меньшей выручкой серебра вдвое меньше
++    case 'market': startGo(g, u, b.x + (rnd() - 0.5) * 3.5, b.z + 3.4 + rnd(), 15); return; // сделка ещё дольше (было 8 → 12 → 15 с): рынок приносит серебро пассивно, и немного
+     case 'idol': case 'shrine': case 'volkhvhut': startGo(g, u, b.x + (rnd() - 0.5) * 3, b.z + b.h + 1.8, 12); return;
+   }
+   u.ws = 'wait'; u.wt = 3;
+@@ -566,7 +566,7 @@ function finishGather(g: Game, u: Unit, b: Building) {
+     }
+     case 'pier': sendBack('food', Math.max(1, Math.round(5 * prodMul(g, b, 'fish')))); return;
+     case 'craft': g.addRes('tools', 1, u.x, u.z, 'craft'); u.ws = 'seek'; return;
+-    case 'market': g.addRes('silver', Math.max(1, Math.round(1.5 * prodMul(g, b, 'other'))), u.x, u.z, 'market'); u.ws = 'seek'; return; // раньше 3 серебра за сделку: рынок приносил слишком много
++    case 'market': g.addRes('silver', Math.max(1, Math.round(0.9 * prodMul(g, b, 'other'))), u.x, u.z, 'market'); u.ws = 'seek'; return; // было 3, потом 2 (1.5), теперь 1 серебро за сделку: рынок приносил слишком много
+     case 'idol': case 'shrine': case 'volkhvhut': {
+       const base = b.type === 'shrine' ? 2.4 : b.type === 'idol' ? 1.2 : 1.6;
+       g.addRes('spirit', Math.max(1, Math.round(base * prodMul(g, b, 'other') * ZONES[b.zone].magic * (g.techs.has('respect') ? 1.4 : 1))), u.x, u.z, b.type);
+diff --git a/src/game/cutscene.ts b/src/game/cutscene.ts
+index 33eda81..a4b55d5 100644
+--- a/src/game/cutscene.ts
++++ b/src/game/cutscene.ts
+@@ -11,7 +11,7 @@ import { _t } from '../i18n';
+    Когда построены рыбацкая пристань и пасека и на них назначены рыбак и пасечник (см. story.ts → updateStory), экран медленно уходит
+    в затемнение. Пока он чёрный, камера ставится на пасеку (крупный план), пасечник встаёт у своих ульев, а со стороны Железных гор
+    выходит шайка. Затем свет возвращается: разбойники подходят к пасечнику, идёт разговор, шайка бросает факелы в пасеку (те же факелы
+-   и тот же огонь, что в обычном бою — burn.ts), пасека загорается, разбойники уходят со словами «Мы ещё вернёмся…».
++   и тот же огонь, что в обычном бою — burn.ts), пасека загорается, разбойники уходят со словами «Мы ещё воротимся…».
+    После этого управление возвращается игроку: миссия «Потушите пожар» (story.ts).
+ 
+    Как это устроено. Сценарий — один async-метод script(): он ждёт реальных событий (until) и показывает реплики (say). Всё, что нужно
+@@ -141,16 +141,16 @@ export class Cutscene {
+     // 4. разговор
+     this.dolly = { from: CAM_TD, to: CAM_TD - 2.4, t: 0, dur: 40 };
+     await this.say([
+-      { who: 'bandit', text: _t('Эй ты, кто здесь главный?') },
+-      { who: 'beekeeper', text: _t('Здравствуйте, люди добрые! Не знал, что здесь ещё кто-то есть!') },
+-      { who: 'bandit', text: _t('Заткнись!') },
+-      { who: 'bandit', text: _t('Значит, слушай сюда. Вы приходите на наши земли, рубите наши деревья, строите свои уродливые избы.') },
+-      { who: 'bandit', text: _t('Мы этого так не оставим!') },
+-      { who: 'beekeeper', text: _t('Простите меня, люди добрые, я всего лишь пасечник. Если хотите, я могу вас мёдом угостить. Это всё, что у меня есть.') },
+-      { who: 'bandit', text: _t('Не мёд нам нужен! Слушай меня внимательно.') },
+-      { who: 'bandit', text: _t('Если вы не хотите, чтобы мы пришли и сожгли вашу деревню, то платите дань. С вас 500 серебра. Иначе…') },
+-      { who: 'beekeeper', text: _t('О, Велес! Да где же мы возьмём такие деньжищи?') },
+-      { who: 'bandit', text: _t('Не наши проблемы! И ещё. Путь дальше вам закрыт. И чтобы вы уяснили раз и навсегда…') },
++      { who: 'bandit', text: _t('Эй, ты! Кто тут за старшего?') },
++      { who: 'beekeeper', text: _t('Здравы будьте, люди добрые! Не ведал я, что здесь ещё кто есть!') },
++      { who: 'bandit', text: _t('Цыц!') },
++      { who: 'bandit', text: _t('Так слушай, что скажу. Пришли вы на наши земли, рубите наш лес, ставите свои неказистые избы.') },
++      { who: 'bandit', text: _t('Не спустим мы вам такого!') },
++      { who: 'beekeeper', text: _t('Простите, люди добрые, я ведь всего лишь пасечник. Коли желаете, угощу вас мёдом — иного добра у меня нет.') },
++      { who: 'bandit', text: _t('Не мёд нам надобен! Слушай меня в оба уха.') },
++      { who: 'bandit', text: _t('Коли не хотите, чтобы мы пришли и спалили вашу деревню, платите дань. С вас — 500 серебра. А не то…') },
++      { who: 'beekeeper', text: _t('О, Велес-батюшка! Да где ж нам такие деньжищи взять?') },
++      { who: 'bandit', text: _t('Не наша то печаль! И вот ещё: путь дальше вам заказан. А чтоб запомнили накрепко…') },
+     ]);
+     // 5. шайка бросает факелы в пасеку, пасечник в страхе убегает к Граднице
+     this.runKeeper();
+@@ -164,7 +164,7 @@ export class Cutscene {
+     // 6. уходят, бросив напоследок угрозу
+     this.throws = [];
+     this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.flags.bld = false; orderMove(g, u, pl.spawn.x, pl.spawn.z, true); });
+-    await this.say([{ who: 'bandit', text: _t('Мы ещё вернёмся…'), live: true }]);
++    await this.say([{ who: 'bandit', text: _t('Мы ещё воротимся…'), live: true }]);
+     await this.until(() => this.bandits.every(u => dist(u.x, u.z, ap.x, ap.z) > 15), 9);
+   }
+ 
+diff --git a/src/game/dialogTexts.ts b/src/game/dialogTexts.ts
+index f319cc4..49fe716 100644
+--- a/src/game/dialogTexts.ts
++++ b/src/game/dialogTexts.ts
+@@ -5,14 +5,14 @@ import type { DlgWho } from '../ui/DialogueBox';
+ 
+ /** Что крестьянин говорит о рынке на берегу (на совете деревень это слова второго крестьянина; тот же текст уходит в дневник) */
+ export const MARKET_TALK = {
+-  map: _t('Дозвольте слово молвить. У нас на побережье корабли идут мимо каждый день, а товаров хватает на всех. Поставим рынок у воды — потянутся торговцы, а с ними и серебро. Серебром мы и от разбойников откупимся, пока сила не соберётся, и дружину прокормим, и людей снарядим, и оружие скуём — чтобы идти за новыми землями. Без рынка нам ни армии не собрать, ни земель не взять.'),
++  map: _t('Дозвольте слово молвить. У нас на побережье корабли идут мимо что ни день, а товара на всех хватит. Поставим рынок у воды — потянутся торговцы, а с ними и серебро. Серебром мы и от разбойников откупимся, пока сила не соберётся, и дружину прокормим, и людей снарядим, и оружие скуём — чтобы идти за новыми землями. Без рынка нам ни рати не собрать, ни земель не взять.'),
+ };
+ 
+ /** Совет деревень на глобальной карте (после того, как игрок вышел из Новой земли): говорят люди из разных градов. from — откуда говорящий (s1 — Первый Град, s2 — град у рощи) */
+ export interface CouncilLine { who: DlgWho; from?: 's1' | 's2'; text: string }
+ export const COUNCIL_TALK: CouncilLine[] = [
+-  { who: 'peasant', from: 's2', text: _t('Разбойники не дадут нам жизни. Нам нужно с ними что-то делать.') },
+-  { who: 'militia', from: 's2', text: _t('Нам нужно серебро и нам нужна армия.') },
++  { who: 'peasant', from: 's2', text: _t('Разбойники житья нам не дают. Надобно с ними что-то делать.') },
++  { who: 'militia', from: 's2', text: _t('Нужны нам серебро да добрая рать.') },
+   { who: 'peasant2', from: 's1', text: MARKET_TALK.map },
+-  { who: 'druzhinnik', text: _t('Значит, решено. Мы должны помогать друг другу всем, чем можем. Ради будущего всего Велеса.') },
++  { who: 'druzhinnik', text: _t('Стало быть, решено. Должны мы помогать друг другу, чем только можем. Ради будущего всего Велеса.') },
+ ];
+diff --git a/src/game/ecoSnapshot.ts b/src/game/ecoSnapshot.ts
+index c53812a..890b471 100644
+--- a/src/game/ecoSnapshot.ts
++++ b/src/game/ecoSnapshot.ts
+@@ -4,8 +4,10 @@ import type { Game } from './game';
+ import { MAPCFG, RES_LIST, seasonMulOf, type Res } from './defs';
+ import { readMap, writeMap } from './mapState';
+ import { KINDS, NAT_RES, type Eco, type Kind, type NatRes } from './worldTypes';
+-import { forecast, stateFromMeta } from './worldSim';
++import { UDEFS } from './defs';
++import { forecast, outlook, stateFromMeta, villageName, type Outlook } from './worldSim';
+ import type { SaveMeta } from './saveStore';
++import { _t } from '../i18n';
+ 
+ /** Метки источников (Game.addRes, последний аргумент), которые не считаются постоянным доходом/расходом */
+ const IGNORE = new Set(['build', 'refund', 'kill', 'event', 'trade', 'capture', 'other', 'eat_v', 'eat_s', 'upkeep', 'fire']);
+@@ -58,8 +60,8 @@ export function ecoOf(g: Game): Eco {
+   };
+ }
+ 
+-/** Прогноз на год для окна «Вернуться на карту?» — по живому состоянию игры */
+-export function liveForecast(g: Game) {
++/** Состояние деревни по живой игре — в том же виде, в каком его считает карта (worldSim) */
++function liveState(g: Game) {
+   const eco = ecoOf(g);
+   const meta: Partial<SaveMeta> = {
+     res: Object.fromEntries(RES_LIST.map(r => [r.id, g.res[r.id]])), cap: Object.fromEntries(RES_LIST.map(r => [r.id, g.cap[r.id]])),
+@@ -67,14 +69,38 @@ export function liveForecast(g: Game) {
+   };
+   const armyBy: Record<string, number> = {};
+   for (const u of g.units) if (!u.dead && u.isSoldier) armyBy[u.kind] = (armyBy[u.kind] ?? 0) + 1;
+-  const v = stateFromMeta(g.sid ?? 's1', { ...(meta as SaveMeta), armyBy });
+-  const calendar = g.time + g.calOff;
++  return stateFromMeta(g.sid ?? 's1', { ...(meta as SaveMeta), armyBy });
++}
++
++/** Прогноз на год для окна «Вернуться на карту?» — по живому состоянию игры */
++export function liveForecast(g: Game) {
++  const v = liveState(g), calendar = g.time + g.calOff;
+   return { forecast: forecast(v, calendar), calendar };
+ }
+ 
++/** Что будет с людьми, если сейчас оставить деревню как есть (голод, вымирание) — для сообщений о беде и целей миссии */
++export function liveOutlook(g: Game): Outlook {
++  return outlook(liveState(g), g.time + g.calOff);
++}
++
+ /** После загрузки поселения: применить то, что деревня взяла со своих земель, пока игрока не было (срубленный лес, выработанные жилы) */
++/** Вошли в деревню, куда доехал обоз: говорим, что именно приехало (и стираем запись) */
++export function announceArrivals(g: Game): void {
++  const sid = g.sid; if (!sid) return;
++  const map = readMap(), list = map.arrivals?.[sid]; if (!list?.length) return;
++  for (const a of list) {
++    const parts = [
++      ...RES_LIST.filter(r => (a.res[r.id] ?? 0) > 0).map(r => `${r.name} ${a.res[r.id]}`),
++      ...Object.entries(a.troops).filter(([, n]) => n > 0).map(([k, n]) => `${UDEFS[k]?.name ?? k} ×${n}`),
++    ];
++    if (parts.length) g.notify(_t('Прибыл обоз из «{0}»: {1}', villageName(a.from), parts.join(', ')), 'good');
++  }
++  const rest = { ...(map.arrivals ?? {}) }; delete rest[sid]; writeMap({ arrivals: rest });
++}
++
+ export function applyOffscreenWork(g: Game): void {
+   const sid = g.sid; if (!sid) return;
++  announceArrivals(g);
+   const map = readMap(), dep = map.deplete?.[sid]; if (!dep) return;
+   const th = g.townhall, sf = g.seasonF % 4;
+   const zones = new Set<number>(g.zones.filter(z => z.owner === 1).map(z => z.def.id));
+diff --git a/src/game/game.ts b/src/game/game.ts
+index 2841a57..e3095cc 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -1094,6 +1094,20 @@ export class Game {
+     return d?.unique && this.buildings.some(b => b.type === id && !b.dead) ? _t('«{0}» уже есть — второй строить нельзя', d.name) : null;
+   }
+   /** постройка только что открыта сюжетом и ещё не «замечена» игроком: в меню строительства она подсвечена (flags.hl) */
++  /** Воины возвращаются к мирной жизни: человек остаётся в поселении (место в жилье и еда те же), но откладывает оружие и становится свободным крестьянином */
++  disbandToPeasants(list: Unit[]): number {
++    if (this.tut) return 0;
++    let n = 0;
++    for (const u of list) {
++      if (u.dead || !u.isSoldier) continue;
++      u.prof = 'free'; u.setKind('villager');
++      u.carry = null; u.target = null; u.job = null; u.order = { type: 'none' }; u.ws = 'seek'; u.stance = 'aggr'; u.state = 'idle';
++      this.applyTechsTo(u); u.hp = Math.min(u.hp, u.maxHp);
++      this.puff(u.x, 1.5, u.z, 'heal', 6); n++;
++    }
++    if (n) { this.notify(n === 1 ? _t('Воин сложил оружие и снова стал крестьянином') : _t('Воины сложили оружие и стали крестьянами: {0}', n), 'info'); sfx.onCommand(list.filter(u => !u.dead), 'move'); this.emit(); }
++    return n;
++  }
+   isHighlighted(id: string): boolean { return !!this.flags.hl?.[id] && this.isUnlocked(id); }
+   /** игрок заметил подсвеченную постройку (нажал на неё) — подсветка гаснет */
+   seeBuilding(id: string) { if (this.flags.hl?.[id]) { delete this.flags.hl[id]; this.emit(); } }
+diff --git a/src/game/mapState.ts b/src/game/mapState.ts
+index df605a8..2dad382 100644
+--- a/src/game/mapState.ts
++++ b/src/game/mapState.ts
+@@ -3,7 +3,7 @@
+    Модуль лёгкий (без three.js): им пользуются и карта, и игра. */
+ 
+ import { YEAR_LEN } from './defs';
+-import type { Convoy, Sid, WorldReport } from './worldTypes';
++import type { Arrival, Convoy, Sid, WorldReport } from './worldTypes';
+ import type { JournalEntry } from './journal';
+ export type { Sid };
+ 
+@@ -54,6 +54,8 @@ export interface MapState {
+   help: Sid | null;
+   /** запланированные и идущие обозы / дружины */
+   convoys: Convoy[];
++  /** что доехало до деревни, а игрок ещё не заходил: при входе об этом скажут (и запись сотрётся) */
++  arrivals?: Partial<Record<Sid, Arrival[]>>;
+   nextId: number;
+   /** сколько природного ресурса деревня взяла со своих земель, пока игрока там не было: применяется при входе (деревья срубаются, жилы истощаются) */
+   deplete: Partial<Record<Sid, { wood?: number; stone?: number; iron?: number }>>;
+@@ -87,7 +89,7 @@ export function readMap(): MapState {
+     const r = localStorage.getItem(MAP_KEY);
+     if (!r) return blank();
+     const d = JSON.parse(r) as MapState;
+-    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [], unlocked: d.unlocked ?? {}, told: d.told ?? {} } : blank();
++    return d && d.v === 1 ? { ...blank(), ...d, shown: Array.isArray(d.shown) ? d.shown : [], convoys: Array.isArray(d.convoys) ? d.convoys : [], arrivals: d.arrivals ?? {}, asOf: d.asOf ?? {}, deplete: d.deplete ?? {}, journal: Array.isArray(d.journal) ? d.journal : [], unlocked: d.unlocked ?? {}, told: d.told ?? {} } : blank();
+   } catch { return blank(); }
+ }
+ export function writeMap(patch: Partial<MapState>): MapState {
+@@ -99,7 +101,7 @@ export function clearMap(): void { try { localStorage.removeItem(MAP_KEY); } cat
+ export const hasMapProgress = () => readMap().tutorialDone;
+ 
+ /** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
+-export const GLOBAL_UNLOCKS = ['pier', 'warehouse'] as const;
++export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor'] as const;
+ /** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
+ export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
+ 
+diff --git a/src/game/nav.ts b/src/game/nav.ts
+index bd23c84..19d870c 100644
+--- a/src/game/nav.ts
++++ b/src/game/nav.ts
+@@ -74,7 +74,7 @@ export function requestReturnToMap(g: Game): void {
+ export function finishTutorial(g: Game | null): void {
+   deleteSave('s1'); deleteSave('s2');
+   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
+-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, helped: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], nextId: 1, deplete: {}, report: null, journal: [] });
++  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, helped: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], arrivals: {}, nextId: 1, deplete: {}, report: null, journal: [] });
+   const saved = g ? (g.sid = 's1', writeSave(g, 's1', true)) : Promise.resolve(null);
+   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
+   void saved.catch(() => undefined).finally(goMap);
+diff --git a/src/game/story.ts b/src/game/story.ts
+index 70fac28..c22556e 100644
+--- a/src/game/story.ts
++++ b/src/game/story.ts
+@@ -1,5 +1,7 @@
+ import type { Game } from './game';
+-import { MAPCFG, type Cost } from './defs';
++import { DAY_LEN, MAPCFG, type Cost } from './defs';
++import { liveOutlook } from './ecoSnapshot';
++import { neighbors, readVState } from './worldSim';
+ import { GLOBAL_TALKS, GLOBAL_UNLOCKS, readMap, settlementName, writeMap } from './mapState';
+ import { Cutscene } from './cutscene';
+ import { noticeDialog } from '../ui/dialog';
+@@ -60,6 +62,20 @@ const STAGES: Stage[] = [
+   },
+ ];
+ 
++/** сколько усадеб нужно построить, чтобы стать главным градом Велеса */
++const S1_MANORS = 3;
++const manorsBuilt = (g: Game) => Math.max(g.stats.built.manor ?? 0, g.buildings.filter(b => b.type === 'manor' && b.done && !b.dead).length);
++/** второй этап миссии открывает разговор «Град растёт» (cityGrowsEvent) */
++const s1g = (g: Game) => !!g.flags.s1Grown;
++
++/** Град «процветает сам», если по прогнозу на год еда не убывает и никто не голодает — то есть он прокормит себя и без игрока (тот же расчёт, что в окне «Вернуться на карту?»).
++ *  Считается раз в три секунды (прогноз — это расчёт на годы вперёд), результат лежит в g.flags._thrive. */
++function thrivingNow(g: Game): boolean {
++  if (!g.started || g.ecoHist.length < 60) return false; // пока мало наблюдений, прогнозу верить нельзя
++  const o = liveOutlook(g);
++  return o.known && !o.doomed && !o.starvedYear && o.foodYear >= 0;
++}
++
+ /** Миссия Первого Града после совета деревень (включается диалогом крестьянина при первом входе — showFirstCityIntro) */
+ const S1_STAGES: Stage[] = [{
+   title: _t('Цели миссии'),
+@@ -68,6 +84,12 @@ const S1_STAGES: Stage[] = [{
+     { id: 'prosper', text: _t('Постройте процветающий Град'), when: s1m, dyn: g => _t('Постройте процветающий Град (жителей: {0} из {1})', Math.min(S1_POP, g.stats.peakPop), S1_POP), check: g => g.stats.peakPop >= S1_POP },
+     { id: 'help', text: _t('Помогите соседям справиться с разбойниками'), when: s1m, check: () => !!readMap().helped },
+   ],
++}, {
++  title: _t('Главный град Велеса'),
++  items: [
++    { id: 'manors', text: _t('Постройте усадьбы'), when: s1g, dyn: g => _t('Постройте усадьбы (построено: {0} из {1})', Math.min(S1_MANORS, manorsBuilt(g)), S1_MANORS), check: g => manorsBuilt(g) >= S1_MANORS },
++    { id: 'thrive', text: _t('Град должен процветать: еда в плюсе, даже когда вас нет рядом'), when: s1g, check: g => !!g.flags._thrive },
++  ],
+ }];
+ 
+ /** Условий победы у «Новой земли» пока нет: миссия заканчивается выходом на глобальную карту (совет деревень) */
+@@ -227,7 +249,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
+     {
+       id: 'wolfpack', w: 1, ok: g.buildings.length > 5 && g.time > 700 && cooled(g, 'wolfpack'), make: () => ({
+         id: 'wolfpack', title: _t('Волки у околицы'), icon: '🐺', kind: 'bad', who: 'peasant',
+-        text: _t('Беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что будем делать?'),
++        text: _t('Беда! Мужики у околицы волков приметили — целая стая, голодная. Скотина мечется, а бабы за ворота выйти боятся. Что делать станем?'),
+         options: [
+           { label: _t('Дать отпор'), sub: _t('Три волка нападут. Нужны воины. Шкуры — трофеи.'), act: () => launch(g, { type: 'wolf', n: 3 }) },
+           { label: _t('Бросить стае мяса (−30 еды)'), sub: _t('Волки наедятся и уйдут.'), need: { food: 30 }, act: () => g.notify(_t('Волки ушли, получив мясо.'), 'info') },
+@@ -249,7 +271,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
+     {
+       id: 'badharvest', w: 1, ok: g.season !== 3 && (g.stats.built.farm ?? 0) > 0 && g.time > 800 && cooled(g, 'badharvest'), make: () => ({
+         id: 'badharvest', title: _t('Плохой урожай'), icon: '🌾', kind: 'bad', who: 'peasant',
+-        text: _t('С урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?'),
++        text: _t('С урожаем неладно: градом посевы побило, а на колосьях ржа. Коли сидеть сложа руки, половина поля пропадёт. Как поступим?'),
+         options: [
+           { label: _t('Выделить семена (−25 еды, −10 дерева)'), sub: _t('Посевы пересеют — урожай удастся спасти.'), need: { food: 25, wood: 10 }, act: () => g.notify(_t('Посевы пересеяны. Беда миновала.'), 'info') },
+           { label: _t('Потерпеть'), sub: _t('Еда с ферм −45% на 2 минуты.'), act: () => { g.badHarvestUntil = g.time + 120; g.notify(_t('Плохой урожай: фермы дают меньше 2 минуты.'), 'warn'); } },
+@@ -259,7 +281,7 @@ function eventPool(g: Game): { id: string; w: number; ok: boolean; make: () => G
+     {
+       id: 'forestgift', w: 3, ok: g.flags.leshy === 'friendly', make: () => ({
+         id: 'forestgift', title: _t('Лесной дар'), icon: '🍃', kind: 'good', who: 'leshy',
+-        text: _t('Я оставил у края рощи корзины с дичью, мёдом и шкурами. Это благодарность за то, что роща цела.'),
++        text: _t('Оставил я у края рощи короба с дичью, мёдом да шкурами. То мой поклон вам за то, что роща цела.'),
+         options: [
+           { label: _t('Принять дар'), sub: _t('+30 еды, +3 меха, +2 мёда.'), act: () => { g.addRes('food', 30, undefined, undefined, 'event'); g.addRes('fur', 3, undefined, undefined, 'event'); g.addRes('honey', 2, undefined, undefined, 'event'); g.notify(_t('Дары леса приняты.'), 'good'); } },
+           { label: _t('Вернуть мёд духам (3 мёда)'), sub: _t('+15 духа и +40 дерева от благодарного леса.'), need: { honey: 3 }, act: () => { g.addRes('spirit', 15, undefined, undefined, 'event'); g.addRes('wood', 40, undefined, undefined, 'event'); g.notify(_t('Лес отплатил щедро.'), 'good'); } },
+@@ -283,14 +305,14 @@ function randomEvent(g: Game) {
+ function shoreEvent(): GameEvent {
+   return {
+     id: 'shoreTalk', title: _t('Побережье'), icon: '🎣', kind: 'good', who: 'peasant',
+-    text: _t('Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.'),
++    text: _t('Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для лова не сыскать. Поставим тут пристань да посадим рыбака — будет и хлеб-соль на столе, и запас на зиму.'),
+     options: [{ label: _t('Построим пристань'), sub: _t('Открыта постройка: Рыбацкая пристань.'), act: () => g0.notify(_t('Открыта постройка: Рыбацкая пристань'), 'good') }],
+   };
+ }
+ function berryEvent(): GameEvent {
+   return {
+     id: 'berryTalk', title: _t('Ягодная поляна'), icon: '🐝', kind: 'good', who: 'peasant',
+-    text: _t('Сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой: его и торговцам продать можно, и духов задобрить.'),
++    text: _t('Сколько цветов-то, и пчёлы гудят над каждым кустом! Славное место для пасеки. Мёд — товар дорогой: и торговому люду продать можно, и духов задобрить.'),
+     options: [{ label: _t('Заведём пасеку'), sub: _t('Открыта постройка: Пасека.'), act: () => g0.notify(_t('Открыта постройка: Пасека'), 'good') }],
+   };
+ }
+@@ -311,8 +333,8 @@ function tributeEvent(g: Game): GameEvent {
+ function councilEvent(): GameEvent {
+   return {
+     id: 'council', title: _t('Совет градов'), icon: '🏛️', kind: 'neutral', who: 'peasant',
+-    text: _t('Одним нам не потянуть: и разбойники у порога, и зверь в лесу, и дальние земли ждут. Надо созывать совет градов. Выйдем на карту земель Велеса — там и решим, как нам жить дальше.'),
+-    options: [{ label: _t('Отправимся на карту земель'), sub: _t('Меню (Esc) → «На карту земель».'), act: () => g0.notify(_t('Откройте меню (Esc) и выберите «На карту земель».'), 'info') }],
++    text: _t('Одним нам не сдюжить: и разбойники у порога, и зверь в лесу, и дальние земли зовут. Надобно созвать совет градов. Выйдем на карту земель Велеса — там и порешим, как нам дальше жить.'),
++    options: [{ label: _t('Отправимся на карту земель'), sub: _t('Окно «Земли» → «На карту мира».'), act: () => g0.notify(_t('Откройте окно «Земли» и нажмите «На карту мира».'), 'info') }],
+   };
+ }
+ /** Первый вход в Первый Град после совета деревень: крестьянин говорит о людях с побережья, дальше — миссия «Процветающий Град» (рынок подсвечен в меню) */
+@@ -320,7 +342,7 @@ export function marketIntroEvent(g: Game): GameEvent {
+   const city = settlementName('s1') ?? _t('Первый Град');
+   return {
+     id: 'marketIntro', title: _t('Люди с побережья'), icon: '⚖️', kind: 'good', who: 'peasant',
+-    text: _t('Слыхали вести? К нам с побережья потянется множество людей — кто за работой, кто за защитой. Нужно быть готовыми принять всех. Я верю: «{0}» имеет все шансы стать процветающим Градом!', city),
++    text: _t('Слыхали вести? К нам с побережья потянется люд несметный — кто за работой, кто за защитой. Надобно быть готовыми принять всех. Верю я: быть «{0}» градом процветающим!', city),
+     options: [{
+       label: _t('Принять всех, кто придёт'),
+       sub: _t('Миссия: постройте рынок, вырастите процветающий Град и помогите соседям справиться с разбойниками.'),
+@@ -344,7 +366,7 @@ export function showFirstCityIntro(g: Game) {
+ function warehouseEvent(): GameEvent {
+   return {
+     id: 'warehouseTalk', title: _t('Негде хранить'), icon: '📦', kind: 'good', who: 'peasant',
+-    text: _t('Закрома полны до краёв — новое добро класть некуда, и оно пропадает. Нам негде хранить товары! Нужен склад: тогда и запасов станет больше, и рабочие не будут возвращаться с полными руками.'),
++    text: _t('Закрома полны до краёв — новое добро класть некуда, и пропадает оно зазря. Негде нам товар хранить! Надобен склад: и запасов прибавится, и работникам не придётся ходить с полными руками.'),
+     options: [{ label: _t('Построим склад'), sub: _t('Открыта постройка: Склад (+150 к вместимости запасов).'), act: () => g0.notify(_t('Открыта постройка: Склад'), 'good') }],
+   };
+ }
+@@ -362,7 +384,7 @@ export function checkWarehouse(g: Game) {
+ function raidEvent(g: Game): GameEvent {
+   return {
+     id: 'raid', title: _t('Набег разбойников!'), icon: '🪓', kind: 'bad', who: 'peasant',
+-    text: _t('Дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?'),
++    text: _t('Дозорные кричат: Кудеяр всю шайку собрал и идёт на нас с востока! Хотят припасы забрать да избы пожечь. Сбирать ли нам дружину — или попробуем откупиться?'),
+     options: [
+       { label: _t('К бою!'), sub: _t('Налёт: 7 разбойников (с атаманом).'), act: () => launch(g, { type: 'raid', n: 7 }) },
+       { label: _t('Откупиться (60 серебра)'), sub: _t('Разбойников придёт только 4.'), need: { silver: 60 }, act: () => launch(g, { type: 'raid', n: 4 }) },
+@@ -372,7 +394,7 @@ function raidEvent(g: Game): GameEvent {
+ function smallRaidEvent(g: Game, n: number): GameEvent {
+   return {
+     id: 'smallraid', arg: n, title: _t('Дань за покой'), icon: '🗡️', kind: 'bad', who: 'bandit',
+-    text: _t('Срок вышел — дань подавайте! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)', n),
++    text: _t('Срок вышел — подавайте дань! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)', n),
+     options: [
+       { label: _t('Встретить шайку'), sub: _t('Соберите воинов — разбойники скоро будут у поселения.'), act: () => launch(g, { type: 'small', n }) },
+       { label: _t('Откупиться (35 серебра)'), sub: _t('Шайка повернёт обратно.'), need: { silver: 35 }, act: () => g.notify(_t('Разбойники взяли серебро и ушли.'), 'info') },
+@@ -410,6 +432,8 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
+     case 'marketIntro': return marketIntroEvent(g);
+     case 'fireTalk': return fireTalkEvent(g);
+     case 'councilTalk': return councilTalkEvent(g);
++    case 'cityGrows': return cityGrowsEvent(g);
++    case 'famine': return famineEvent(g);
+     case 'warehouseTalk': return warehouseEvent();
+     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
+   }
+@@ -420,6 +444,7 @@ export function updateStory(g: Game, dt: number) {
+   if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
+   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
+   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
++  checkFamine(g, dt); // «нам не выжить без еды» — во всех поселениях, кроме обучения и песочницы
+   if (g.tut) return; // обучающий уровень идёт по своему сценарию (tutorial.ts)
+   if (MAPCFG.tutorial) { updateFirstCity(g, dt); return; } // Первый Град: своя миссия (после совета деревень)
+   const s = (g as any).story as StoryState;
+@@ -493,14 +518,14 @@ export function updateStory(g: Game, dt: number) {
+ function fireTalkEvent(g: Game): GameEvent {
+   return {
+     id: 'fireTalk', title: _t('После пожара'), icon: '🔥', kind: 'neutral', who: 'peasant',
+-    text: _t('Нам нужно придумать, что делать дальше. С этими разбойниками жизни нам здесь не будет.'),
++    text: _t('Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.'),
+     options: [{ label: _t('Продолжить'), act: () => pushEvent(g, councilTalkEvent(g)) }],
+   };
+ }
+ function councilTalkEvent(g: Game): GameEvent {
+   return {
+     id: 'councilTalk', title: _t('Совет деревень'), icon: '🏛️', kind: 'neutral', who: 'druzhinnik',
+-    text: _t('Собираем совет деревень.'),
++    text: _t('Созываем совет деревень.'),
+     options: [{ label: _t('Отправимся на глобальную карту'), act: () => { g.flags.councilCalled = true; showMapNotice(g); } }],
+   };
+ }
+@@ -510,25 +535,80 @@ function showMapNotice(g: Game) {
+   const was = g.paused; g.paused = true; g.emit();
+   void noticeDialog(
+     _t('Глобальная карта'),
+-    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте меню (Esc) и выберите «Вернуться на карту».'),
++    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте окно «Земли» (кнопка на верхней панели) и нажмите «На карту мира».'),
+   ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
+ }
+ 
+ /* ---------- Первый Град: миссия «Процветающий Град» ---------- */
++/** Когда миссия выполнена, крестьяне говорят, что град растёт и скоро станет главным в Велесе: открывается Усадьба и появляется второй этап миссии */
++function cityGrowsEvent(g: Game): GameEvent {
++  const city = settlementName('s1') ?? _t('Первый Град');
++  return {
++    id: 'cityGrows', title: _t('Град растёт'), icon: '🏰', kind: 'good', who: 'peasant',
++    text: _t('Гляди-ка, люд честной, как наш «{0}» разросся! Что ни день — то новые избы да новые люди. Скоро станем мы главным градом всего Велеса.', city),
++    options: [{
++      label: _t('Возведём усадьбы'),
++      sub: _t('Открыта постройка: Усадьба. Миссия: постройте 3 усадьбы и сделайте так, чтобы град кормил себя и без вас.'),
++      act: () => {
++        g.flags.s1Grown = true; unlockBuilding(g, 'manor');
++        g.notify(_t('Открыта постройка: Усадьба'), 'good'); g.notify(_t('Новая миссия: «Главный град Велеса»'), 'info', true); g.emit();
++      },
++    }],
++  };
++}
+ function updateFirstCity(g: Game, dt: number) {
+   const f = g.flags; f._s1T = (f._s1T ?? 0) + dt;
+   if (f._s1T < 0.5) return;
+   f._s1T = 0;
+   if (!f.s1Mission || !g.started || g.over) return;
+-  const st = g.objectives[0]; if (!st) return;
++  // «город процветает сам»: раз в три секунды прикидываем год вперёд — только когда второй этап открыт и цель ещё не выполнена
++  if (f.s1Grown && !g.objectives[1]?.items[1]?.done) {
++    f._thrT = (f._thrT ?? 0) + 0.5;
++    if (f._thrT >= 3) { f._thrT = 0; f._thrive = thrivingNow(g); }
++  }
+   let fresh = 0;
+-  st.items.forEach((it, k) => {
+-    const def = S1_STAGES[0].items[k];
+-    it.vis = true;
++  g.objectives.forEach((st, si) => st.items.forEach((it, k) => {
++    const def = S1_STAGES[si]?.items[k]; if (!def) return;
++    it.vis = !def.when || it.done || def.when(g);
+     if (def.dyn) it.text = def.dyn(g);
+-    if (!it.done && def.check(g)) { it.done = true; fresh++; }
+-  });
+-  const all = st.items.every(it => it.done);
+-  g.stageIdx = all ? 1 : 0;
+-  if (fresh) { sfx.onQuest(); if (all) { sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); } }
++    if (!it.done && it.vis && def.check(g)) { it.done = true; fresh++; }
++  }));
++  const cur = g.objectives.findIndex(st => st.items.some(it => !it.done));
++  g.stageIdx = cur < 0 ? g.objectives.length : cur;
++  const first = g.objectives[0]?.items.every(it => it.done), second = g.objectives[1]?.items.every(it => it.done);
++  if (fresh) { sfx.onQuest(); if (first && !f.s1Done) { f.s1Done = true; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); } }
++  if (fresh && second && !f.s1Done2) { f.s1Done2 = true; sfx.onStage(); g.notify(_t('Миссия выполнена: наш град — главный град Велеса!'), 'good', true); }
++  // град вырос: крестьянин говорит об этом (один раз), когда никто больше не говорит
++  if (first && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
++}
++
++/* ---------- голод: «без помощи соседей мы все умрём» ---------- */
++function famineEvent(g: Game): GameEvent {
++  return {
++    id: 'famine', title: _t('Голод!'), icon: '🌾', kind: 'bad', who: 'peasant',
++    text: _t('Беда лютая! Закрома пусты, а до новой жатвы нам не дотянуть: перемрём мы все до единого, ежели соседи не подсобят. Без хлеба не выжить нам! Надобно просить подмоги у соседнего града — выйти на карту мира и направить к нам обоз с едой.'),
++    options: [
++      { label: _t('Выйти на карту мира'), sub: _t('Окно «Земли» → «На карту мира». Отправьте обоз с едой из соседнего града.'), act: () => { if (g.sid && g.started) { g.mapPrompt = true; g.emit(); } } },
++      { label: _t('Потерпим ещё'), sub: _t('Положимся на свои силы.'), act: () => g.notify(_t('Люди затянули пояса и надеются на лучшее.'), 'warn') },
++    ],
++  };
++}
++/** есть ли у кого просить помощи: соседний град основан и у него есть чем поделиться */
++function neighborHasFood(g: Game): boolean {
++  return !!g.sid && neighbors(g.sid).some(n => (readVState(n)?.res.food ?? 0) >= 30);
++}
++/** Раз в несколько секунд прикидываем: если оставить град как есть — доживут ли люди до того, как хозяйство оправится? Если почти все крестьяне вымрут
++ *  (расчёт тот же, что на карте земель), а еды уже в обрез — крестьянин говорит, что нужна помощь соседей. Снова напомнит, только когда беда минует и вернётся. */
++function checkFamine(g: Game, dt: number) {
++  if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
++  const f = g.flags; f._fmT = (f._fmT ?? 0) + dt;
++  if (f._fmT < 4) return;
++  f._fmT = 0;
++  if (g.ecoHist.length < 90 || g.time < 480) return; // первые минуты игры хозяйство только налаживается, а прогноз ещё сырой: тревогу не бьём
++  const o = liveOutlook(g);
++  if (!o.doomed) { f._fmOk = (f._fmOk ?? 0) + 4; if (f._fmOk >= 60) f.famineSent = false; return; }
++  f._fmOk = 0;
++  const scarce = g.res.food <= Math.max(25, g.foodUse * DAY_LEN * 2); // еды осталось меньше чем на двое суток (или голод уже начался)
++  if (f.famineSent || !scarce || g.cut?.active || g.events.some(e => e.who) || !neighborHasFood(g)) return;
++  f.famineSent = true; g0 = g; pushEvent(g, famineEvent(g));
+ }
+diff --git a/src/game/tutorial.ts b/src/game/tutorial.ts
+index 4a02bcf..1eab09f 100644
+--- a/src/game/tutorial.ts
++++ b/src/game/tutorial.ts
+@@ -426,10 +426,10 @@ export class Tutorial {
+ 
+     /* ---------- 1. Высадка ---------- */
+     await this.say([
+-      { who: 'peasant', text: _t('Вот и добрались... Долго же нас несло по этой воде. И куда теперь?') },
+-      { who: 'militia', text: _t('Куда князь велел, туда и пришли. Говорят, за этими водами земли богатые. Леса полны зверя, реки рыбой.') },
+-      { who: 'peasant', text: _t('Говорить-то можно что угодно. А кто знает, что нас здесь ждёт?') },
+-      { who: 'druzhinnik', text: _t('Сперва осмотрим окрестности. Найдём место для деревни, проверим, есть ли поблизости лес и камень. Без припасов долго не протянем.') },
++      { who: 'peasant', text: _t('Вот и добрались, слава богам... Долго же нас по водам несло. Куда ж теперь путь держать?') },
++      { who: 'militia', text: _t('Куда князь велел, туда и пришли. Сказывают, за этими водами земли тучные: леса зверем полны, реки — рыбой.') },
++      { who: 'peasant', text: _t('Сказывать-то всякое можно. А что нас тут ждёт — один Велес ведает.') },
++      { who: 'druzhinnik', text: _t('Сперва оглядим окрестности. Сыщем место для села, поглядим, есть ли окрест лес да камень. Без припасов долго нам не протянуть.') },
+     ]);
+     this.cine = false;
+     this.holdUnits(false); // камера остаётся на том же стандартном плане, что и в начале (без отдаления)
+@@ -450,7 +450,7 @@ export class Tutorial {
+     await this.panTo([[g.cam.tx, g.cam.tz], [fire.x, fire.z]], 9); // быстрее прежних 14 с
+     this.gatherAtBorder(bp); // пока камера далеко, отряд встаёт у самой границы — до поляны идти недалеко
+     await this.wait(0.8);
+-    await this.say([{ who: 'druzhinnik', text: _t('Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!') }]);
++    await this.say([{ who: 'druzhinnik', text: _t('Вот здесь и встанет наш первый Град. Отсюда и пойдёт Велес!') }]);
+     // барьер у поляны снят
+     for (let i = 0; i < GW * GH; i++) if (w.zoneGrid[i] === 1) w.block[i] &= ~4;
+     g.cam.ty = 0.55; g.centerOn(bp.x + 2, bp.z, false);
+@@ -479,7 +479,7 @@ export class Tutorial {
+     if (this.druz && !this.druz.dead) this.druz.hp = Math.max(this.druz.hp, this.druz.maxHp * 0.65);
+     this.cine = true; g.input.clearSel(); this.stopAll(); // камера остаётся на месте, к говорящему не прыгает
+     g.cam.td = STD_TD; g.cam.tp = STD_TP; // после схватки — снова обычный план (без приближения)
+-    await this.say([{ who: 'druzhinnik', text: _t('Всё. Что вы встали? Принимайтесь за работу! Здесь и будем возводить Градницу!') }]);
++    await this.say([{ who: 'druzhinnik', text: _t('Ну, будет! Что стали, как вкопанные? Беритесь за дело! Здесь и срубим Градницу!') }]);
+     this.cine = false;
+     g.cam.td = STD_TD; g.cam.tp = STD_TP;
+ 
+@@ -490,7 +490,7 @@ export class Tutorial {
+     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'lumberjack' && u.job?.type === 'sawmill'));
+     this.tick1(1); await this.wait(1.2);
+     this.cine = true; // на стройке камера принадлежит игроку: к говорящим не приближается
+-    await this.say([{ who: 'lumberjack', text: _t('Зима близко, а еда заканчивается. Что делать будем?') }]);
++    await this.say([{ who: 'lumberjack', text: _t('Зима у порога, а харчи на исходе. Что ж делать-то станем?') }]);
+     this.cine = false;
+ 
+     /* ---------- 6. Ферма ---------- */
+@@ -500,7 +500,7 @@ export class Tutorial {
+     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'farmer' && u.job?.type === 'farm'));
+     this.tick1(1); await this.wait(1.2);
+     this.cine = true; 
+-    await this.say([{ who: 'druzhinnik', text: _t('Ну вот и всё. Начало положено.') }]);
++    await this.say([{ who: 'druzhinnik', text: _t('Ну вот и почин сделан. Дай-то боги, чтобы и дальше так шло.') }]);
+     this.cine = false;
+ 
+     /* ---------- 7. Градница ---------- */
+@@ -508,7 +508,7 @@ export class Tutorial {
+     this.setTask(_t('Построить Градницу'), [_t('Построить каменоломню и назначить каменщика'), '', '', ''],
+       _t('Для Градницы нужны запасы. Поставьте каменоломню на светящееся место, назначьте работников и дождитесь, пока счётчики наполнятся. Если долго — ускорьте время кнопками слева внизу.'));
+     this.cine = true; 
+-    await this.say([{ who: 'peasant', text: _t('Нам нужно больше камней, еды и дерева!') }]);
++    await this.say([{ who: 'peasant', text: _t('Надобно нам больше камня, хлеба и дерева!') }]);
+     this.cine = false;
+     await this.buildOne('quarry', 0);
+     await this.until(() => g.units.some(u => !u.dead && u.team === 'player' && u.prof === 'mason' && u.job?.type === 'quarry'));
+@@ -534,8 +534,8 @@ export class Tutorial {
+     await this.fadeTo(0, 2000); await this.wait(1.2);
+     
+     await this.say([
+-      { who: 'druzhinnik', text: _t('Вот и началась наша история. И история нового Града.') },
+-      { who: 'peasant', text: _t('Да здравствует Велес!') },
++      { who: 'druzhinnik', text: _t('Вот и начался наш сказ — сказ о новом Граде.') },
++      { who: 'peasant', text: _t('Слава Велесу!') },
+     ]);
+     // музыка затихает; тишина, потом дрожь земли и полёт змея
+     hushMusic(3.2);
+@@ -543,8 +543,8 @@ export class Tutorial {
+     await this.dragonScene();
+     await this.wait(0.8);
+     await this.say([
+-      { who: 'peasant', text: _t('Ох, чую я, ждёт нас большая беда...') },
+-      { who: 'druzhinnik', text: _t('Ждёт нас большое приключение!') },
++      { who: 'peasant', text: _t('Ох, чует сердце моё — ждёт нас лихо великое...') },
++      { who: 'druzhinnik', text: _t('Ждёт нас путь дальний да дела славные!') },
+     ]);
+     // заставка с названием: без затемнения — надпись проявляется прямо поверх сцены, где остановилась камера
+     this.title = playStory('veles-title.mp3', 'music', { fadeIn: 1.2 });
+@@ -699,18 +699,18 @@ export class Tutorial {
+     g.cam.td = STD_TD; g.cam.tp = STD_TP; g.cam.tx = mx + Math.sin(yaw) * 2.6; g.cam.tz = mz + Math.cos(yaw) * 2.6;
+     
+     await this.say([
+-      { who: 'bandit', text: _t('Эй! А ну стоять!') },
+-      { who: 'militia', text: _t('Вы кто такие? Назовитесь!') },
+-      { who: 'bandit', text: _t('Здесь мы вопросы задаём! Вам кто разрешал деревья из нашего леса рубить?') },
+-      { who: 'peasant', text: _t('Мы не знали, что здесь кто-то живёт!') },
+-      { who: 'druzhinnik', text: _t('Мы здесь по указу Князя! Нам велено отстроить здесь Град! Не мешайте нам!') },
+-      { who: 'bandit', text: _t('Князь? Ха! Далеко ваш князь отсюда. Здесь его власть ничего не значит.') },
+-      { who: 'druzhinnik', text: _t('Мы не ищем ссоры. Нам нужна земля для поселения. Не станем мешать вам, если вы не станете мешать нам.') },
+-      { who: 'bandit', text: _t('А мы, значит, должны просто смотреть, как вы тут обживаетесь? Оставьте все свои припасы здесь, а сами валите к своему Князю!') },
+-      { who: 'druzhinnik', text: _t('Негоже так с людьми общаться!') },
+-      { who: 'bandit', text: _t('Слышал, братцы? Похоже, гости не понимают по-хорошему.') },
+-      { who: 'peasant', text: _t('Что же теперь будет?!') },
+-      { who: 'druzhinnik', text: _t('Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!') },
++      { who: 'bandit', text: _t('Эй, ты! А ну, стой!') },
++      { who: 'militia', text: _t('Кто такие будете? Назовитесь!') },
++      { who: 'bandit', text: _t('Тут мы спрашиваем! Кто вам дозволил наш лес рубить?') },
++      { who: 'peasant', text: _t('Не ведали мы, что здесь кто живёт!') },
++      { who: 'druzhinnik', text: _t('Мы здесь по княжьему слову! Велено нам Град тут поставить! Не чините нам помех!') },
++      { who: 'bandit', text: _t('Князь? Ха! Далече ваш князь отсель. Здесь его слово — что ветер в поле.') },
++      { who: 'druzhinnik', text: _t('Мы ссоры не ищем. Земля нам надобна, чтобы селиться. Не тронем вас, коли и вы нас не тронете.') },
++      { who: 'bandit', text: _t('А нам, стало быть, глядеть, как вы тут обживаетесь? Оставьте припасы все до крохи, а сами ступайте восвояси, к своему Князю!') },
++      { who: 'druzhinnik', text: _t('Негоже так с людьми речи вести!') },
++      { who: 'bandit', text: _t('Слыхали, братцы? Гости-то по-хорошему разуметь не желают.') },
++      { who: 'peasant', text: _t('Что же теперь станется с нами?!') },
++      { who: 'druzhinnik', text: _t('Делайте своё дело да держитесь купно. Эти земли нам ещё отстаивать придётся!') },
+     ]);
+     // кино продолжается: сразу за разговором — схватка (камера приблизится в beginFight)
+   }
+@@ -728,7 +728,7 @@ export class Tutorial {
+     await this.wait(0.6);
+     await this.fadeTo(0, 1300);
+     await this.wait(1.6); // леса поднимаются на глазах
+-    await this.say([{ who: 'peasant', text: _t('Наш Град будет прекрасен!') }]);
++    await this.say([{ who: 'peasant', text: _t('Красен будет наш Град!') }]);
+     await this.fadeTo(1, 900);
+     g.centerOn(back.x, back.z, true);
+     await this.wait(0.5);
+diff --git a/src/game/worldSim.ts b/src/game/worldSim.ts
+index 86233e1..2fedfde 100644
+--- a/src/game/worldSim.ts
++++ b/src/game/worldSim.ts
+@@ -18,7 +18,7 @@
+ import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
+ import { IDLE_LIMIT, LINKS, SETTLEMENTS, readMap, writeMap, yearOf, type MapState } from './mapState';
+ import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
+-import { KINDS, NAT_RES, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
++import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSnap, type WorldReport } from './worldTypes';
+ import { _t } from '../i18n';
+ 
+ export const zeroBag = (): ResBag => Object.fromEntries(RES_LIST.map(r => [r.id, 0])) as ResBag;
+@@ -180,6 +180,42 @@ export function forecast(v0: VState, fromClock: number): Forecast {
+   return { gain, spend, delta, wasted, dpop: v.pop - pop0, lasts, reserveYears, reserve: { ...v0.eco.reserve }, win: v0.eco.win, known, risks };
+ }
+ 
++/* =====================================================================
++   ОБРЕЧЕНА ЛИ ДЕРЕВНЯ: хватит ли жителям еды, чтобы дожить до выздоровления
++   ===================================================================== */
++export interface Outlook {
++  /** без помощи извне почти все крестьяне вымрут раньше, чем хозяйство оправится (новые не придут: родиться без еды некому) */
++  doomed: boolean;
++  /** наименьшее число крестьян за горизонт расчёта (расчёт не убивает последнего, поэтому «1» значит «вымерли все») */
++  minVillagers: number;
++  deaths: number;
++  /** в течение ближайшего года еда кончалась (голод) */
++  starvedYear: boolean;
++  /** как изменится запас еды ровно через год */
++  foodYear: number;
++  known: boolean;
++}
++/** Живём дальше по снимку экономики (как в forecast), но смотрим не на таблицу, а на людей: сколько крестьян останется в худшую минуту.
++ *  Горизонт — два года: хватает, чтобы увидеть и зиму, и следующую весну, когда уже можно оправиться. */
++export function outlook(v0: VState, fromClock: number, years = 2): Outlook {
++  if (!v0.eco) return { doomed: false, minVillagers: Math.max(0, v0.pop - armyTotal(v0.army)), deaths: 0, starvedYear: false, foodYear: 0, known: false };
++  const w = cloneState(v0);
++  const villagersOf = (x: VState) => Math.max(0, x.pop - Math.min(x.pop, armyTotal(x.army)));
++  const start = villagersOf(w), food0 = w.res.food, to = fromClock + years * YEAR_LEN, y1 = fromClock + YEAR_LEN;
++  let minV = start, deaths = 0, starvedYear = false, foodYear = 0, gotYear = false;
++  for (let t = fromClock, guard = 0; t < to - 1e-6 && guard++ < 40;) {
++    const idx = Math.floor(t / SEASON_LEN + 1e-9);
++    let end = Math.min(to, (idx + 1) * SEASON_LEN); if (t < y1 - 1e-6) end = Math.min(end, y1);
++    const o = simulate(w, t, end);
++    deaths += o.deaths; if (t < y1 - 1e-6 && o.starved) starvedYear = true;
++    minV = Math.min(minV, villagersOf(w));
++    t = end;
++    if (!gotYear && t >= y1 - 1e-6) { gotYear = true; foodYear = w.res.food - food0; }
++  }
++  const doomed = start >= 2 && deaths > 0 && minV <= Math.max(1, Math.floor(start * 0.2));
++  return { doomed, minVillagers: minV, deaths, starvedYear, foodYear, known: true };
++}
++
+ /* =====================================================================
+    ДОКУМЕНТ ДЕРЕВНИ: сводка + сохранение. Изменения воинов и жителей пишутся прямо в сохранение,
+    чтобы при входе в деревню там стояли те самые солдаты.
+@@ -210,14 +246,22 @@ function townhallPos(save: any): { x: number; z: number } {
+   return t ? { x: t.cx * 2 + 4, z: t.cz * 2 + 4 } : { x: 40, z: 62 };
+ }
+ const isSoldierSave = (u: any) => u.team === 'player' && u.kind !== 'villager';
+-
+-/** убрать из сохранения n воинов вида kind; вернуть их сохранения */
++/** крестьяне в обозе: отдельный «вид» в составе (troops.villager); в дружину они не входят и жильё занимают так же, как воины */
++export const PEASANT = 'villager';
++/** убрать из сохранения n воинов (или крестьян) вида kind; вернуть их сохранения. Крестьян берём сначала свободных, потом занятых работой */
+ function takeSoldiers(d: Doc, kind: string, n: number): unknown[] {
+   if (!d.save) return [];
+-  const idx: number[] = []; const units: any[] = d.save.units;
+-  for (let i = units.length - 1; i >= 0 && idx.length < n; i--) if (isSoldierSave(units[i]) && units[i].kind === kind) idx.push(i);
++  const units: any[] = d.save.units;
++  const cand: number[] = [];
++  for (let i = units.length - 1; i >= 0; i--) {
++    const u = units[i];
++    if (kind === PEASANT ? (u.team === 'player' && u.kind === PEASANT) : (isSoldierSave(u) && u.kind === kind)) cand.push(i);
++  }
++  if (kind === PEASANT) cand.sort((a, b) => (units[a].prof === 'free' ? 0 : 1) - (units[b].prof === 'free' ? 0 : 1));
++  const idx = cand.slice(0, Math.max(0, n));
+   const out = idx.map(i => units[i]);
+-  d.save.units = units.filter((_, i) => !idx.includes(i));
++  const gone = new Set(idx);
++  d.save.units = units.filter((_, i) => !gone.has(i));
+   return out;
+ }
+ /** поставить воинов у градницы */
+@@ -228,6 +272,7 @@ function placeSoldiers(d: Doc, data: unknown[]): void {
+     const u = JSON.parse(JSON.stringify(raw)); const a = i * 2.4 + rnd(), r = 6 + (i % 4) * 1.4;
+     const x = th.x + Math.cos(a) * r, z = th.z + 5 + Math.sin(a) * r;
+     Object.assign(u, { id: id++, x, z, path: [], pi: 0, order: { type: 'none' }, target: null, job: null, cd: 0, ws: 'seek', wt: 0, carry: null, site: null, home: { x, z }, wanderT: 0, state: 'idle', provoked: null, fleeT: 0, lastHit: 99, flags: {}, hp: u.maxHp ?? u.hp });
++    if (u.kind === PEASANT) u.prof = 'free'; // пришёл крестьянин: прежней работы у него здесь нет
+     d.save.units.push(u);
+   });
+   d.save.uid = id;
+@@ -283,6 +328,8 @@ export function pendingFor(map: MapState, sid: Sid) {
+ 
+ export interface VillageView {
+   sid: Sid; name: string; v: VState; forecast: Forecast;
++  /** без чужой помощи все крестьяне умрут от голода раньше, чем деревня оправится (см. outlook) */
++  doom: boolean;
+   /** сколько можно отдать (запас минус уже запланированное) и сколько ещё поместится (вместимость минус то, что едет) */
+   give: ResBag; room: ResBag; giveTroops: Record<string, number>; roomPeople: number;
+   heads: number; villagers: number;
+@@ -291,9 +338,11 @@ export function viewVillage(sid: Sid, map = readMap()): VillageView | null {
+   const v = readVState(sid); if (!v) return null;
+   const p = pendingFor(map, sid), give = zeroBag(), room = zeroBag();
+   for (const r of RES_LIST) { give[r.id] = Math.max(0, Math.floor(v.res[r.id] - p.outRes[r.id])); room[r.id] = Math.max(0, Math.floor(v.cap[r.id] - v.res[r.id] - p.inRes[r.id])); }
+-  const giveTroops: Record<string, number> = {}; for (const k in v.army) giveTroops[k] = Math.max(0, v.army[k] - (p.outTroops[k] ?? 0));
+-  const army = armyTotal(v.army);
+-  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers: Math.max(0, v.pop - army) };
++  const army = armyTotal(v.army), villagers = Math.max(0, v.pop - army);
++  // крестьяне идут первой строкой; в граде всегда остаётся хотя бы один крестьянин
++  const giveTroops: Record<string, number> = { [PEASANT]: Math.max(0, villagers - 1 - (p.outTroops[PEASANT] ?? 0)) };
++  for (const k in v.army) if (k !== PEASANT) giveTroops[k] = Math.max(0, v.army[k] - (p.outTroops[k] ?? 0));
++  return { sid, name: villageName(sid), v, forecast: forecast(v, map.clock), doom: outlook(v, map.clock).doomed, give, room, giveTroops, roomPeople: Math.max(0, v.housing - v.pop - p.inTroops), heads: v.pop, villagers };
+ }
+ 
+ /* =====================================================================
+@@ -307,7 +356,7 @@ export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok:
+   for (const r of RES_LIST) { const n = Math.floor(inp.res[r.id] ?? 0); if (n > 0) res[r.id] = n; }
+   for (const k in inp.troops) { const n = Math.floor(inp.troops[k] ?? 0); if (n > 0) troops[k] = n; }
+   const nTroops = Object.values(troops).reduce((a, b) => a + b, 0);
+-  if (!Object.keys(res).length && !nTroops) return { ok: false, error: _t('Выберите, что отправить: ресурсы или воинов.') };
++  if (!Object.keys(res).length && !nTroops) return { ok: false, error: _t('Выберите, что отправить: ресурсы, крестьян или воинов.') };
+   const path = findPath(inp.from, inp.to);
+   if (!path) return { ok: false, error: _t('Между этими деревнями нет тропы.') };
+   const a = viewVillage(inp.from, map), b = viewVillage(inp.to, map);
+@@ -317,8 +366,8 @@ export function planConvoy(inp: PlanInput): { ok: true; convoy: Convoy } | { ok:
+     if (n > a.give[r.id]) return { ok: false, error: _t('В «{0}» не хватает ресурса «{1}»: свободно {2}.', a.name, r.name, a.give[r.id]) };
+     if (n > b.room[r.id]) return { ok: false, error: _t('В «{0}» не хватит места на складе: «{1}» — можно принять не больше {2}.', b.name, r.name, b.room[r.id]) };
+   }
+-  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: _t('В «{0}» нет столько воинов: {1} — доступно {2}.', a.name, unitName(k), a.giveTroops[k] ?? 0) };
+-  if (nTroops > b.roomPeople) return { ok: false, error: _t('В «{0}» негде расселить людей (свободного жилья: {1}) — отправка дружины невозможна.', b.name, b.roomPeople) };
++  for (const k in troops) if (troops[k] > (a.giveTroops[k] ?? 0)) return { ok: false, error: _t('В «{0}» нет столько людей: {1} — доступно {2}.', a.name, unitName(k), a.giveTroops[k] ?? 0) };
++  if (nTroops > b.roomPeople) return { ok: false, error: _t('В «{0}» негде расселить людей (свободного жилья: {1}) — отправка невозможна.', b.name, b.roomPeople) };
+   const convoy: Convoy = { id: map.nextId, from: inp.from, to: inp.to, path, leg: 0, loaded: false, res, troops, units: {}, year: yearOf(map.clock) };
+   writeMap({ convoys: [...map.convoys, convoy], nextId: map.nextId + 1 });
+   return { ok: true, convoy };
+@@ -405,6 +454,7 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
+ 
+   // 1. обозы: погрузка → отрезок пути → доставка
+   const moves: MoveRep[] = []; const notes: string[] = []; const keep: Convoy[] = [];
++  const arrivals: NonNullable<MapState['arrivals']> = JSON.parse(JSON.stringify(map.arrivals ?? {}));
+   for (const c of map.convoys) {
+     const src = byId.get(c.from);
+     if (!c.loaded) {
+@@ -414,8 +464,9 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
+       for (const r of RES_LIST) { const want = c.res[r.id] ?? 0; if (!want) continue; const got = Math.min(want, Math.floor(src.v.res[r.id])); if (got > 0) { load[r.id] = got; src.v.res[r.id] -= got; } if (got < want) notes.push(_t('Обозу не хватило: «{0}» ({1}) — взято {2} из {3}.', resName(r.id), villageName(c.from), got, want)); }
+       const troops: Record<string, number> = {}, units: Record<string, unknown[]> = {};
+       for (const k in c.troops) {
+-        const got = takeSoldiers(src, k, Math.min(c.troops[k], src.v.army[k] ?? 0));
+-        if (got.length) { troops[k] = got.length; units[k] = got; src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
++        const have = k === PEASANT ? Math.max(0, src.v.pop - armyTotal(src.v.army) - 1) : (src.v.army[k] ?? 0); // крестьян оставляем хотя бы одного
++        const got = takeSoldiers(src, k, Math.min(c.troops[k], have));
++        if (got.length) { troops[k] = got.length; units[k] = got; if (k !== PEASANT) src.v.army[k] = (src.v.army[k] ?? 0) - got.length; src.v.pop -= got.length; }
+       }
+       c.res = load; c.troops = troops; c.units = units; c.loaded = true; src.dirty = true;
+       if (!Object.keys(load).length && !Object.keys(troops).length) { notes.push(_t('Обоз ушёл пустым и вернулся — отменён.')); continue; }
+@@ -428,7 +479,12 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
+       if (!dst) { mv.note = _t('Деревня назначения недоступна — обоз вернулся.'); if (home) giveBack(home, c); }
+       else {
+         const left = deliver(dst, c);
+-        if (Object.values(c.troops).some(n => n > 0)) writeMap({ helped: true }); // дружина дошла до соседа — «помощь соседям» оказана
++        // что именно приняла деревня (без возвращённого остатка) — об этом скажут при входе
++        const got: Arrival = { from: c.from, res: {}, troops: {} };
++        for (const r of RES_LIST) { const n = (c.res[r.id] ?? 0) - (left.res[r.id] ?? 0); if (n > 0) got.res[r.id] = n; }
++        for (const k in c.troops) { const n = c.troops[k] - (left.units[k]?.length ?? 0); if (n > 0) got.troops[k] = n; }
++        if (Object.keys(got.res).length || Object.keys(got.troops).length) (arrivals[c.to] ??= []).push(got);
++        if (Object.entries(c.troops).some(([k, n]) => k !== PEASANT && n > 0)) writeMap({ helped: true }); // дружина дошла до соседа — «помощь соседям» оказана
+         if (left.note) mv.note = left.note;
+         if (home && (Object.keys(left.res).length || Object.keys(left.units).length)) giveBack(home, { res: left.res, units: left.units });
+       }
+@@ -446,7 +502,7 @@ export function endYear(): { ok: true; report: WorldReport } | { ok: false; help
+   });
+   docs.forEach(closeDoc);
+   const asOf: MapState['asOf'] = {}; for (const d of docs) asOf[d.sid] = to;
+-  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: keep, deplete, help: null });
++  writeMap({ clock: to, asOf, idle: map.idle + 1, convoys: keep, arrivals, deplete, help: null });
+   return { ok: true, report: { kind: 'year', fromClock: from, toClock: to, years: (to - from) / YEAR_LEN, villages, moves, notes } };
+ }
+ 
+@@ -461,7 +517,7 @@ function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; unit
+   let room = Math.max(0, dst.v.housing - dst.v.pop); const accept: unknown[] = [];
+   for (const k in c.units) {
+     const arr = c.units[k]; const take = Math.min(arr.length, room); room -= take;
+-    if (take > 0) { accept.push(...arr.slice(0, take)); dst.v.army[k] = (dst.v.army[k] ?? 0) + take; dst.v.pop += take; }
++    if (take > 0) { accept.push(...arr.slice(0, take)); if (k !== PEASANT) dst.v.army[k] = (dst.v.army[k] ?? 0) + take; dst.v.pop += take; }
+     if (take < arr.length) { leftUnits[k] = arr.slice(take); parts.push(_t('негде расселить: {0} ×{1}', unitName(k), arr.length - take)); }
+   }
+   if (accept.length) placeSoldiers(dst, accept);
+@@ -469,7 +525,7 @@ function deliver(dst: Doc, c: Convoy): { res: Partial<Record<Res, number>>; unit
+ }
+ function giveBack(home: Doc, c: Pick<Convoy, 'res' | 'units'>): void {
+   for (const r of RES_LIST) { const n = c.res[r.id] ?? 0; if (n) home.v.res[r.id] = Math.min(Math.max(home.v.cap[r.id], home.v.res[r.id]), home.v.res[r.id] + n); }
+-  const back: unknown[] = []; for (const k in c.units) { back.push(...c.units[k]); home.v.army[k] = (home.v.army[k] ?? 0) + c.units[k].length; home.v.pop += c.units[k].length; }
++  const back: unknown[] = []; for (const k in c.units) { back.push(...c.units[k]); if (k !== PEASANT) home.v.army[k] = (home.v.army[k] ?? 0) + c.units[k].length; home.v.pop += c.units[k].length; }
+   if (back.length) placeSoldiers(home, back);
+   home.dirty = true;
+ }
+diff --git a/src/game/worldTypes.ts b/src/game/worldTypes.ts
+index 51d8bd5..8e858a6 100644
+--- a/src/game/worldTypes.ts
++++ b/src/game/worldTypes.ts
+@@ -67,6 +67,9 @@ export interface Convoy {
+   year: number;
+ }
+ 
++/** Что приехало в деревню обозом: показывается при входе в неё («Прибыл обоз…»), чтобы было видно, откуда взялись припасы и люди */
++export interface Arrival { from: Sid; res: Partial<Record<Res, number>>; troops: Record<string, number> }
++
+ export interface VillageSnap { res: ResBag; cap: ResBag; pop: number; army: number; housing: number }
+ export interface VillageDelta {
+   sid: Sid;
+diff --git a/src/locales/en.json b/src/locales/en.json
+index bedc6b9..0ee5849 100644
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -699,7 +699,6 @@
+  "Разбойников: {0}. Они идут к вашему поселению!": "Bandits: {0}. They are heading for your settlement!",
+  "Шайка из {0} разбойников вышла на тропу к вашему поселению!": "A gang of {0} bandits has set out on the trail to your settlement!",
+  "Волчья стая у границ поселения!": "A wolf pack at the settlement's borders!",
+- "Беда! Мужики заметили у околицы волков — целая голодная стая. Скот беспокоится, а бабы боятся выходить за ворота. Что будем делать?": "Trouble! The men spotted wolves at the outskirts — a whole hungry pack. The cattle are restless, and the women are afraid to go past the gates. What shall we do?",
+  "Дать отпор": "Fight them off",
+  "Три волка нападут. Нужны воины. Шкуры — трофеи.": "Three wolves will attack. Warriors needed. Hides are trophies.",
+  "Бросить стае мяса (−30 еды)": "Throw the pack some meat (−30 food)",
+@@ -716,7 +715,6 @@
+  "Прогнать": "Drive her away",
+  "Ничего не происходит.": "Nothing happens.",
+  "Ведьма ушла, ворча проклятия.": "The witch left, grumbling curses.",
+- "С урожаем неладно: град побил посевы, а на колосьях ржавчина. Если ничего не делать, половина поля пропадёт. Как поступим?": "Something is wrong with the harvest: hail battered the crops, and the ears are rusted. If we do nothing, half the field will be lost. What shall we do?",
+  "Выделить семена (−25 еды, −10 дерева)": "Set aside seed (−25 food, −10 wood)",
+  "Посевы пересеют — урожай удастся спасти.": "The fields will be resown — the harvest can be saved.",
+  "Посевы пересеяны. Беда миновала.": "The fields are resown. The trouble has passed.",
+@@ -724,18 +722,15 @@
+  "Еда с ферм −45% на 2 минуты.": "Food from farms −45% for 2 minutes.",
+  "Плохой урожай: фермы дают меньше 2 минуты.": "Poor harvest: farms yield less for 2 minutes.",
+  "Лесной дар": "Gift of the Forest",
+- "Я оставил у края рощи корзины с дичью, мёдом и шкурами. Это благодарность за то, что роща цела.": "I left baskets of game, honey and hides at the edge of the grove. This is thanks for keeping the grove whole.",
+  "Принять дар": "Accept the gift",
+  "+30 еды, +3 меха, +2 мёда.": "+30 food, +3 furs, +2 honey.",
+  "Дары леса приняты.": "The gifts of the forest are accepted.",
+  "Вернуть мёд духам (3 мёда)": "Return the honey to the spirits (3 honey)",
+  "+15 духа и +40 дерева от благодарного леса.": "+15 spirit and +40 wood from the grateful forest.",
+  "Лес отплатил щедро.": "The forest repaid generously.",
+- "Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для рыбной ловли не сыскать. Поставим здесь пристань и наймём рыбака — будет нам и еда на столе, и запас на зиму.": "Look at the shore! A quiet bay, and the water is teeming with fish. You won't find a better place to fish. Let's build a pier here and hire a fisher — we'll have food on the table and a reserve for winter.",
+  "Построим пристань": "Let's build the pier",
+  "Открыта постройка: Рыбацкая пристань.": "Building unlocked: Fishing Pier.",
+  "Открыта постройка: Рыбацкая пристань": "Building unlocked: Fishing Pier",
+- "Сколько тут цветов — и пчёлы гудят над каждым кустом! Отличное место для пасеки. Мёд — товар дорогой: его и торговцам продать можно, и духов задобрить.": "So many flowers here — and bees buzzing over every bush! An excellent spot for an apiary. Honey is a pricey good: it can be sold to traders and used to appease the spirits.",
+  "Заведём пасеку": "Let's start an apiary",
+  "Открыта постройка: Пасека.": "Building unlocked: Apiary.",
+  "Открыта постройка: Пасека": "Building unlocked: Apiary",
+@@ -747,26 +742,20 @@
+  "Отказать": "Refuse",
+  "Разбойники не прощают отказа — скоро жди налёта.": "Bandits do not forgive a refusal — expect a raid soon.",
+  "Посланец плюнул под ноги: «Ждите гостей».": "The envoy spat at your feet: “Expect guests.”",
+- "Одним нам не потянуть: и разбойники у порога, и зверь в лесу, и дальние земли ждут. Надо созывать совет градов. Выйдем на карту земель Велеса — там и решим, как нам жить дальше.": "We can't manage on our own: bandits at the door, beasts in the forest, and distant lands are waiting. We must convene a council of towns. We'll head to the map of Veles's lands — there we will decide how to live on.",
+  "Отправимся на карту земель": "Let's go to the world map",
+- "Меню (Esc) → «На карту земель».": "Menu (Esc) → “To the World Map”.",
+- "Откройте меню (Esc) и выберите «На карту земель».": "Open the menu (Esc) and choose “To the World Map”.",
+  "Рынок на берегу": "A Market on the Shore",
+  "Построим рынок на берегу": "Let's build a market on the shore",
+  "Рынок подсвечен в меню строительства.": "The Market is highlighted in the build menu.",
+  "Рынок можно ставить у воды — он подсвечен в меню строительства.": "The Market can be placed by the water — it is highlighted in the build menu.",
+  "Негде хранить": "Nowhere to Store It",
+- "Закрома полны до краёв — новое добро класть некуда, и оно пропадает. Нам негде хранить товары! Нужен склад: тогда и запасов станет больше, и рабочие не будут возвращаться с полными руками.": "The bins are full to the brim — there is nowhere to put new goods, and they are lost. We have nowhere to store our goods! We need a warehouse: then we'll have more stock, and workers won't return with full hands.",
+  "Построим склад": "Let's build a warehouse",
+  "Открыта постройка: Склад (+150 к вместимости запасов).": "Building unlocked: Warehouse (+150 storage capacity).",
+  "Открыта постройка: Склад": "Building unlocked: Warehouse",
+  "Набег разбойников!": "Bandit Raid!",
+- "Дозорные кричат: Кудеяр собрал всю шайку и идёт на нас с востока! Хотят забрать припасы и сжечь избы. Соберём дружину — или попробуем откупиться?": "The watchmen cry out: Kudeyar has gathered the whole gang and is coming at us from the east! They want to take our supplies and burn the huts. Shall we raise a retinue — or try to pay them off?",
+  "К бою!": "To arms!",
+  "Налёт: 7 разбойников (с атаманом).": "Raid: 7 bandits (with the ataman).",
+  "Откупиться (60 серебра)": "Pay them off (60 silver)",
+  "Разбойников придёт только 4.": "Only 4 bandits will come.",
+- "Срок вышел — дань подавайте! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)": "Time's up — hand over the tribute! And if you don't, our gang of {0} souls will come and take it ourselves. (A permanent payoff is available in the “Diplomacy” tab.)",
+  "Встретить шайку": "Meet the gang",
+  "Соберите воинов — разбойники скоро будут у поселения.": "Gather your warriors — the bandits will soon be at the settlement.",
+  "Откупиться (35 серебра)": "Pay them off (35 silver)",
+@@ -798,59 +787,30 @@
+  "Здесь пока нечего захватывать — идите на поляну": "There is nothing to claim here yet — go to the glade",
+  "Сначала осмотритесь": "Look around first",
+  "Новое задание: {0}": "New task: {0}",
+- "Вот и добрались... Долго же нас несло по этой воде. И куда теперь?": "Here we are at last... We drifted on these waters for so long. And where now?",
+- "Куда князь велел, туда и пришли. Говорят, за этими водами земли богатые. Леса полны зверя, реки рыбой.": "Where the prince commanded, there we came. They say the lands beyond these waters are rich. Forests full of game, rivers full of fish.",
+- "Говорить-то можно что угодно. А кто знает, что нас здесь ждёт?": "Anyone can say anything. Who knows what awaits us here?",
+- "Сперва осмотрим окрестности. Найдём место для деревни, проверим, есть ли поблизости лес и камень. Без припасов долго не протянем.": "First let's look around. We'll find a spot for the village and check whether there's forest and stone nearby. We won't last long without supplies.",
+  "Исследуйте новые земли": "Explore new lands",
+  "Дойдите до границы побережья (светящийся столб)": "Reach the edge of the coast (the glowing pillar)",
+  "Выделите отряд (ЛКМ или рамкой) и правой кнопкой мыши отправьте к светящемуся столбу. Колесо — масштаб, WASD или края экрана — камера.": "Select the squad (left-click or drag a box) and right-click to send it to the glowing pillar. Mouse wheel — zoom, WASD or screen edges — camera.",
+- "Вот здесь и будет наш первый Град. Отсюда и начнётся Велес!": "Right here will be our first Town. This is where Veles begins!",
+  "Захватите новый участок": "Claim a new plot",
+  "Выбрать поляну и начать захват": "Choose the glade and begin the claim",
+  "Щёлкните ЛКМ по поляне за границей — откроется карточка района. Нажмите «Захватить»: поселенец пойдёт ставить идола Велеса.": "Left-click the glade beyond the border — the district card will open. Press “Claim”: a settler will go to set up the idol of Veles.",
+- "Всё. Что вы встали? Принимайтесь за работу! Здесь и будем возводить Градницу!": "That's it. Why are you standing there? Get to work! Right here we will raise the Town Hall!",
+  "Построить лесопилку и назначить лесоруба": "Build a sawmill and assign a lumberjack",
+  "Построить лесопилку": "Build a sawmill",
+  "Назначить лесоруба": "Assign a lumberjack",
+  "Откройте «Строительство» → «Лесопилка» и поставьте её на светящееся место. Затем выделите крестьянина и назначьте его лесорубом (кнопка профессии в карточке или ПКМ по лесопилке).": "Open “Construction” → “Sawmill” and place it on the glowing spot. Then select a peasant and assign him as a lumberjack (the profession button in the card or right-click on the sawmill).",
+- "Зима близко, а еда заканчивается. Что делать будем?": "Winter is near, and food is running out. What shall we do?",
+  "Построить ферму": "Build a farm",
+  "Назначить фермера": "Assign a farmer",
+  "В меню строительства появилась «Ферма» — поставьте её на светящееся место, потом назначьте земледельца (ПКМ по ферме или профессия в карточке жителя).": "“Farm” has appeared in the build menu — place it on the glowing spot, then assign a farmer (right-click on the farm or the profession in the villager's card).",
+- "Ну вот и всё. Начало положено.": "Well, that's all. The beginning is made.",
+  "Построить Градницу": "Build the Town Hall",
+  "Построить каменоломню и назначить каменщика": "Build a quarry and assign a mason",
+  "Для Градницы нужны запасы. Поставьте каменоломню на светящееся место, назначьте работников и дождитесь, пока счётчики наполнятся. Если долго — ускорьте время кнопками слева внизу.": "The Town Hall needs supplies. Place a quarry on the glowing spot, assign workers and wait for the counters to fill. If it takes too long — speed up time with the buttons at the bottom left.",
+- "Нам нужно больше камней, еды и дерева!": "We need more stone, food and wood!",
+  "Припасов достаточно — можно закладывать Градницу!": "Supplies are sufficient — we can lay the Town Hall!",
+- "Вот и началась наша история. И история нового Града.": "And so our story begins. The story of a new Town.",
+- "Да здравствует Велес!": "Long live Veles!",
+- "Ох, чую я, ждёт нас большая беда...": "Oh, I sense great trouble awaits us...",
+- "Ждёт нас большое приключение!": "A great adventure awaits us!",
+  "На поляну выходят вооружённые люди!": "Armed men come out into the glade!",
+- "Эй! А ну стоять!": "Hey! Halt right there!",
+- "Вы кто такие? Назовитесь!": "Who are you? Name yourselves!",
+- "Здесь мы вопросы задаём! Вам кто разрешал деревья из нашего леса рубить?": "We're the ones asking questions here! Who gave you leave to cut trees in our forest?",
+- "Мы не знали, что здесь кто-то живёт!": "We didn't know anyone lived here!",
+- "Мы здесь по указу Князя! Нам велено отстроить здесь Град! Не мешайте нам!": "We are here by the Prince's decree! We were ordered to build a Town here! Do not hinder us!",
+- "Князь? Ха! Далеко ваш князь отсюда. Здесь его власть ничего не значит.": "The Prince? Ha! Your prince is far from here. His power means nothing here.",
+- "Мы не ищем ссоры. Нам нужна земля для поселения. Не станем мешать вам, если вы не станете мешать нам.": "We seek no quarrel. We need land for a settlement. We won't hinder you if you won't hinder us.",
+- "А мы, значит, должны просто смотреть, как вы тут обживаетесь? Оставьте все свои припасы здесь, а сами валите к своему Князю!": "So we're just supposed to watch you settle in? Leave all your supplies here and get yourselves back to your Prince!",
+- "Негоже так с людьми общаться!": "That's no way to treat people!",
+- "Слышал, братцы? Похоже, гости не понимают по-хорошему.": "You hear that, brothers? Looks like the guests don't understand kind words.",
+- "Что же теперь будет?!": "What will happen now?!",
+- "Делайте своё дело и держитесь вместе. Эти земли нам ещё предстоит отстоять!": "Do your work and stick together. We still have to defend these lands!",
+- "Наш Град будет прекрасен!": "Our Town will be magnificent!",
+  "Град у рощи": "Town by the Grove",
+  "Выберите другую деревню.": "Choose another village.",
+- "Выберите, что отправить: ресурсы или воинов.": "Choose what to send: resources or warriors.",
+  "Между этими деревнями нет тропы.": "There is no trail between these villages.",
+  "Деревня ещё не основана.": "The village has not been founded yet.",
+  "В «{0}» не хватает ресурса «{1}»: свободно {2}.": "“{0}” lacks the resource “{1}”: {2} available.",
+  "В «{0}» не хватит места на складе: «{1}» — можно принять не больше {2}.": "“{0}” lacks storage space: “{1}” — no more than {2} can be accepted.",
+- "В «{0}» нет столько воинов: {1} — доступно {2}.": "“{0}” does not have that many warriors: {1} — {2} available.",
+- "В «{0}» негде расселить людей (свободного жилья: {1}) — отправка дружины невозможна.": "“{0}” has nowhere to house people (free housing: {1}) — the retinue cannot be sent.",
+  "Голод: умерло жителей — {0}.": "Famine: villagers died — {0}.",
+  "Еды в обрез: жители голодают.": "Food is tight: the villagers are starving.",
+  "Зимой не хватило дров — люди мёрзли.": "There was not enough firewood in winter — people froze.",
+@@ -950,7 +910,6 @@
+  "Меню (Esc)": "Menu (Esc)",
+  "Пауза (P)": "Pause (P)",
+  "Скорость ×{0} ({1})": "Speed ×{0} ({1})",
+- "Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.": "Grow your settlement: build huts and workshops, build up stocks. When you are ready, open the menu (Esc) and return to the map of Veles's lands.",
+  "Песочница:": "Sandbox:",
+  "Миссия: «Новая земля»": "Mission: “New Land”",
+  "Условия победы": "Victory conditions",
+@@ -1004,7 +963,6 @@
+  "👑 атаман": "👑 ataman",
+  "🌲 Хозяин Рощи": "🌲 Master of the Grove",
+  "На карту мира": "To the World Map",
+- "Поселение сохранится — на карте можно отправить обоз или дружину в другой град.": "The settlement will be kept — on the map you can send a convoy or a retinue to another town.",
+  "· под вашей властью": "· under your rule",
+  "· разведано": "· explored",
+  "Сведения о ресурсах и зверях учитывают только то, что вы уже видели. Нажмите «К земле», чтобы перейти на карте и открыть захват.": "Information about resources and beasts covers only what you have already seen. Press “To the land” to jump there on the map and open the claim.",
+@@ -1482,7 +1440,6 @@
+  "Захваченных земель-районов": "Claimed land districts",
+  "Земель": "Lands",
+  "Дружина: воины всех градов": "Retinue: warriors of all towns",
+- "Дружина": "Retinue",
+  "Цифры обновляются при каждом сохранении города — при возвращении на карту они свежие.": "The figures update each time a town is saved — when you return to the map they are fresh.",
+  "Кнопка «Передача» внизу слева: выберите на карте, откуда и куда отправить припасы и воинов": "The “Transfer” button at the bottom left: choose on the map where to send supplies and warriors from and to",
+  "Обмен между градами": "Exchange between towns",
+@@ -1494,7 +1451,6 @@
+  " · поставок в очереди: {0}": " · shipments queued: {0}",
+  "Деревня просит помощи": "A village asks for help",
+  "Конец года {0}": "End of year {0}",
+- "Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов": "Transfer mode: choose on the map where to send supplies and warriors from and to",
+  "Появится, когда на карте будет два соединённых града": "Will appear when the map has two connected towns",
+  "Передача включена": "Transfer on",
+  "Передача": "Transfer",
+@@ -1526,20 +1482,16 @@
+  "земель: {0}": "lands: {0}",
+  "Град ещё не основан.": "The town is not founded yet.",
+  "Обозы и дружины в пути": "Convoys and retinues on the road",
+- "Обоз и дружину отправлять пока некуда: соседний град ещё не основан.": "There is nowhere to send a convoy or retinue yet: the neighboring town is not founded.",
+  "Что будет за год": "What the year will bring",
+  "Так вы оставили град. Запасы и люди меняются раз в год — когда на карте нажата «Конец года».": "This is how you left the town. Stocks and people change once a year — when “End of Year” is pressed on the map.",
+  "Отправить припасы в другой град — выедут в конце года": "Send supplies to another town — they depart at the end of the year",
+  "Отправить обоз": "Send convoy",
+- "Отправить воинов в другой град — выступят в конце года": "Send warriors to another town — they march at the end of the year",
+- "Отправить дружину": "Send retinue",
+  "Вы пришли из другого града: пока вы добираетесь, проходит год — все грады живут, обозы идут, потом вы входите": "You came from another town: while you travel, a year passes — all towns live on, convoys travel, and then you enter",
+  "⏳ В дороге пройдёт год": "⏳ A year will pass on the road",
+  "Войти в град": "Enter the town",
+  "Передача между градами": "Transfer between towns",
+  "Отправить": "Send",
+  " · ресурсов {0}": " · resources {0}",
+- " · воинов {0}": " · warriors {0}",
+  "Откуда": "From",
+  "Поменять направление": "Swap direction",
+  "Куда": "To",
+@@ -1552,13 +1504,10 @@
+  " — места не хватает": " — not enough room",
+  "В «": "In “",
+  "» нечего отправлять: всё на складе уже занято другими поставками или склад пуст.": "” there is nothing to send: everything in storage is already committed to other shipments, or the storage is empty.",
+- "» нет воинов, которых можно отправить.": "” has no warriors that can be sent.",
+  "Свободного жилья в «": "Free housing in “",
+- " — расселить дружину негде": " — nowhere to house the retinue",
+  "Уже в очереди поставок (": "Already in the shipment queue (",
+  "Передача между градами · шаг": "Transfer between towns · step",
+  "из 2": "of 2",
+- "Нажмите на град на карте, ОТКУДА отправить припасы и воинов.": "Click a town on the map to choose where to send supplies and warriors FROM.",
+  "Теперь выберите град назначения — отсюда: «{0}». Доступные подсвечены.": "Now choose the destination town — from here: “{0}”. Available ones are highlighted.",
+  "Пока вас не было: {0}": "While you were away: {0}",
+  "Год {0} завершён — наступает год {1}": "Year {0} has ended — year {1} begins",
+@@ -1648,38 +1597,19 @@
+  "Постройте процветающий Град (жителей: {0} из {1})": "Build a thriving Town (residents: {0} of {1})",
+  "Помогите соседям справиться с разбойниками": "Help your neighbours deal with the bandits",
+  "Люди с побережья": "People from the coast",
+- "Слыхали вести? К нам с побережья потянется множество людей — кто за работой, кто за защитой. Нужно быть готовыми принять всех. Я верю: «{0}» имеет все шансы стать процветающим Градом!": "Heard the news? A great many people will come to us from the coast — some for work, some for protection. We must be ready to take everyone in. I believe \"{0}\" has every chance of becoming a thriving Town!",
+  "Принять всех, кто придёт": "Welcome everyone who comes",
+  "Миссия: постройте рынок, вырастите процветающий Град и помогите соседям справиться с разбойниками.": "Mission: build a market, grow a thriving Town and help your neighbours deal with the bandits.",
+  "Новая миссия: «Процветающий Град»": "New mission: \"A Thriving Town\"",
+  "После пожара": "After the fire",
+- "Нам нужно придумать, что делать дальше. С этими разбойниками жизни нам здесь не будет.": "We have to figure out what to do next. With these bandits around, there will be no life for us here.",
+  "Совет деревень": "Council of the villages",
+- "Собираем совет деревень.": "We are calling a council of the villages.",
+  "Отправимся на глобальную карту": "Let us go to the global map",
+  "Новая цель: выйдите на глобальную карту": "New goal: go out to the global map",
+  "Глобальная карта": "Global map",
+- "Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте меню (Esc) и выберите «Вернуться на карту».": "You can return to the global map at any moment, but do not leave your village at a loss: villages live on without you. To go out to the map, open the menu (Esc) and choose \"Return to the map\".",
+  "Миссия выполнена: Град процветает!": "Mission complete: the Town is thriving!",
+- "Эй ты, кто здесь главный?": "Hey you, who is in charge here?",
+- "Здравствуйте, люди добрые! Не знал, что здесь ещё кто-то есть!": "Greetings, good people! I didn't know anyone else was here!",
+- "Заткнись!": "Shut up!",
+- "Значит, слушай сюда. Вы приходите на наши земли, рубите наши деревья, строите свои уродливые избы.": "Then listen up. You come onto our land, cut down our trees, build your ugly huts.",
+- "Мы этого так не оставим!": "We won't let this go!",
+- "Простите меня, люди добрые, я всего лишь пасечник. Если хотите, я могу вас мёдом угостить. Это всё, что у меня есть.": "Forgive me, good people, I am only a beekeeper. If you like, I can treat you to some honey. It is all I have.",
+- "Не мёд нам нужен! Слушай меня внимательно.": "It's not honey we want! Listen to me carefully.",
+- "Если вы не хотите, чтобы мы пришли и сожгли вашу деревню, то платите дань. С вас 500 серебра. Иначе…": "If you don't want us to come and burn your village down, pay tribute. 500 silver from you. Or else…",
+- "О, Велес! Да где же мы возьмём такие деньжищи?": "Oh, Veles! Where would we ever get that kind of money?",
+- "Не наши проблемы! И ещё. Путь дальше вам закрыт. И чтобы вы уяснили раз и навсегда…": "Not our problem! And one more thing. The way onward is closed to you. And so that you understand once and for all…",
+- "Мы ещё вернёмся…": "We will be back…",
+  "Разбойники подожгли пасеку! Нажмите на здание и потушите огонь, пока оно не сгорело.": "The bandits have set the apiary on fire! Click the building and put out the flames before it burns down.",
+  "Пасечница": "Beekeeper",
+  "Пасечник": "Beekeeper",
+  "Пропустить сцену": "Skip scene",
+- "Дозвольте слово молвить. У нас на побережье корабли идут мимо каждый день, а товаров хватает на всех. Поставим рынок у воды — потянутся торговцы, а с ними и серебро. Серебром мы и от разбойников откупимся, пока сила не соберётся, и дружину прокормим, и людей снарядим, и оружие скуём — чтобы идти за новыми землями. Без рынка нам ни армии не собрать, ни земель не взять.": "Allow me a word. On our coast ships sail past every day, and we have goods enough for everyone. Let us build a market by the water — traders will come, and silver with them. With silver we can buy off the bandits until our strength gathers, feed the retinue, equip the people and forge weapons — to go and take new lands. Without a market we can neither raise an army nor seize land.",
+- "Разбойники не дадут нам жизни. Нам нужно с ними что-то делать.": "The bandits will not let us live. We have to do something about them.",
+- "Нам нужно серебро и нам нужна армия.": "We need silver and we need an army.",
+- "Значит, решено. Мы должны помогать друг другу всем, чем можем. Ради будущего всего Велеса.": "Then it is decided. We must help one another in every way we can. For the future of all Veles.",
+  "из «{0}»": "from \"{0}\"",
+  "Решено": "Decided",
+  "Далее": "Next",
+@@ -1694,5 +1624,101 @@
+  "С разбойниками одному граду «{city}» не справиться. Нужно выйти на глобальную карту и собрать совет деревень.": "\"{city}\" cannot deal with the bandits alone. We must go out to the global map and call a council of the villages.",
+  "Миссия: «Процветающий Город»": "Mission: \"A Thriving Town\"",
+  "Миссия: «Процветающий Град»": "Mission: \"A Thriving Town\"",
+- "Путь дальше закрыт": "The way onward is closed"
++ "Путь дальше закрыт": "The way onward is closed",
++ "» нет людей, которых можно отправить.": "» has no people who can be sent.",
++ " — расселить людей негде": " — nowhere to house the newcomers",
++ "Обоз и людей отправлять пока некуда: соседний град ещё не основан.": "Nowhere to send a convoy or people yet: the neighbouring town is not founded.",
++ "Режим передачи: выберите на карте, откуда и куда отправить припасы, крестьян и воинов": "Transfer mode: choose on the map where to send supplies, peasants and warriors from and to",
++ "Нажмите на град на карте, ОТКУДА отправить припасы, крестьян и воинов.": "Click a town on the map to send supplies, peasants and warriors FROM.",
++ "Отправить крестьян и воинов в другой град — выступят в конце года": "Send peasants and warriors to another town — they set out at the end of the year",
++ "Отправить людей": "Send people",
++ "Дружина": "Warband",
++ "Люди и дружина": "People & warband",
++ " · людей {0}": " · people {0}",
++ "Беда: без помощи соседей все жители умрут от голода раньше, чем град оправится. Отправьте сюда обоз с едой!": "Disaster: without help from neighbours every villager will starve before the town can recover. Send a food convoy here!",
++ "Выберите, что отправить: ресурсы, крестьян или воинов.": "Choose what to send: resources, peasants or warriors.",
++ "В «{0}» нет столько людей: {1} — доступно {2}.": "«{0}» does not have that many: {1} — {2} available.",
++ "В «{0}» негде расселить людей (свободного жилья: {1}) — отправка невозможна.": "«{0}» has nowhere to house the people (free housing: {1}) — cannot send.",
++ "Прибыл обоз из «{0}»: {1}": "A convoy has arrived from «{0}»: {1}",
++ "Окно «Земли» → «На карту мира».": "The “Lands” window → “To the world map”.",
++ "Откройте окно «Земли» и нажмите «На карту мира».": "Open the “Lands” window and press “To the world map”.",
++ "Вот и добрались, слава богам... Долго же нас по водам несло. Куда ж теперь путь держать?": "Here we are at last... We drifted on these waters for so long. And where now?",
++ "Куда князь велел, туда и пришли. Сказывают, за этими водами земли тучные: леса зверем полны, реки — рыбой.": "Where the prince commanded, there we came. They say the lands beyond these waters are rich. Forests full of game, rivers full of fish.",
++ "Сказывать-то всякое можно. А что нас тут ждёт — один Велес ведает.": "Anyone can say anything. Who knows what awaits us here?",
++ "Сперва оглядим окрестности. Сыщем место для села, поглядим, есть ли окрест лес да камень. Без припасов долго нам не протянуть.": "First let's look around. We'll find a spot for the village and check whether there's forest and stone nearby. We won't last long without supplies.",
++ "Вот здесь и встанет наш первый Град. Отсюда и пойдёт Велес!": "Right here will be our first Town. This is where Veles begins!",
++ "Ну, будет! Что стали, как вкопанные? Беритесь за дело! Здесь и срубим Градницу!": "That's it. Why are you standing there? Get to work! Right here we will raise the Town Hall!",
++ "Зима у порога, а харчи на исходе. Что ж делать-то станем?": "Winter is near, and food is running out. What shall we do?",
++ "Ну вот и почин сделан. Дай-то боги, чтобы и дальше так шло.": "Well, that's all. The beginning is made.",
++ "Надобно нам больше камня, хлеба и дерева!": "We need more stone, food and wood!",
++ "Вот и начался наш сказ — сказ о новом Граде.": "And so our story begins. The story of a new Town.",
++ "Слава Велесу!": "Long live Veles!",
++ "Ох, чует сердце моё — ждёт нас лихо великое...": "Oh, I sense great trouble awaits us...",
++ "Ждёт нас путь дальний да дела славные!": "A great adventure awaits us!",
++ "Эй, ты! А ну, стой!": "Hey! Halt right there!",
++ "Кто такие будете? Назовитесь!": "Who are you? Name yourselves!",
++ "Тут мы спрашиваем! Кто вам дозволил наш лес рубить?": "We're the ones asking questions here! Who gave you leave to cut trees in our forest?",
++ "Не ведали мы, что здесь кто живёт!": "We didn't know anyone lived here!",
++ "Мы здесь по княжьему слову! Велено нам Град тут поставить! Не чините нам помех!": "We are here by the Prince's decree! We were ordered to build a Town here! Do not hinder us!",
++ "Князь? Ха! Далече ваш князь отсель. Здесь его слово — что ветер в поле.": "The Prince? Ha! Your prince is far from here. His power means nothing here.",
++ "Мы ссоры не ищем. Земля нам надобна, чтобы селиться. Не тронем вас, коли и вы нас не тронете.": "We seek no quarrel. We need land for a settlement. We won't hinder you if you won't hinder us.",
++ "А нам, стало быть, глядеть, как вы тут обживаетесь? Оставьте припасы все до крохи, а сами ступайте восвояси, к своему Князю!": "So we're just supposed to watch you settle in? Leave all your supplies here and get yourselves back to your Prince!",
++ "Негоже так с людьми речи вести!": "That's no way to treat people!",
++ "Слыхали, братцы? Гости-то по-хорошему разуметь не желают.": "You hear that, brothers? Looks like the guests don't understand kind words.",
++ "Что же теперь станется с нами?!": "What will happen now?!",
++ "Делайте своё дело да держитесь купно. Эти земли нам ещё отстаивать придётся!": "Do your work and stick together. We still have to defend these lands!",
++ "Красен будет наш Град!": "Our Town will be magnificent!",
++ "Эй, ты! Кто тут за старшего?": "Hey you, who is in charge here?",
++ "Здравы будьте, люди добрые! Не ведал я, что здесь ещё кто есть!": "Greetings, good people! I didn't know anyone else was here!",
++ "Цыц!": "Shut up!",
++ "Так слушай, что скажу. Пришли вы на наши земли, рубите наш лес, ставите свои неказистые избы.": "Then listen up. You come onto our land, cut down our trees, build your ugly huts.",
++ "Не спустим мы вам такого!": "We won't let this go!",
++ "Простите, люди добрые, я ведь всего лишь пасечник. Коли желаете, угощу вас мёдом — иного добра у меня нет.": "Forgive me, good people, I am only a beekeeper. If you like, I can treat you to some honey. It is all I have.",
++ "Не мёд нам надобен! Слушай меня в оба уха.": "It's not honey we want! Listen to me carefully.",
++ "Коли не хотите, чтобы мы пришли и спалили вашу деревню, платите дань. С вас — 500 серебра. А не то…": "If you don't want us to come and burn your village down, pay tribute. 500 silver from you. Or else…",
++ "О, Велес-батюшка! Да где ж нам такие деньжищи взять?": "Oh, Veles! Where would we ever get that kind of money?",
++ "Не наша то печаль! И вот ещё: путь дальше вам заказан. А чтоб запомнили накрепко…": "Not our problem! And one more thing. The way onward is closed to you. And so that you understand once and for all…",
++ "Мы ещё воротимся…": "We will be back…",
++ "Разбойники житья нам не дают. Надобно с ними что-то делать.": "The bandits will not let us live. We have to do something about them.",
++ "Нужны нам серебро да добрая рать.": "We need silver and we need an army.",
++ "Стало быть, решено. Должны мы помогать друг другу, чем только можем. Ради будущего всего Велеса.": "Then it is decided. We must help one another in every way we can. For the future of all Veles.",
++ "Дозвольте слово молвить. У нас на побережье корабли идут мимо что ни день, а товара на всех хватит. Поставим рынок у воды — потянутся торговцы, а с ними и серебро. Серебром мы и от разбойников откупимся, пока сила не соберётся, и дружину прокормим, и людей снарядим, и оружие скуём — чтобы идти за новыми землями. Без рынка нам ни рати не собрать, ни земель не взять.": "Allow me a word. On our coast ships sail past every day, and we have goods enough for everyone. Let us build a market by the water — traders will come, and silver with them. With silver we can buy off the bandits until our strength gathers, feed the retinue, equip the people and forge weapons — to go and take new lands. Without a market we can neither raise an army nor seize land.",
++ "Поглядите на берег! Тихая бухта, а рыбы в воде — видимо-невидимо. Лучшего места для лова не сыскать. Поставим тут пристань да посадим рыбака — будет и хлеб-соль на столе, и запас на зиму.": "Look at the shore! A quiet bay, and the water is teeming with fish. You won't find a better place to fish. Let's build a pier here and hire a fisher — we'll have food on the table and a reserve for winter.",
++ "Сколько цветов-то, и пчёлы гудят над каждым кустом! Славное место для пасеки. Мёд — товар дорогой: и торговому люду продать можно, и духов задобрить.": "So many flowers here — and bees buzzing over every bush! An excellent spot for an apiary. Honey is a pricey good: it can be sold to traders and used to appease the spirits.",
++ "Закрома полны до краёв — новое добро класть некуда, и пропадает оно зазря. Негде нам товар хранить! Надобен склад: и запасов прибавится, и работникам не придётся ходить с полными руками.": "The bins are full to the brim — there is nowhere to put new goods, and they are lost. We have nowhere to store our goods! We need a warehouse: then we'll have more stock, and workers won't return with full hands.",
++ "Дозорные кричат: Кудеяр всю шайку собрал и идёт на нас с востока! Хотят припасы забрать да избы пожечь. Сбирать ли нам дружину — или попробуем откупиться?": "The watchmen cry out: Kudeyar has gathered the whole gang and is coming at us from the east! They want to take our supplies and burn the huts. Shall we raise a retinue — or try to pay them off?",
++ "Срок вышел — подавайте дань! А не дадите, так наша шайка из {0} душ придёт и возьмёт сама. (Постоянный откуп — во вкладке «Дипломатия».)": "Time's up — hand over the tribute! And if you don't, our gang of {0} souls will come and take it ourselves. (A permanent payoff is available in the “Diplomacy” tab.)",
++ "Беда! Мужики у околицы волков приметили — целая стая, голодная. Скотина мечется, а бабы за ворота выйти боятся. Что делать станем?": "Trouble! The men spotted wolves at the outskirts — a whole hungry pack. The cattle are restless, and the women are afraid to go past the gates. What shall we do?",
++ "С урожаем неладно: градом посевы побило, а на колосьях ржа. Коли сидеть сложа руки, половина поля пропадёт. Как поступим?": "Something is wrong with the harvest: hail battered the crops, and the ears are rusted. If we do nothing, half the field will be lost. What shall we do?",
++ "Оставил я у края рощи короба с дичью, мёдом да шкурами. То мой поклон вам за то, что роща цела.": "I left baskets of game, honey and hides at the edge of the grove. This is thanks for keeping the grove whole.",
++ "Одним нам не сдюжить: и разбойники у порога, и зверь в лесу, и дальние земли зовут. Надобно созвать совет градов. Выйдем на карту земель Велеса — там и порешим, как нам дальше жить.": "We can't manage on our own: bandits at the door, beasts in the forest, and distant lands are waiting. We must convene a council of towns. We'll head to the map of Veles's lands — there we will decide how to live on.",
++ "Слыхали вести? К нам с побережья потянется люд несметный — кто за работой, кто за защитой. Надобно быть готовыми принять всех. Верю я: быть «{0}» градом процветающим!": "Heard the news? A great many people will come to us from the coast — some for work, some for protection. We must be ready to take everyone in. I believe \"{0}\" has every chance of becoming a thriving Town!",
++ "Надобно нам помыслить, как дальше быть. С этими разбойниками житья нам здесь не будет.": "We have to figure out what to do next. With these bandits around, there will be no life for us here.",
++ "Созываем совет деревень.": "We are calling a council of the villages.",
++ "Беда лютая! Закрома пусты, а до новой жатвы нам не дотянуть: перемрём мы все до единого, ежели соседи не подсобят. Без хлеба не выжить нам! Надобно просить подмоги у соседнего града — выйти на карту мира и направить к нам обоз с едой.": "Dire trouble! The granaries are empty and we cannot last until the next harvest: we shall all perish to the last, unless our neighbours lend a hand. We cannot live without bread! We must ask the neighbouring town for aid — go out to the world map and send us a convoy of food.",
++ "Голод!": "Famine!",
++ "Выйти на карту мира": "Go to the world map",
++ "Окно «Земли» → «На карту мира». Отправьте обоз с едой из соседнего града.": "The “Lands” window → “To the world map”. Send a food convoy from the neighbouring town.",
++ "Потерпим ещё": "We shall bear it a while longer",
++ "Положимся на свои силы.": "We will rely on our own strength.",
++ "Люди затянули пояса и надеются на лучшее.": "The people tightened their belts and hope for the best.",
++ "Град растёт": "The Town Grows",
++ "Гляди-ка, люд честной, как наш «{0}» разросся! Что ни день — то новые избы да новые люди. Скоро станем мы главным градом всего Велеса.": "Look, good folk, how our «{0}» has grown! Every day brings new huts and new people. Soon we shall be the foremost town of all Veles.",
++ "Возведём усадьбы": "Let us raise manors",
++ "Открыта постройка: Усадьба. Миссия: постройте 3 усадьбы и сделайте так, чтобы град кормил себя и без вас.": "Building unlocked: Manor. Mission: build 3 manors and make the town feed itself even without you.",
++ "Открыта постройка: Усадьба": "Building unlocked: Manor",
++ "Новая миссия: «Главный град Велеса»": "New mission: “The Foremost Town of Veles”",
++ "Миссия: «Главный град Велеса»": "Mission: “The Foremost Town of Veles”",
++ "Главный град Велеса": "The Foremost Town of Veles",
++ "Постройте усадьбы": "Build manors",
++ "Постройте усадьбы (построено: {0} из {1})": "Build manors (built: {0} of {1})",
++ "Град должен процветать: еда в плюсе, даже когда вас нет рядом": "The town must thrive: food stays in surplus even when you are away",
++ "Миссия выполнена: наш град — главный град Велеса!": "Mission complete: ours is the foremost town of Veles!",
++ "В крестьяне": "To peasants",
++ "Воины сложат оружие и снова станут свободными крестьянами": "The warriors will lay down their arms and become free peasants again",
++ "Воин сложил оружие и снова стал крестьянином": "The warrior laid down his arms and is a peasant again",
++ "Воины сложили оружие и стали крестьянами: {0}": "Warriors laid down their arms and became peasants: {0}",
++ "Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте окно «Земли» (кнопка на верхней панели) и нажмите «На карту мира».": "You can return to the global map at any moment, but do not leave your village at a loss: villages live on without you. To go out to the map, open the menu (Esc) and choose \"Return to the map\".",
++ "Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте окно «Земли» и нажмите «На карту мира», чтобы вернуться на карту земель Велеса.": "Grow your settlement: build huts and workshops, build up stocks. When you are ready, open the menu (Esc) and return to the map of Veles's lands.",
++ "Поселение сохранится — на карте можно отправить в другой град обоз, крестьян или дружину.": "The settlement will be saved — on the map you can send a convoy, peasants or a warband to another town."
+ }
+\ No newline at end of file
+diff --git a/src/locales/orv.json b/src/locales/orv.json
+index 2515a4d..f207f61 100644
+--- a/src/locales/orv.json
++++ b/src/locales/orv.json
+@@ -43,7 +43,6 @@
+   "Основать град": "Заложити градъ",
+   "Передача": "Посылка",
+   "Обоз": "Обозъ",
+-  "Дружина": "Дружина",
+   "Жителей": "Людей",
+   "Воинов": "Ратниковъ",
+   "Построек": "Хоромъ",
+@@ -59,5 +58,6 @@
+   "Esc — пропустить": "Esc — пропустити",
+   "Заголовки — древнерусские, а мелкий текст и описания — обычным, хорошо читаемым шрифтом": "Заглавія — древнерусскимъ письмомъ, а малый текстъ и описанія — обычнымъ, легко читаемымъ шрифтомъ",
+   "Весь текст — древнерусским шрифтом": "Весь текстъ — древнерусскимъ письмомъ",
+-  "Обычный шрифт без древнерусских начертаний — для тех, кому сложно читать древнерусский": "Обычный шрифтъ безъ древнерусскихъ начертаній — для тѣхъ, комуже тяжко чести древнерусскій"
++  "Обычный шрифт без древнерусских начертаний — для тех, кому сложно читать древнерусский": "Обычный шрифтъ безъ древнерусскихъ начертаній — для тѣхъ, комуже тяжко чести древнерусскій",
++  "Дружина": "Дружина"
+ }
+\ No newline at end of file
+diff --git a/src/ui/HUD.tsx b/src/ui/HUD.tsx
+index ea9e6f9..565fb07 100644
+--- a/src/ui/HUD.tsx
++++ b/src/ui/HUD.tsx
+@@ -120,11 +120,11 @@ export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
+ /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
+ function ObjectivesView({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
+   if (MAPCFG.sandbox) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
+-  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} title={_t('Миссия: «Процветающий Град»')} />;
++  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} title={g.flags.s1Grown ? _t('Миссия: «Главный град Велеса»') : _t('Миссия: «Процветающий Град»')} />;
+   if (MAPCFG.tutorial) return (
+     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
+       <div className="vm-obj-head"><IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
+-      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте меню (Esc) и вернитесь на карту земель Велеса.')}</div></div>
++      <div className="vm-obj-body"><div className="text-[12px] leading-snug text-amber-100/80">{_t('Растите поселение: стройте избы и мастерские, копите запасы. Когда будете готовы — откройте окно «Земли» и нажмите «На карту мира», чтобы вернуться на карту земель Велеса.')}</div></div>
+     </div>
+   );
+   return <MissionObjectives g={g} forceOpen={forceOpen} />;
+diff --git a/src/ui/LandsModal.tsx b/src/ui/LandsModal.tsx
+index 6f5f24f..aa43b58 100644
+--- a/src/ui/LandsModal.tsx
++++ b/src/ui/LandsModal.tsx
+@@ -30,7 +30,7 @@ function ToWorldMap({ g, onClose }: { g: Game; onClose: () => void }) {
+       <MenuButton label={_t('На карту мира')} icon="map" on={on}
+         onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} onFocus={() => setOn(true)} onBlur={() => setOn(false)}
+         onClick={() => { onClose(); requestReturnToMap(g); }} />
+-      <span className="lands-map-note">{_t('Поселение сохранится — на карте можно отправить обоз или дружину в другой град.')}</span>
++      <span className="lands-map-note">{_t('Поселение сохранится — на карте можно отправить в другой град обоз, крестьян или дружину.')}</span>
+     </div>
+   );
+ }
+diff --git a/src/ui/Panels.tsx b/src/ui/Panels.tsx
+index 99126a2..f8df703 100644
+--- a/src/ui/Panels.tsx
++++ b/src/ui/Panels.tsx
+@@ -8,7 +8,7 @@ import { orderMove } from '../game/ai';
+ import { sfx } from '../game/sfx';
+ import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from './common';
+ import { GW, GH, W, H, CS } from '../game/world';
+-import { Crosshair, Shield, Swords, Sword, Hand, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
++import { Crosshair, Shield, Swords, Sword, Hand, Wheat, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
+ import { _t } from '../i18n';
+ import settlementArt from '../assets/hud/settlement-field.webp';
+ import { CompassMark, HouseEmblem, IcFirGreen, IcHammer, IcHouse, IcLeaf, IcPeople, IcSwords } from './hudIcons';
+@@ -431,6 +431,7 @@ function UnitsInfo({ g, units }: { g: Game; units: Unit[] }) {
+             <button className="btn !text-xs" onClick={() => g.input.stop()}><Hand size={13} />  {_t('Стоять')} <kbd className="opacity-60">X</kbd></button>
+             <button className="btn !text-xs" onClick={() => g.input.hold()}><Shield size={13} />  {_t('Держать позицию')} <kbd className="opacity-60">H</kbd></button>
+             <button className={`btn !text-xs ${g.input.attackMode ? 'gold' : ''}`} onClick={() => g.input.toggleAttackMove()}><Swords size={13} />  {_t('Атака-марш')} <kbd className="opacity-60">F</kbd></button>
++            <button className="btn !text-xs" disabled={!!g.tut} title={_t('Воины сложат оружие и снова станут свободными крестьянами')} onClick={() => g.disbandToPeasants(units.filter(x => x.isSoldier))}><Wheat size={13} />  {_t('В крестьяне')}</button>
+           </div>
+         )}
+         {!allVill && !hasSold && null}
+diff --git a/src/ui/worldmap/WorldGame.tsx b/src/ui/worldmap/WorldGame.tsx
+index 0248fa2..17a0350 100644
+--- a/src/ui/worldmap/WorldGame.tsx
++++ b/src/ui/worldmap/WorldGame.tsx
+@@ -44,7 +44,7 @@ export function YearPanel({ map, busy, planned, onEnd, onHelp, onTransfer, trans
+         {blocked ? _t('Деревня просит помощи') : _t('Промотать год {0} → {1}', y, y + 1)}
+       </button>
+       <button className={`wm-btn wm-xfer ${transferOn ? 'on' : ''}`} disabled={busy || !canTransfer()} onClick={onTransfer}
+-        title={canTransfer() ? _t('Режим передачи: выберите на карте, откуда и куда отправить припасы и воинов') : _t('Появится, когда на карте будет два соединённых града')}>
++        title={canTransfer() ? _t('Режим передачи: выберите на карте, откуда и куда отправить припасы, крестьян и воинов') : _t('Появится, когда на карте будет два соединённых града')}>
+         <CartIcon size={20} /><SquadIcon size={20} /> {transferOn ? _t('Передача включена') : _t('Передача')}
+       </button>
+     </div>
+@@ -169,6 +169,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
+   const canSend = !!view && neighbors(sid).some(n => !!readMeta(n));
+   const army = view ? Object.entries(view.v.army).filter(([, n]) => n > 0) : [];
+   const armyN = army.reduce((a, [, n]) => a + n, 0);
++  const peopleN = view ? Object.values(view.giveTroops).reduce((a, n) => a + n, 0) : 0; // крестьяне и воины, которых можно отправить
+   const meta = readMeta(sid);
+   const s = seasonOf(map.clock);
+   return (
+@@ -194,12 +195,13 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
+                 <div><span>{_t('Построек')}</span><b>{meta?.buildings ?? '—'}</b><i>{meta ? _t('земель: {0}', meta.zones) : ''}</i></div>
+               </div>
+             ) : <p className="wm-lead">{_t('Град ещё не основан.')}</p>}
++            {view?.doom && <div className="wm-warn strong" style={{ marginBottom: 8 }}>🌾 {_t('Беда: без помощи соседей все жители умрут от голода раньше, чем град оправится. Отправьте сюда обоз с едой!')}</div>}
+             {place.hint && <div className="wv-hint">{place.hint}</div>}
+             {mine.length > 0 && <>
+               <h3 className="wm-h3">{_t('Обозы и дружины в пути')}</h3>
+               {mine.map(c => <ConvoyRow key={c.id} c={c} onCancel={() => { cancelConvoy(c.id); refresh(); }} />)}
+             </>}
+-            {!canSend && <p className="wm-namehint">{_t('Обоз и дружину отправлять пока некуда: соседний град ещё не основан.')}</p>}
++            {!canSend && <p className="wm-namehint">{_t('Обоз и людей отправлять пока некуда: соседний град ещё не основан.')}</p>}
+           </div>
+ 
+           <div className="wv-right">
+@@ -211,7 +213,7 @@ export function VillageWindow({ sid, place, map, onClose, onTransfer, onEnter, r
+ 
+         <div className="wv-foot">
+           <button className="vm-cbtn dark wv-act" disabled={!canSend} onClick={() => onTransfer('cart')} title={_t('Отправить припасы в другой град — выедут в конце года')}><CartIcon size={24} />  {_t('Отправить обоз')}</button>
+-          <button className="vm-cbtn dark wv-act" disabled={!canSend || !armyN} onClick={() => onTransfer('squad')} title={_t('Отправить воинов в другой град — выступят в конце года')}><SquadIcon size={24} />  {_t('Отправить дружину')}</button>
++          <button className="vm-cbtn dark wv-act" disabled={!canSend || !peopleN} onClick={() => onTransfer('squad')} title={_t('Отправить крестьян и воинов в другой град — выступят в конце года')}><SquadIcon size={24} />  {_t('Отправить людей')}</button>
+           <span className="wv-grow" />
+           {travel && <span className="wv-travel" title={_t('В очереди есть поставки: сначала они доедут — пройдёт год, все грады проживут его, обозы придут, и только потом вы войдёте')}>{_t('📦 Сначала доедут поставки: пройдёт год')}</span>}
+           <button className="vm-cbtn wm-ok wv-enter" onClick={onEnter}>{place.action ?? _t('Войти в град')}</button>
+@@ -262,7 +264,7 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
+   const year = yearOf(map.clock);
+   return (
+     <Shell title={_t('Передача между градами')} onClose={onClose} width={680}
+-      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>{_t('Отмена')}</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />}  {_t('Отправить')}{nRes ? _t(' · ресурсов {0}', nRes) : ''}{nTroops ? _t(' · воинов {0}', nTroops) : ''}</button></div>}>
++      foot={<div className="wm-foot-row"><button className="vm-cbtn dark" onClick={onClose}>{_t('Отмена')}</button><button className="vm-cbtn wm-ok wv-act" disabled={!nRes && !nTroops} onClick={send}>{nTroops && !nRes ? <SquadIcon size={22} /> : <CartIcon size={22} />}  {_t('Отправить')}{nRes ? _t(' · ресурсов {0}', nRes) : ''}{nTroops ? _t(' · людей {0}', nTroops) : ''}</button></div>}>
+       <div className="wm-send-route">
+         <div className="wm-xroute-end"><span>{_t('Откуда')}</span><b>«{a.name}»</b></div>
+         <button className="wm-swap" onClick={swap} disabled={!canSwap} title={_t('Поменять направление')} aria-label={_t('Поменять направление')}><ArrowLeftRight size={20} /></button>
+@@ -275,7 +277,7 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
+ 
+       <div className="wm-tabs" role="tablist">
+         <button role="tab" aria-selected={tab === 'cart'} className={`wm-tab ${tab === 'cart' ? 'on' : ''}`} onClick={() => setTab('cart')}><CartIcon size={22} />  {_t('Обоз')}{nRes > 0 && <em>{nRes}</em>}</button>
+-        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} />  {_t('Дружина')}{nTroops > 0 && <em>{nTroops}</em>}</button>
++        <button role="tab" aria-selected={tab === 'squad'} className={`wm-tab ${tab === 'squad' ? 'on' : ''}`} onClick={() => setTab('squad')}><SquadIcon size={22} />  {_t('Люди и дружина')}{nTroops > 0 && <em>{nTroops}</em>}</button>
+       </div>
+ 
+       {tab === 'cart' ? (
+@@ -303,15 +305,15 @@ export function TransferDialog({ from: from0, to: to0, tab: tab0, onClose, onDon
+             const set = (x: number) => { setTroops({ ...troops, [k]: Math.max(0, Math.min(max, Math.floor(x || 0))) }); setErr(''); };
+             return (
+               <div key={k} className="wm-sendrow">
+-                <span className="wm-sr-name"><i style={{ background: '#b8372d' }} />{UDEFS[k]?.name ?? k}</span>
++                <span className="wm-sr-name"><i style={{ background: k === 'villager' ? '#7fae5a' : '#b8372d' }} />{UDEFS[k]?.name ?? k}</span>
+                 <input type="range" min={0} max={max} step={1} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
+                 <input className="wm-num" type="number" min={0} max={max} value={v} disabled={max <= 0} onChange={e => set(+e.target.value)} />
+                 <span className="wm-sr-av">{_t('в наличии')} {n}</span>
+               </div>
+             );
+           })}
+-          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">{_t('В «')}{a.name}{_t('» нет воинов, которых можно отправить.')}</p>}
+-          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>{_t('Свободного жилья в «')}{b.name}»: {lim.people}{lim.people <= 0 ? _t(' — расселить дружину негде') : ''}.</p>
++          {Object.values(a.giveTroops).every(n => n <= 0) && <p className="wm-namehint">{_t('В «')}{a.name}{_t('» нет людей, которых можно отправить.')}</p>}
++          <p className={`wm-namehint ${lim.people <= 0 ? 'lim' : ''}`}>{_t('Свободного жилья в «')}{b.name}»: {lim.people}{lim.people <= 0 ? _t(' — расселить людей негде') : ''}.</p>
+         </div>
+       )}
+       {err && <div className="wm-warn strong">⛔ {err}</div>}
+@@ -333,7 +335,7 @@ export function TransferBanner({ step, from, note, onCancel }: { step: 'from' |
+       <span className="wm-xb-ico"><CartIcon size={26} /><SquadIcon size={26} /></span>
+       <div className="wm-xb-txt">
+         <b>{_t('Передача между градами · шаг')} {step === 'from' ? 1 : 2}  {_t('из 2')}</b>
+-        <span>{step === 'from' ? _t('Нажмите на град на карте, ОТКУДА отправить припасы и воинов.') : _t('Теперь выберите град назначения — отсюда: «{0}». Доступные подсвечены.', villageName(from!))}</span>
++        <span>{step === 'from' ? _t('Нажмите на град на карте, ОТКУДА отправить припасы, крестьян и воинов.') : _t('Теперь выберите град назначения — отсюда: «{0}». Доступные подсвечены.', villageName(from!))}</span>
+         {note && <em>{note}</em>}
+       </div>
+       <button className="vm-cbtn dark sm" onClick={onCancel}>{_t('Отмена')} <kbd>Esc</kbd></button>

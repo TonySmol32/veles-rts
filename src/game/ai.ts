@@ -536,7 +536,7 @@ function seek(g: Game, u: Unit, b: Building) {
     }
     case 'pier': { if (!b.spot) { u.ws = 'wait'; u.wt = 5; return; } startGo(g, u, b.spot.x + (rnd() - 0.5), b.spot.z + (rnd() - 0.5), 7); return; }
     case 'craft': startGo(g, u, b.x + 2.3, b.z + 1.6, 9); return;
-    case 'market': startGo(g, u, b.x + (rnd() - 0.5) * 3.5, b.z + 3.4 + rnd(), 12); return; // сделка дольше (было 8 с) — вместе с меньшей выручкой серебра вдвое меньше
+    case 'market': startGo(g, u, b.x + (rnd() - 0.5) * 3.5, b.z + 3.4 + rnd(), 15); return; // сделка ещё дольше (было 8 → 12 → 15 с): рынок приносит серебро пассивно, и немного
     case 'idol': case 'shrine': case 'volkhvhut': startGo(g, u, b.x + (rnd() - 0.5) * 3, b.z + b.h + 1.8, 12); return;
   }
   u.ws = 'wait'; u.wt = 3;
@@ -566,7 +566,7 @@ function finishGather(g: Game, u: Unit, b: Building) {
     }
     case 'pier': sendBack('food', Math.max(1, Math.round(5 * prodMul(g, b, 'fish')))); return;
     case 'craft': g.addRes('tools', 1, u.x, u.z, 'craft'); u.ws = 'seek'; return;
-    case 'market': g.addRes('silver', Math.max(1, Math.round(1.5 * prodMul(g, b, 'other'))), u.x, u.z, 'market'); u.ws = 'seek'; return; // раньше 3 серебра за сделку: рынок приносил слишком много
+    case 'market': g.addRes('silver', Math.max(1, Math.round(0.9 * prodMul(g, b, 'other'))), u.x, u.z, 'market'); u.ws = 'seek'; return; // было 3, потом 2 (1.5), теперь 1 серебро за сделку: рынок приносил слишком много
     case 'idol': case 'shrine': case 'volkhvhut': {
       const base = b.type === 'shrine' ? 2.4 : b.type === 'idol' ? 1.2 : 1.6;
       g.addRes('spirit', Math.max(1, Math.round(base * prodMul(g, b, 'other') * ZONES[b.zone].magic * (g.techs.has('respect') ? 1.4 : 1))), u.x, u.z, b.type);
