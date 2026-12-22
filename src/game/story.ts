@@ -17,7 +17,9 @@ import { _t } from '../i18n';
 /** кто говорит в диалоговом окне (портрет и имя — ui/DialogueBox.tsx). Событие без `who` рисуется прежней карточкой. */
 export type DlgWho = 'peasant' | 'peasant2' | 'militia' | 'druzhinnik' | 'bandit' | 'leshy' | 'volkhv';
 export interface EvOption { label: string; sub?: string; need?: Cost; act: () => void }
-export interface GameEvent { id: string; arg?: number; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number; who?: DlgWho; name?: string }
+/** `soft` — «неотвеченное сообщение не считается»: пока игрок не нажал ответ, ничего не открыто, не записано в дневник и не сохранено (при выходе на карту, в меню, при перезагрузке
+ *  сообщения как будто и не было). `rearm` — флаг сюжета, который это сообщение «взвёл»: в сохранение он не попадает, поэтому сообщение придёт снова, когда повод повторится. */
+export interface GameEvent { id: string; arg?: number; title: string; text: string; icon: string; kind: 'good' | 'bad' | 'neutral' | 'mystic'; options: EvOption[]; expire?: number; defaultOpt?: number; who?: DlgWho; name?: string; soft?: boolean; rearm?: string }
 
 /** `when` — когда задание появляется в списке (его открывает сюжет: диалог, захват земли, постройка) */
 interface Item { id: string; text: string; check: (g: Game) => boolean; when?: (g: Game) => boolean; /** текст, который меняется по ходу дела (счётчик) */ dyn?: (g: Game) => string }
@@ -34,6 +36,8 @@ const s1m = (g: Game) => !!g.flags.s1Mission;
 const S1_POP = 20;
 /** версия сценария: сохранения со старым сюжетом (разбойники с данью, Хозяин Рощи, капище) не переносят отметки о выполнении целей */
 const STORY_VER = 2;
+/** версия сценария Первого Града: 3 — помощь соседям вынесена в отдельный квест, появилось задание «наймите торговца» (старые отметки о выполнении по номерам заданий не подходят — цели пересчитываются) */
+const S1_STORY_VER = 3;
 
 /* Сюжет «Новая земля» (кампания). Зоны большой карты: 1 — Ягодная поляна, 4 — Каменистый берег, 3 — Железные горы (оттуда приходят разбойники).
    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
@@ -76,12 +80,24 @@ function thrivingNow(g: Game): boolean {
   return o.known && !o.doomed && !o.starvedYear && o.foodYear >= 0;
 }
 
-/** Миссия Первого Града после совета деревень (включается диалогом крестьянина при первом входе — showFirstCityIntro) */
+/** Номера этапов миссии Первого Града (g.objectives[i]) */
+const S1_CORE = 0, S1_HELP = 1, S1_GRAND = 2;
+/** Миссия Первого Града после совета деревень (включается диалогом крестьянина при первом входе — showFirstCityIntro).
+ *  Три независимых блока заданий:
+ *   • «Цели миссии» — рынок, торговец на рынке, 20 жителей. Когда выполнены все три, крестьянин заводит разговор «Град растёт» и открываются усадьбы (cityGrowsEvent);
+ *   • «Помощь соседям» — отдельный квест, идёт сам по себе и на усадьбы не влияет;
+ *   • «Главный град Велеса» — усадьбы и самодостаточный град (появляется после разговора «Град растёт»). */
 const S1_STAGES: Stage[] = [{
   title: _t('Цели миссии'),
   items: [
     { id: 'market', text: _t('Постройте рынок'), when: s1m, check: g => has(g, 'market') },
+    // s1Done: сохранения, где этап уже был пройден до появления этого задания, получают его выполненным
+    { id: 'trader', text: _t('Наймите торговца на рынок'), when: s1m, check: g => !!g.flags.s1Done || staffed(g, 'market') },
     { id: 'prosper', text: _t('Постройте процветающий Град'), when: s1m, dyn: g => _t('Постройте процветающий Град (жителей: {0} из {1})', Math.min(S1_POP, g.stats.peakPop), S1_POP), check: g => g.stats.peakPop >= S1_POP },
+  ],
+}, {
+  title: _t('Помощь соседям'),
+  items: [
     { id: 'help', text: _t('Помогите соседям справиться с разбойниками'), when: s1m, check: () => !!readMap().helped },
   ],
 }, {
@@ -91,6 +107,8 @@ const S1_STAGES: Stage[] = [{
     { id: 'thrive', text: _t('Град должен процветать: еда в плюсе, даже когда вас нет рядом'), when: s1g, check: g => !!g.flags._thrive },
   ],
 }];
+/** этап миссии Первого Града выполнен целиком */
+const s1StageDone = (g: Game, i: number) => !!g.objectives[i]?.items.length && g.objectives[i].items.every(it => it.done);
 
 /** Условий победы у «Новой земли» пока нет: миссия заканчивается выходом на глобальную карту (совет деревень) */
 export const VICTORY: { id: string; text: string; check: (g: Game) => boolean }[] = [];
@@ -100,9 +118,10 @@ export interface PendingRaid { type: 'raid' | 'small' | 'wolf'; n: number }
 export interface StoryState { v?: number; t: number; chk: number; nextEvent: number; lastEv: string; raidAt: number; season: number; smallAt: number; councilAt?: number; pending?: PendingRaid[]; cool?: Record<string, number> }
 
 export function initStory(g: Game) {
-  (g as any).story = { v: STORY_VER, t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
+  const s1 = !!(MAPCFG.tutorial && MAPCFG.free); // Первый Град — своя миссия
+  (g as any).story = { v: s1 ? S1_STORY_VER : STORY_VER, t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
   if (MAPCFG.sandbox) { g.objectives = sandboxObjectives(); return; } // песочница: свои задачи, без сюжета
-  const stages = MAPCFG.tutorial && MAPCFG.free ? S1_STAGES : STAGES; // Первый Град — своя миссия
+  const stages = s1 ? S1_STAGES : STAGES;
   g.objectives = stages.map((st, i) => ({ stage: i, title: st.title, items: st.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
 }
 
@@ -116,6 +135,7 @@ export function resolveEvent(g: Game, ev: GameEvent, i: number) {
   if (o.need) g.pay(o.need, 'event');
   g.events = g.events.filter(e => e !== ev);
   releasePause(g);
+  if (ev.soft) noteJournal(g, ev); // «мягкое» сообщение попадает в дневник только когда игрок на него ответил
   const jn = JOURNAL_NOTES[ev.id]; // дневник: на карте земель запись об этом решении уходит в архив
   if (jn?.closeOnPick && g.sid) closeJournal(`${ev.id}:${g.sid}`, `${jn.doneNote ?? _t('Ответ дан')}: ${o.label}`, g.year);
   o.act(); g.stats.eventsDone++; g.emit();
@@ -129,7 +149,7 @@ export function pushEvent(g: Game, ev: GameEvent) {
   if (g.events.some(e => e.id === ev.id)) return;
   if (ev.who) { ev.expire = undefined; ev.defaultOpt = undefined; holdPause(g); } // диалог без таймера: решает игрок
   g.events.push(ev);
-  noteJournal(g, ev);
+  if (!ev.soft) noteJournal(g, ev);
   if (!ev.who) g.notify(_t('Событие: {0}', ev.title), ev.kind === 'bad' ? 'warn' : 'info', true);
   sfx.onEvent(ev.kind);
 }
@@ -345,7 +365,7 @@ export function marketIntroEvent(g: Game): GameEvent {
     text: _t('Слыхали вести? К нам с побережья потянется люд несметный — кто за работой, кто за защитой. Надобно быть готовыми принять всех. Верю я: быть «{0}» градом процветающим!', city),
     options: [{
       label: _t('Принять всех, кто придёт'),
-      sub: _t('Миссия: постройте рынок, вырастите процветающий Град и помогите соседям справиться с разбойниками.'),
+      sub: _t('Миссия: постройте рынок и наймите торговца, вырастите процветающий Град. Отдельное задание — помочь соседям справиться с разбойниками.'),
       act: () => { g.flags.s1Mission = true; g.notify(_t('Новая миссия: «Процветающий Град»'), 'info', true); g.emit(); },
     }],
   };
@@ -362,23 +382,44 @@ export function showFirstCityIntro(g: Game) {
   pushEvent(g, marketIntroEvent(g));
 }
 
-/** Склад: первый раз упёрлись в потолок запасов — крестьянин говорит, что хранить негде, и склад открывается (подсвечен в меню строительства) */
-function warehouseEvent(): GameEvent {
+/** Склад: упёрлись в потолок запасов — крестьянин говорит, что хранить негде. Склад открывается ТОЛЬКО когда игрок нажал «Построим склад».
+ *  Пока ответа нет, сообщение «мягкое» (soft): флаг warehouseTalk не выставлен, склад закрыт, в дневнике записи нет, в сохранение оно не попадает.
+ *  Не заметили (ушли на карту мира, в меню, перезагрузили) — считается, что сообщения не было, и оно придёт снова, когда запасы опять упрутся в потолок (rearm: capHit). */
+function warehouseEvent(g: Game): GameEvent {
   return {
-    id: 'warehouseTalk', title: _t('Негде хранить'), icon: '📦', kind: 'good', who: 'peasant',
+    id: 'warehouseTalk', title: _t('Негде хранить'), icon: '📦', kind: 'good', who: 'peasant', soft: true, rearm: 'capHit',
     text: _t('Закрома полны до краёв — новое добро класть некуда, и пропадает оно зазря. Негде нам товар хранить! Надобен склад: и запасов прибавится, и работникам не придётся ходить с полными руками.'),
-    options: [{ label: _t('Построим склад'), sub: _t('Открыта постройка: Склад (+150 к вместимости запасов).'), act: () => g0.notify(_t('Открыта постройка: Склад'), 'good') }],
+    options: [{
+      label: _t('Построим склад'), sub: _t('Открыта постройка: Склад (+150 к вместимости запасов).'),
+      act: () => {
+        g.flags.warehouseTalk = true; // сначала отметка «рассказали» — unlockBuilding сразу разнесёт её и открытие склада по всем градам (syncGlobalUnlocks)
+        unlockBuilding(g, 'warehouse');
+        g.notify(_t('Открыта постройка: Склад'), 'good'); g.emit();
+      },
+    }],
   };
 }
-/** Вызывается каждый игровой тик из Game (и в «Первом Граде» тоже): склад открывается, когда игрок впервые упёрся в потолок какого-нибудь ресурса */
+/** Вызывается каждый игровой тик из Game (и в «Первом Граде» тоже): когда игрок упёрся в потолок какого-нибудь ресурса, крестьянин предлагает склад.
+ *  Сам по себе вызов ничего не открывает и не отмечает — это делает только ответ игрока (warehouseEvent). */
 export function checkWarehouse(g: Game) {
   if (MAPCFG.sandbox || !g.flags.capHit || g.flags.warehouseTalk || g.tut || !g.started || g.over) return;
-  if (g.events.some(e => e.who)) return; // идёт другой диалог — подождём
+  if (g.events.some(e => e.who)) return; // идёт другой диалог (в том числе сам «склад», ещё без ответа) — подождём
   g0 = g;
-  syncGlobalUnlocks(g); // вдруг про склад уже говорили в другом граде — тогда он тихо открыт, а flags.warehouseTalk выставлен
+  syncGlobalUnlocks(g); // вдруг склад уже открыт игроком в другом граде — тогда он тихо открыт здесь, а flags.warehouseTalk выставлен
   if (g.flags.warehouseTalk) return;
-  g.flags.warehouseTalk = true; unlockBuilding(g, 'warehouse');
-  pushEvent(g, warehouseEvent());
+  pushEvent(g, warehouseEvent(g));
+}
+/** Сохранения прежних версий: диалог про склад отмечал склад открытым ещё до ответа игрока и сохранялся «в ожидании». Раз событие лежит в сохранении — ответа не было:
+ *  откатываем открытие (если склад так и не построили), сообщение считается несостоявшимся и придёт само, когда запасы снова упрутся в потолок. */
+function revertUnansweredWarehouse(g: Game): null {
+  const built = (g.stats.built.warehouse ?? 0) > 0 || g.buildings.some(b => b.type === 'warehouse' && !b.dead);
+  if (built) return null; // склад уже есть — значит, игрок ответил
+  delete g.flags.warehouseTalk; delete g.flags.unlock?.warehouse; delete g.flags.hl?.warehouse;
+  if (!g.tut && g.sid) { // общая карта мира: «склад открыт» записал выход на карту с неотвеченным диалогом
+    const m = readMap(), un = { ...(m.unlocked ?? {}) }, told = { ...(m.told ?? {}) };
+    if (un.warehouse || told.warehouseTalk) { delete un.warehouse; delete told.warehouseTalk; writeMap({ unlocked: un, told }); }
+  }
+  return null;
 }
 
 function raidEvent(g: Game): GameEvent {
@@ -434,7 +475,7 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'councilTalk': return councilTalkEvent(g);
     case 'cityGrows': return cityGrowsEvent(g);
     case 'famine': return famineEvent(g);
-    case 'warehouseTalk': return warehouseEvent();
+    case 'warehouseTalk': return revertUnansweredWarehouse(g); // новые сохранения этот диалог не хранят (soft); он лежит только в старых
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
 }
@@ -561,8 +602,9 @@ function updateFirstCity(g: Game, dt: number) {
   if (f._s1T < 0.5) return;
   f._s1T = 0;
   if (!f.s1Mission || !g.started || g.over) return;
+  if (f.s1Done && f.s1HelpDone === undefined) f.s1HelpDone = true; // сохранение прежней версии: «помощь соседям» входила в первый этап — раз он пройден, соседям уже помогли (сообщение второй раз не нужно)
   // «город процветает сам»: раз в три секунды прикидываем год вперёд — только когда второй этап открыт и цель ещё не выполнена
-  if (f.s1Grown && !g.objectives[1]?.items[1]?.done) {
+  if (f.s1Grown && !g.objectives[S1_GRAND]?.items[1]?.done) {
     f._thrT = (f._thrT ?? 0) + 0.5;
     if (f._thrT >= 3) { f._thrT = 0; f._thrive = thrivingNow(g); }
   }
@@ -575,11 +617,16 @@ function updateFirstCity(g: Game, dt: number) {
   }));
   const cur = g.objectives.findIndex(st => st.items.some(it => !it.done));
   g.stageIdx = cur < 0 ? g.objectives.length : cur;
-  const first = g.objectives[0]?.items.every(it => it.done), second = g.objectives[1]?.items.every(it => it.done);
-  if (fresh) { sfx.onQuest(); if (first && !f.s1Done) { f.s1Done = true; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); } }
-  if (fresh && second && !f.s1Done2) { f.s1Done2 = true; sfx.onStage(); g.notify(_t('Миссия выполнена: наш град — главный град Велеса!'), 'good', true); }
-  // град вырос: крестьянин говорит об этом (один раз), когда никто больше не говорит
-  if (first && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
+  // этап «Цели миссии» (рынок + торговец + 20 жителей) и «Помощь соседям» друг от друга не зависят
+  const core = s1StageDone(g, S1_CORE), help = s1StageDone(g, S1_HELP), grand = s1StageDone(g, S1_GRAND);
+  if (fresh) {
+    sfx.onQuest();
+    if (core && !f.s1Done) { f.s1Done = true; f.s1HelpDone ??= false; sfx.onStage(); g.notify(_t('Миссия выполнена: Град процветает!'), 'good', true); }
+    if (help && !f.s1HelpDone) { f.s1HelpDone = true; g.notify(_t('Задание выполнено: соседи спасены от разбойников!'), 'good', true); }
+  }
+  if (fresh && grand && !f.s1Done2) { f.s1Done2 = true; sfx.onStage(); g.notify(_t('Миссия выполнена: наш град — главный град Велеса!'), 'good', true); }
+  // рынок есть, торговец нанят, жителей 20: крестьянин говорит, что град растёт (один раз), когда никто больше не говорит — открываются усадьбы и квест про них
+  if (core && !f.s1GrowTalk && !g.cut?.active && !g.events.some(e => e.who)) { f.s1GrowTalk = true; g0 = g; pushEvent(g, cityGrowsEvent(g)); }
 }
 
 /* ---------- голод: «без помощи соседей мы все умрём» ---------- */

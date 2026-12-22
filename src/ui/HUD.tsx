@@ -120,7 +120,7 @@ export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
 function ObjectivesView({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
   if (MAPCFG.sandbox) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
-  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} title={g.flags.s1Grown ? _t('Миссия: «Главный град Велеса»') : _t('Миссия: «Процветающий Град»')} />;
+  if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} parallel title={g.flags.s1Grown ? _t('Миссия: «Главный град Велеса»') : _t('Миссия: «Процветающий Град»')} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>
       <div className="vm-obj-head"><IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Первый Град')}</span></div>
@@ -152,7 +152,9 @@ function SandboxObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
     </div>
   );
 }
-function MissionObjectives({ g, forceOpen, title }: { g: Game; forceOpen?: boolean; title?: string }) {
+/** parallel — этапы идут независимо друг от друга (Первый Град: «Цели миссии», отдельный квест «Помощь соседям», «Главный град Велеса»):
+ *  показываем каждый этап, чьи задания уже открыты, своим блоком; выполненный этап сворачивается в одну зачёркнутую строку */
+function MissionObjectives({ g, forceOpen, title, parallel }: { g: Game; forceOpen?: boolean; title?: string; parallel?: boolean }) {
   const [open, toggleOpen] = useObjOpen(forceOpen);
   const doneStages = g.objectives.filter((_, i) => i < g.stageIdx);
   return (
@@ -162,6 +164,16 @@ function MissionObjectives({ g, forceOpen, title }: { g: Game; forceOpen?: boole
       </button>
       {open && (
         <div className="vm-obj-body">
+          {parallel ? g.objectives.map(st => {
+            if (!st.items.some(it => it.vis !== false)) return null; // задания этого этапа ещё не открыты
+            if (st.items.every(it => it.done)) return <div key={st.stage} className="it done"><i /><span>{st.title}</span></div>;
+            return (
+              <div key={st.stage}>
+                <div className="stage">{st.title}</div>
+                {st.items.filter(it => it.vis !== false).map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
+              </div>
+            );
+          }) : <>
           {doneStages.map(st => <div key={st.stage} className="it done"><i /><span>{st.title}</span></div>)}
           {/* текущий этап + этапы, чьи задания уже открыл сюжет (например, «разбойники» идут параллельно с развитием) */}
           {g.objectives.map((st, i) => st.items.some(it => it.vis !== false) && (i === g.stageIdx || (i > g.stageIdx && st.items.some(it => it.gated && it.vis !== false && !it.done))) && (
@@ -170,6 +182,7 @@ function MissionObjectives({ g, forceOpen, title }: { g: Game; forceOpen?: boole
               {st.items.filter(it => it.vis !== false).map(it => <div key={it.id} className={`it ${it.done ? 'done' : ''}`}><i /><span>{it.text}</span></div>)}
             </div>
           ))}
+          </>}
           <div className="sep" style={{ display: VICTORY.length ? undefined : 'none' }}>
             <div className="vt">{_t('Условия победы')}</div>
             {VICTORY.map(v => { const ok = v.check(g); return <div key={v.id} className={`it ${ok ? 'done' : ''}`}><i /><span>{v.text}</span></div>; })}

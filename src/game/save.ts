@@ -150,11 +150,16 @@ export function snapshot(g: Game): SaveData {
   const nums: Record<string, number> = {};
   for (const k of NUM_KEYS) nums[k] = (g as any)[k];
   const c = g.cam;
+  // «мягкие» сообщения без ответа (story.ts, GameEvent.soft) в сохранение не идут: как будто их не было — а флаг-повод (rearm) сбрасывается, чтобы сообщение пришло снова
+  const flags = enc(g.flags) ?? {};
+  const events = g.events.filter(e => !e.soft);
+  for (const e of g.events) if (e.soft && e.rearm) delete flags[e.rearm];
+  if (!events.some(e => e.who)) delete flags._evPause; // пауза «на время диалога» без самого диалога в сохранении не нужна
   return {
     v: SAVE_VERSION, genVer: GEN_VER, worldHash: worldHash(g.world.trees), clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
-    stats: JSON.parse(JSON.stringify(g.stats)), flags: enc(g.flags), story: { ...(g as any).story },
+    stats: JSON.parse(JSON.stringify(g.stats)), flags, story: { ...(g as any).story },
     objectives: g.objectives.map(o => o.items.map(i => i.done)),
-    events: g.events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
+    events: events.map(e => ({ id: e.id, arg: e.arg, expire: e.expire })),
     cam: { x: c.x, z: c.z, tx: c.tx, tz: c.tz, yaw: c.yaw, ty: c.ty, pitch: c.pitch, tp: c.tp, dist: c.dist, td: c.td },
     zones: g.zones.map(z => ({ owner: z.owner, capUnit: z.capUnit && !z.capUnit.dead ? z.capUnit.id : null, capT: z.capT, banner: z.banner ? [z.banner.position.x, z.banner.position.z] as [number, number] : null, buildCount: z.buildCount, seen: z.seen })),
     buildings, units, trees, nodes, fog,
@@ -286,8 +291,10 @@ export function applySave(g: Game, d: SaveData): void {
   { let p = 0, v = 0; for (const run of d.fog) { if (v) ex.fill(1, p, p + run); p += run; v ^= 1; } }
 
   // 7. сюжет, цели, события
+  const storyVer = (g as any).story.v; // версия сценария этой сборки (Object.assign ниже перезаписал бы её сохранённой, и проверка ничего бы не значила)
   Object.assign((g as any).story, d.story);
-  if (d.story?.v === (g as any).story.v) g.objectives.forEach((o, i) => o.items.forEach((it, k) => { it.done = !!d.objectives?.[i]?.[k]; })); // сохранение со старым сценарием: цели пересчитает сюжет сам
+  (g as any).story.v = storyVer;
+  if (d.story?.v === storyVer) g.objectives.forEach((o, i) => o.items.forEach((it, k) => { it.done = !!d.objectives?.[i]?.[k]; })); // сохранение со старым сценарием: цели пересчитает сюжет сам
   for (const s of d.events ?? []) {
     const ev = restoreEvent(g, s.id, s.arg);
     if (ev) { if (s.expire !== undefined) ev.expire = s.expire; g.events.push(ev); }
