@@ -68,6 +68,8 @@ export class Unit {
   bodyH = 1;
   /** уровень детализации модели (см. lod.ts) и накопленное время для редкой анимации на LOD1 */
   lod = 0; lodAcc = 0; lodTick = 0;
+  /** сколько кадров подряд юнит закрыт горой / домом (occlusion.ts): прячем после 3 */
+  occN = 0;
   /** боевая система (src/combat): очередь ударов, отлёты, смерть; радиус тела; фаза процедурного удара у зверей */
   cb: CombatState = newCombatState();
   radius = 0.25; atkPh = 0;
@@ -163,6 +165,8 @@ export class Building {
   queue: { kind: string; t: number; total: number }[] = [];
   research: { id: string; t: number; total: number } | null = null;
   cd = 0; growT = 0; spot: { x: number; z: number } | null = null; door = { x: 0, z: 0 };
+  /** LOD / отсечение здания (bldLod.ts): уровень 0–2 с гистерезисом, применённое состояние (0 — рисуется мешем, 1–2 — инстанс, 3 — закрыто), счётчик подтверждений «закрыто» */
+  lod = 0; lodApplied = 0; occN = 0;
   smokeT = 0; smokeAt: number[][] = []; selected = false; stallMsg = '';
   buff = 0; ritualT = 0;
   /** дозорная башня: таймер осмотра, «тревога включена», сколько секунд вокруг спокойно */

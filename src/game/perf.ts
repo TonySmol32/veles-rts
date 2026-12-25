@@ -34,6 +34,14 @@ export const opt = {
   reflectStill: true,
   /** пересчёт цветов деревьев при смене сезона растягивается на несколько кадров (раньше — всё за один) */
   seasonSlice: true,
+  /** отражение воды на «Высоком»: каждый 2-й кадр при движении камеры и каждый 3-й в покое (+ запас по краям кадра вместо перерисовки каждый кадр) */
+  reflectLess: true,
+  /** LOD зданий: LOD1 / LOD2 (упрощённые сетки с теми же текстурами), дальние дома одного типа — одним InstancedMesh */
+  bldLod: true,
+  /** тени по дистанции: в карту теней идут только юниты / дома в зоне карты (и не дальше LOD1) */
+  shadowDist: true,
+  /** программное отсечение закрытого: объекты за горой (рельеф) или за большим зданием не отправляются на GPU */
+  occlusion: true,
 };
 export type OptKey = keyof typeof opt;
 const OPT_KEY = 'veles-opt-v1';
@@ -289,7 +297,7 @@ class Perf {
     L.push(`Объектов в кадре ${c.visObjs} (из ${c.drawables}) · деревьев ${c.treeInst} (в мире ${c.treesTotal}) · трава/флора/камни ${c.vegInst}`);
     L.push(`Юнитов ${c.units}${c.unitsDead ? ` (+${c.unitsDead} павших)` : ''} · зданий ${c.buildings} · pixelRatio ${pr.toFixed(2)} · ${g.renderer.domElement.width}×${g.renderer.domElement.height}`);
     L.push(`Шаг симуляции: ${opt.fixed ? '30 Гц + интерполяция' : 'прежний (2 подшага/кадр)'} · скорость ×${g.speed}${g.paused ? ' · ПАУЗА' : ''}`);
-    L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice}`);
+    L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice} reflLess ${+opt.reflectLess} bldLod ${+opt.bldLod} shadowDist ${+opt.shadowDist} occl ${+opt.occlusion}`);
     // журнал ошибок (errors.ts, localStorage veles-errlog): в панели — счётчик и две последние, в отчёте («Копировать отчёт») — все 30
     const errs = getErrLog();
     L.push(`— Ошибки: ${errs.length} в журнале (за сессию ${sessionErrors.count}) · сохранения: ${storageMode()}${saveHealth.failed ? ' · ⚠ ЗАПИСЬ НЕ УДАЛАСЬ' : ''} —`);

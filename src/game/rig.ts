@@ -594,13 +594,15 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
   let level = -1;
   /** режим отсечения: 0 — рисуется везде; 1 — только в карту теней (сам юнит вне кадра, но его тень может падать в кадр); 2 — не рисуется вовсе */
   let cull = 0, shadowOnly = false;
+  /** тень юнита: выключается, когда он вне зоны карты теней (game.ts → visuals, opt.shadowDist): в карту теней он зря отправлялся бы каждый её пересчёт */
+  let shOn = true;
   const setLod = (l: number) => {
     if (l === level) return; level = l;
     if (lo) {
       hiMesh!.visible = l === 0; hiMesh!.castShadow = false;
-      lo.visible = l <= 1; lo.castShadow = l <= 1; lo.material = l === 0 ? SHADOW_ONLY : mat;
+      lo.visible = l <= 1; lo.castShadow = l <= 1 && shOn; lo.material = l === 0 ? SHADOW_ONLY : mat;
       lo.layers.mask = shadowOnly || l === 0 ? SHADOW_MASK : 1; // вблизи «двойник» только отбрасывает тень (слой карты теней), на экран не рисуется
-    } else if (hiMesh) { hiMesh.visible = l <= 1; hiMesh.castShadow = l <= 1; }
+    } else if (hiMesh) { hiMesh.visible = l <= 1; hiMesh.castShadow = l <= 1 && shOn; }
     for (const g of acc) g.visible = l === 0;
     spr.visible = l === 2;
   };
@@ -615,10 +617,19 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
     root.traverse(o => { if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite) o.layers.mask = so ? SHADOW_MASK : 1; });
     if (lo) lo.layers.mask = so || level === 0 ? SHADOW_MASK : 1;
   };
+  const setShadow = (on: boolean) => {
+    if (on === shOn) return; shOn = on;
+    root.traverse(ob => {
+      const m = ob as THREE.Mesh; if (!m.isMesh) return;
+      if (!on) { if (m.castShadow) { m.userData._cs = 1; m.castShadow = false; } }
+      else if (m.userData._cs) { m.userData._cs = 0; m.castShadow = true; }
+    });
+    if (on) { const l = level; level = -1; setLod(l); } // уровень мог смениться, пока тень была выключена: правило «тень только на LOD0–1» применяем заново
+  };
   const dummy = () => new THREE.Group();
   const rig = new Rig(d, model, o.tool, !!o.combat); rig.model = model;
   rig.items = { main: mainTool ?? undefined, torch: torchG, bucket: bucketG };
-  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod, setCull };
+  return { root, body, head: dummy(), armL: dummy(), armR: dummy(), legL: dummy(), legR: dummy(), carry, tool: o.tool, rig, setLod, setCull, setShadow };
 }
 
 export const HAIR_PALETTE = ['#6a4424', '#6a4424', '#2a1d14', '#171210', '#8a5a2c', '#b98a3c', '#d9bb6e', '#a8441c', '#7a2e1e', '#4a3020', '#c9c4b8'];

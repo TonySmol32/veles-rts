@@ -26,7 +26,7 @@ export class WaterReflection {
   rt: THREE.WebGLRenderTarget | null = null;
   private cam = new THREE.PerspectiveCamera();
   /** общие uniform'ы шейдера воды */
-  U = { uRefl: { value: null as THREE.Texture | null }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: 0 } };
+  U = { uRefl: { value: null as THREE.Texture | null }, uReflVP: { value: new THREE.Matrix4() }, uReflK: { value: 0 }, uReflOv: { value: 1 } };
   private wet: THREE.Box3[] = [];
   /** сколько кадров прошло с последней отрисовки отражения */
   private since = 99; private camKey = new Float64Array(18);
@@ -52,7 +52,12 @@ export class WaterReflection {
     const ce = camera.matrixWorld.elements, ck = this.camKey; let still = ck[16] === camera.projectionMatrix.elements[5] && ck[17] === camera.projectionMatrix.elements[0];
     for (let i = 0; i < 16; i++) { if (ck[i] !== ce[i]) still = false; ck[i] = ce[i]; }
     ck[16] = camera.projectionMatrix.elements[5]; ck[17] = camera.projectionMatrix.elements[0];
-    const every = quality === 'high' ? (opt.reflectStill && still ? 2 : 1) : 2, scale = quality === 'high' ? 0.5 : 0.35;
+    /* reflectLess: на «Высоком» отражение обновляется каждый 2-й кадр при движении камеры и каждый 3-й в покое (≈20 Гц; рябь и размытие в шейдере скрывают разницу).
+       Чтобы при редком обновлении у края кадра не открывалась необновлённая полоса, буфер рисуется с запасом OV по полю зрения (камера за 2 кадра сдвигается на доли процента);
+       размер буфера растёт в OV раз — плотность текселей прежняя, а затухание у края в шейдере считается по «экранной» части (uReflOv). */
+    const less = quality === 'high' && opt.reflectLess, OV = less ? 1.12 : 1;
+    const every = quality === 'high' ? (less ? (still ? 3 : 2) : opt.reflectStill && still ? 2 : 1) : 2, scale = (quality === 'high' ? 0.5 : 0.35) * OV;
+    this.U.uReflOv.value = OV;
     renderer.getDrawingBufferSize(this.sz);
     const w = Math.max(64, Math.floor(this.sz.x * scale)), h = Math.max(64, Math.floor(this.sz.y * scale));
     if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
@@ -82,6 +87,7 @@ export class WaterReflection {
     vc.updateMatrixWorld(); vc.matrixWorldInverse.copy(vc.matrixWorld).invert();
     vc.projectionMatrix.copy(camera.projectionMatrix);
     vc.projectionMatrix.elements[8] *= -1; vc.projectionMatrix.elements[12] *= -1;
+    vc.projectionMatrix.elements[0] /= OV; vc.projectionMatrix.elements[5] /= OV; // запас по краям (см. выше); OV = 1 — как раньше
     vc.projectionMatrixInverse.copy(vc.projectionMatrix).invert();
     // матрица для шейдера воды: мир → uv буфера (до наклонной плоскости: она меняет только глубину)
     const m = this.U.uReflVP.value;
@@ -117,7 +123,7 @@ export function makeWaterUniforms(ponds: { x: number; z: number; r: number }[], 
 }
 
 /** Фрагментный патч воды. Подставляется вместо прежнего блока в world.ts → buildWater. */
-export const WATER_HEAD = `uniform sampler2D uSea; uniform vec4 uSeaDom; uniform float uWTime, uAmp, uLevel, uIce, uSnowW, uReflK;
+export const WATER_HEAD = `uniform sampler2D uSea; uniform vec4 uSeaDom; uniform float uWTime, uAmp, uLevel, uIce, uSnowW, uReflK, uReflOv;
 uniform vec4 uPonds[3]; uniform vec3 uSunDirW, uSunColW, uSkyH, uSkyZ, uWShallow, uWDeep; uniform sampler2D uRefl; uniform mat4 uReflVP;
 ${GLSL_NOISE}
 vec2 h22_(vec2 p){ return vec2(h21_(p), h21_(p + 17.31)); }
@@ -199,7 +205,8 @@ export const WATER_FINAL = `{
     if (uReflK > 0.01) {
       vec2 bl_ = vec2(0.0035, 0.0035) * (1.0 + 3.0 * frz_);
       vec4 r0_ = texture2D(uRefl, ruv_) * 0.4 + texture2D(uRefl, ruv_ + bl_) * 0.15 + texture2D(uRefl, ruv_ - bl_) * 0.15 + texture2D(uRefl, ruv_ + bl_ * vec2(1.0, -1.0)) * 0.15 + texture2D(uRefl, ruv_ - bl_ * vec2(1.0, -1.0)) * 0.15;
-      float ins_ = smoothstep(0.0, 0.03, ruv_.x) * smoothstep(1.0, 0.97, ruv_.x) * smoothstep(0.0, 0.03, ruv_.y) * smoothstep(1.0, 0.97, ruv_.y);
+      vec2 iu_ = (ruv_ - 0.5) * uReflOv + 0.5;   // затухание у края — по экранной части буфера (запас uReflOv за кадром не считается)
+      float ins_ = smoothstep(0.0, 0.03, iu_.x) * smoothstep(1.0, 0.97, iu_.x) * smoothstep(0.0, 0.03, iu_.y) * smoothstep(1.0, 0.97, iu_.y);
       refl_ = mix(sky_, r0_.rgb, clamp(r0_.a, 0.0, 1.0) * ins_ * uReflK);
     }
     float Fw_ = min(F_, 0.5) * mix(0.6, 1.0, deep_);

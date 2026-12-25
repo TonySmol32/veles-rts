@@ -148,6 +148,8 @@ export interface Parts {
   setLod?: (level: number) => void;
   /** отсечение по кадру (только скелетные тела): 0 — рисуется везде, 1 — только в карту теней, 2 — не рисуется */
   setCull?: (mode: number) => void;
+  /** включить / выключить отбрасывание тени моделью (юнит вне зоны карты теней) */
+  setShadow?: (on: boolean) => void;
 }
 export interface HumanOpts {
   shirt: string; pants: string; skin?: string; hat?: string; hatKind?: string; tool?: string; female?: boolean; beard?: string; hair?: string;

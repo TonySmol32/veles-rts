@@ -6,6 +6,7 @@ import { BDEFS } from './defs';
 import { CS } from './world';
 import { FX, applySnow } from './fx';
 import { shadowProxyOf, SHADOW_LAYER } from './lod';
+import { collectBl, type Bl } from './bldLod';
 
 type G = THREE.Group;
 const PI = Math.PI;
@@ -540,6 +541,7 @@ function glbBuilding(id: string): THREE.Group | null {
     patchGlbMaterial(mat, false);
     me.material = mat;
   });
+  const bl = collectBl(g, id); if (bl) g.userData.bl = bl; // описание LOD / инстансинга (bldLod.ts); теневые двойники допишет addShadowTwins
   let li: THREE.PointLight | null = null;
   if (id === 'townhall') {
     // тёплый свет у крыльца градницы — вечером и ночью разгорается (яркость задаёт game.ts)
@@ -651,6 +653,7 @@ function addShadowTwins(root: THREE.Object3D) {
     const tw = new THREE.Mesh(pg, mat);
     tw.userData.shadowTwin = true; tw.castShadow = true; tw.receiveShadow = false; tw.layers.mask = 1 << SHADOW_LAYER; tw.matrixAutoUpdate = false;
     m.castShadow = false; m.add(tw);
+    (root.userData.bl as Bl | undefined)?.twins.push(tw);
   }
 }
 

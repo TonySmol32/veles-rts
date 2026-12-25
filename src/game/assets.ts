@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { initSimplifier, prepareShadowProxies } from './lod';
+import { prepareBuildingLods } from './bldLod';
 import { makeMatte } from './look';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { _t } from '../i18n';
@@ -115,6 +116,7 @@ export function loadModel(name: string): Promise<void> {
         }
       });
       if (!name.startsWith('krestyan')) { try { prepareShadowProxies(gl.scene); } catch (e) { console.warn('теневой двойник:', name, e); } } // здания: упрощённые копии для карты теней (до показа, на экране загрузки)
+      if (!name.startsWith('krestyan')) { try { prepareBuildingLods(gl.scene, name); } catch (e) { console.warn('LOD здания:', name, e); } } // LOD1 / LOD2 зданий (bldLod.ts): общие геометрии на все дома этого файла
       store.set(name, gl);
       const i = loaded.failed.indexOf(name); if (i >= 0) loaded.failed.splice(i, 1);
       clearTimeout(retryTimers.get(name)); retryTimers.delete(name); retryCount.delete(name);

@@ -46,6 +46,8 @@ export class Input {
   rings: THREE.InstancedMesh; shapes: SelShapes; frame: THREE.Group; zoneRing: THREE.Mesh;
   boxEl: HTMLDivElement;
   raycaster = new THREE.Raycaster();
+  /** дома на LOD1/LOD2 и закрытые прячутся слоем SHADOW_LAYER (bldLod.ts) — выбор мышью должен видеть их так же, как раньше */
+  private bRay = (() => { const r = new THREE.Raycaster(); r.layers.enable(1); return r; })();
   /* --- сенсорное управление --- */
   touchMode = false;
   tpts = new Map<number, { x: number; y: number }>();
@@ -128,8 +130,8 @@ export class Input {
     return null;
   }
   pickBuilding(sx: number, sy: number): Building | null {
-    this.raycaster.setFromCamera(this.ndc(sx, sy), this.g.camera);
-    const hits = this.raycaster.intersectObjects(this.g.buildings.filter(b => b.group.visible).map(b => b.group), true);
+    this.bRay.setFromCamera(this.ndc(sx, sy), this.g.camera);
+    const hits = this.bRay.intersectObjects(this.g.buildings.filter(b => b.group.visible).map(b => b.group), true);
     for (const h of hits) { let o: THREE.Object3D | null = h.object; while (o) { if (o.userData.building) return o.userData.building as Building; o = o.parent; } }
     return null;
   }

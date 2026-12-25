@@ -26,6 +26,8 @@ import { Shockwaves } from './shockwave';
 import { onPost } from './ai';
 import { lookU } from './look';
 import { UNIT_LOD1, UNIT_LOD2, SHADOW_LAYER } from './lod';
+import { BuildingLods, ShadowBox } from './bldLod';
+import { Occlusion, type OccBox } from './occlusion';
 import { setSpriteLight } from './rig';
 import { BUILDING_ICONS } from './icons';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
@@ -94,6 +96,8 @@ export class Game {
   extinct = false;
   units: Unit[] = []; buildings: Building[] = [];
   villagePaths = new VillagePaths();
+  /** LOD / инстансинг зданий, программное отсечение закрытого, зона карты теней (тени по дистанции) */
+  bldLod!: BuildingLods; occl = new Occlusion(); shBox = new ShadowBox(); private occBoxes: OccBox[] = []; private occKey = -1;
   /** пространственная сетка юнитов (перестраивается в начале каждого шага симуляции) */
   sh = new SpatialHash(W, H);
   /** накопитель фиксированного шага (игровые секунды) и доля интерполяции 0…1 для отрисовки */
@@ -203,6 +207,7 @@ export class Game {
     this.icons = this.makeIcons();
     this.world = new World(this.scene);
     this.walls = new WallGrid(this.world);
+    this.bldLod = new BuildingLods(this.scene);
     // модель догрузилась (в т.ч. после сбоя сети) — здания-заглушки заменяются настоящими
     this.offModels = onModelLoaded(f => this.refreshModels(f));
     fogU.fogTex.value = this.world.fog.tex;
@@ -284,6 +289,7 @@ export class Game {
 
   dispose() {
     this.offModels?.();
+    this.bldLod?.dispose();
     sfx.detach(); perf.detach(this);
     this.disposed = true; this.offSettings?.();
     cancelAnimationFrame(this.raf);
@@ -1851,6 +1857,23 @@ export class Game {
       if (z.owner === 1 && z.ownBlend < 1) { z.ownBlend = Math.min(1, z.ownBlend + real * 0.5); this.world.setBorderColors(this.zones.map(q => q.ownBlend), this.zones.map(q => q.def.id === banditZoneId() && q.owner === 0 && q.hostile > 0 && q.explored > 0.1 || q.def.id === leshyZoneId() && ['hostile'].includes(this.flags.leshy))); }
       if (z.banner) { const fu = z.banner.userData.full ?? 1, s = Math.min(fu, z.banner.scale.x + real * 0.7 * fu); z.banner.scale.setScalar(Math.max(0.01, s)); if (z.banner.userData.fallback) z.banner.children[1].rotation.y = Math.sin(now * 2.5) * 0.15; }
     }
+    {
+      // Дальние здания: LOD1 / LOD2 + инстансинг, закрытые горой / крупным домом — не рисуются, дом вне зоны карты теней в неё не идёт (bldLod.ts, occlusion.ts)
+      const tOc = perf.t();
+      this.shBox.set(this.sun.position, this.sun.target.position, this.sun.shadow.camera.right);
+      let doneN = 0; for (const b of this.buildings) if (b.done) doneN++;
+      const okey = this.buildings.length * 4096 + doneN;
+      if (okey !== this.occKey) { // крупные достроенные здания — «внутренние коробки» (стены без крыши): занижены, чтобы закрытым считалось только закрытое наверняка
+        this.occKey = okey; const bx = this.occBoxes; bx.length = 0;
+        for (const b of this.buildings) if (b.done && !b.dead && !b.seg && b.w * b.h >= 6 && b.top > 2) {
+          const hy = Math.min(b.top * 0.5, 7) * 0.5, hw = b.w * CS * 0.5 * 0.78, hd = b.h * CS * 0.5 * 0.78;
+          bx.push({ x: b.x, y: b.group.position.y + hy, z: b.z, hx: hw, hy, hz: hd });
+        }
+      }
+      this.occl.update(cam, this.world, W, H, this.occBoxes, now, okey);
+      this.bldLod.update(this.buildings, cam, fr, this.occl, this.shBox);
+      perf.add(S.World, tOc);
+    }
     const tU = perf.t(), al = this.alpha;
     // Как далеко от юнита может упасть его тень: длина тени ≈ высота × (горизонталь / вертикаль) направления на солнце. Нужна, чтобы юнит чуть за краем кадра
     // не пропадал вместе с тенью, которая в кадр заходит. Если тени выключены — 0.
@@ -1879,9 +1902,20 @@ export class Game {
         _sph.center.set(rx, ry + u.bodyH * 0.5, rz); _sph.radius = u.bodyH * 0.8 + 3;
         let mode = 2;
         if (u.group.visible) {
-          if (fr.intersectsSphere(_sph)) mode = 0;
-          else if (shReach > 0) { _sph.radius += u.bodyH * shReach; if (fr.intersectsSphere(_sph)) mode = 1; }
+          if (fr.intersectsSphere(_sph)) {
+            mode = 0;
+            // закрыт горой / домом: на экран не рисуем (3 подтверждения подряд — прячем, 1 — показываем), только тень, если она может попасть в карту
+            if (this.occl.enabled && !u.dead) {
+              const r = Math.max(0.5, u.bodyH * 0.45);
+              if (this.occl.isHidden(rx, ry + u.bodyH * 0.5, rz, r, u.bodyH * 0.5 + 0.15, r)) u.occN++; else u.occN = 0;
+              if (u.occN >= 3) mode = 1;
+            } else u.occN = 0;
+          } else if (shReach > 0) { _sph.radius += u.bodyH * shReach; if (fr.intersectsSphere(_sph)) mode = 1; }
         }
+        // тени по дистанции: юнит вне зоны карты теней в неё не отправляется (его тень всё равно не нарисуется), а «только тень» без зоны — не рисуем вовсе
+        const inSh = !opt.shadowDist || this.shBox.inside(rx, ry, rz, u.bodyH * 0.8 + 2);
+        if (mode === 1 && !inSh) mode = 2;
+        u.parts.setShadow?.(!opt.shadowDist || inSh);
         setCull(mode);
       }
       if (u.dead) {
