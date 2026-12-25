@@ -1,3 +1,4 @@
+import { freezeAccessories, skipWhenHidden } from './matfreeze';
 import { MOVE_K } from './scale';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -626,6 +627,11 @@ export function makeRigHuman(o: HumanOpts): Parts | null {
     });
     if (on) { const l = level; level = -1; setLod(l); } // уровень мог смениться, пока тень была выключена: правило «тень только на LOD0–1» применяем заново
   };
+  // матрицы (см. matfreeze.ts): аксессуары на костях неподвижны относительно кости — локальные матрицы считаются один раз (пламя факела анимируется — исключено);
+  // скрытые поддеревья (аксессуары на LOD1+, факел / ведро / груз, весь юнит вне кадра) при обходе сцены пропускаются
+  freezeAccessories(acc, [torchG.userData.flame as THREE.Object3D | undefined]);
+  for (const g of acc) skipWhenHidden(g);
+  skipWhenHidden(root);
   const dummy = () => new THREE.Group();
   const rig = new Rig(d, model, o.tool, !!o.combat); rig.model = model;
   rig.items = { main: mainTool ?? undefined, torch: torchG, bucket: bucketG };

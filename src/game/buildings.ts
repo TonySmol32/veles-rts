@@ -663,6 +663,7 @@ export function makeBuildingModel(id: string): G {
   if (glb) {
     glb.traverse(o => { if ((o as THREE.Mesh).isMesh && !o.userData.glass) { o.castShadow = true; o.receiveShadow = true; } });
     addShadowTwins(glb);
+    glb.userData.staticModel = true; // части модели не двигаются (анимируются только материалы окон) — см. matfreeze.ts
     return glb;
   }
   const g = new THREE.Group();

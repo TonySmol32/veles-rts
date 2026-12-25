@@ -42,6 +42,14 @@ export const opt = {
   shadowDist: true,
   /** программное отсечение закрытого: объекты за горой (рельеф) или за большим зданием не отправляются на GPU */
   occlusion: true,
+  /** HDR-буферы постобработки в R11G11B10F / RG16F вместо RGBA16F (вдвое меньше памяти и трафика MSAA, resolve и чтения в post-проходах) */
+  hdrPacked: true,
+  /** матрицы: статичные модели зданий и аксессуары юнитов не пересчитываются каждый кадр; скрытые / вне кадра поддеревья пропускаются */
+  matFreeze: true,
+  /** костные матрицы и текстура костей пересчитываются один раз за игровой кадр (раньше — отдельно для отражения воды и основного прохода) */
+  skelOnce: true,
+  /** мелочь на юнитах (пряжки, наконечники, мелкие детали, < 2 текселей карты теней) не бросает тень: меньше draw call'ов в проходе теней */
+  tinyShadow: true,
 };
 export type OptKey = keyof typeof opt;
 const OPT_KEY = 'veles-opt-v1';
@@ -294,10 +302,11 @@ class Perf {
     const c = this.cnt, pr = g.renderer.getPixelRatio();
     L.push('— Рендер —');
     L.push(`Draw calls ${this.calls} · Triangles ${(this.tris / 1000).toFixed(0)}k · Геометрий ${this.geos} · Текстур ${this.texs}`);
+    if (g.usePost && g.post) { const ps = g.post.stats(); if (ps) L.push(`Post-буферы: ${ps.mb.toFixed(0)} МБ видеопамяти (${ps.fmt}, сцена ${ps.w}×${ps.h}, MSAA ×${ps.samples}${ps.ao ? ', SSAO' : ''})`); }
     L.push(`Объектов в кадре ${c.visObjs} (из ${c.drawables}) · деревьев ${c.treeInst} (в мире ${c.treesTotal}) · трава/флора/камни ${c.vegInst}`);
     L.push(`Юнитов ${c.units}${c.unitsDead ? ` (+${c.unitsDead} павших)` : ''} · зданий ${c.buildings} · pixelRatio ${pr.toFixed(2)} · ${g.renderer.domElement.width}×${g.renderer.domElement.height}`);
     L.push(`Шаг симуляции: ${opt.fixed ? '30 Гц + интерполяция' : 'прежний (2 подшага/кадр)'} · скорость ×${g.speed}${g.paused ? ' · ПАУЗА' : ''}`);
-    L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice} reflLess ${+opt.reflectLess} bldLod ${+opt.bldLod} shadowDist ${+opt.shadowDist} occl ${+opt.occlusion}`);
+    L.push(`Opt: fixed ${+opt.fixed} spatial ${+opt.spatial} acq ${+opt.acq} shadowCap ${+opt.shadowCap} reflStill ${+opt.reflectStill} seasonSlice ${+opt.seasonSlice} reflLess ${+opt.reflectLess} bldLod ${+opt.bldLod} shadowDist ${+opt.shadowDist} occl ${+opt.occlusion} hdrPacked ${+opt.hdrPacked} matFreeze ${+opt.matFreeze} skelOnce ${+opt.skelOnce} tinyShadow ${+opt.tinyShadow}`);
     // журнал ошибок (errors.ts, localStorage veles-errlog): в панели — счётчик и две последние, в отчёте («Копировать отчёт») — все 30
     const errs = getErrLog();
     L.push(`— Ошибки: ${errs.length} в журнале (за сессию ${sessionErrors.count}) · сохранения: ${storageMode()}${saveHealth.failed ? ' · ⚠ ЗАПИСЬ НЕ УДАЛАСЬ' : ''} —`);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { lookU } from './look';
-import { perf, S } from './perf';
+import { opt, perf, S } from './perf';
 
 /* =====================================================================
    Постобработка («рисованная» мягкость). Конвейер — 1 + 1 + 3 + 3 + 1 проходов вместо EffectComposer:
@@ -10,6 +10,11 @@ import { perf, S } from './perf';
      финал  → ОДИН проход прямо на экран: сцена (1 отсчёт) + bloom (1 отсчёт) → цветокоррекция → виньетка → дизеринг → тонмаппинг ACES → sRGB
               (раньше: Grade с 5 отсчётами в отдельный буфер + отдельный OutputPass)
 
+   Видеопамять и пропускная способность (opt.hdrPacked, по умолчанию включено):
+     • буфер сцены и все bloom-буферы — R11G11B10F (4 байта на пиксель) вместо RGBA16F (8 байт): MSAA-цвет, resolve и чтение в post-проходах вдвое легче.
+       Знака и альфы в этих буферах не нужно (сцена пишет только положительный HDR-цвет), точность 6/6/5 бит мантиссы — уровня bloom и тонмаппинга ACES с дизерингом;
+     • AO-буферы — RG16F (ao + линейная глубина, 4 байта вместо 8) с прежней точностью half-float: глубина для размытия «с учётом краёв» не теряет разрядов;
+     • полноэкранные проходы рисуются ОДНИМ треугольником (а не двумя): нет дублирования пикселей вдоль диагонали (helper-lanes) и лишней вершины.
    Внешний вид прежний: тёплый ореол вокруг окон и огня (ночью сильнее), тени чуть холоднее и бирюзовее, света — тёплые,
    насыщенность выше, лёгкая «замыленность», виньетка и тонкий дизеринг.
    ===================================================================== */
@@ -224,35 +229,57 @@ export class Post {
       },
       vertexShader: VERT, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false,
     });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mFinal);
+    // один «большой» треугольник вместо двух (покрывает экран целиком; uv 0..1 внутри экрана)
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    tri.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
+    this.quad = new THREE.Mesh(tri, this.mFinal);
     this.quad.frustumCulled = false;
     // буферы создаются при первом setSize (на «Низком» постобработка не используется — память не тратится)
   }
 
-  private rt(w: number, h: number, samples = 0, depth = false) {
-    const t = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: THREE.HalfFloatType, samples, depthBuffer: depth, stencilBuffer: false });
+  /** kind: 'hdr' — цвет сцены / bloom (R11G11B10F при opt.hdrPacked, иначе RGBA16F); 'rg' — AO (RG16F при opt.hdrPacked, иначе RGBA16F) */
+  private rt(w: number, h: number, samples = 0, depth = false, kind: 'hdr' | 'rg' = 'hdr') {
+    const pk = this.packed;
+    const fmt = !pk ? { format: THREE.RGBAFormat, type: THREE.HalfFloatType } : kind === 'rg' ? { format: THREE.RGFormat, type: THREE.HalfFloatType } : { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type };
+    const t = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { ...fmt, samples, depthBuffer: depth, stencilBuffer: false });
     if (depth && this.aoOn) { t.depthTexture = new THREE.DepthTexture(Math.max(1, w), Math.max(1, h)); t.depthTexture.type = THREE.UnsignedIntType; t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.NearestFilter; }
     t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter; t.texture.generateMipmaps = false;
     return t;
   }
+  /** упакованные форматы: нужны EXT_color_buffer_float (в WebGL2 он обычно есть) и включённый opt.hdrPacked */
+  private wantPacked() { return opt.hdrPacked && this.renderer.extensions.has('EXT_color_buffer_float'); }
+  private packed = false; private cssW = 1; private cssH = 1;
   private freeTargets() { this.sceneRT?.depthTexture?.dispose(); this.sceneRT?.dispose(); this.aoA?.dispose(); this.aoB?.dispose(); for (const t of [...this.down, ...this.up]) t.dispose(); this.down = []; this.up = []; }
 
   setSize(cssW: number, cssH: number) {
     const pr = this.renderer.getPixelRatio();
     const w = Math.max(1, Math.floor(cssW * pr)), h = Math.max(1, Math.floor(cssH * pr));
-    if (w === this.w && h === this.h && this.sceneRT) return;
-    this.w = w; this.h = h;
+    this.cssW = cssW; this.cssH = cssH;
+    const pk = this.wantPacked();
+    if (w === this.w && h === this.h && this.sceneRT && pk === this.packed) return;
+    this.w = w; this.h = h; this.packed = pk;
     this.freeTargets();
     // MSAA только на буфере сцены; на очень больших экранах (4K и выше) — 2×: 4× half-float там стоит сотни мегабайт
     const px = w * h, ms = px > 3.2e6 ? Math.min(2, this.samples) : this.samples;
     this.sceneRT = this.rt(w, h, ms, true);
     const aw = Math.max(1, w >> 1), ah = Math.max(1, h >> 1);
-    this.aoA = this.rt(aw, ah); this.aoB = this.rt(aw, ah);
+    this.aoA = this.rt(aw, ah, 0, false, 'rg'); this.aoB = this.rt(aw, ah, 0, false, 'rg');
     for (let i = 0; i < LEVELS; i++) {
       const dw = Math.max(1, w >> (i + 2)), dh = Math.max(1, h >> (i + 2));
       this.down.push(this.rt(dw, dh)); if (i < LEVELS - 1) this.up.push(this.rt(dw, dh));
     }
     this.mFinal.uniforms.uRes.value.set(w, h);
+  }
+
+  /** оценка видеопамяти буферов постобработки (для панели F3): MSAA-буфер + resolve-текстура, глубина, AO, bloom */
+  stats() {
+    if (!this.sceneRT) return null;
+    const px = this.w * this.h, ms = this.sceneRT.samples, col = this.packed ? 4 : 8, aoB = this.packed ? 4 : 8, k = ms > 1 ? ms + 1 : 1;
+    let bytes = px * col * k + px * 4 * k * (this.aoOn ? 1 : 0.5);
+    if (this.aoOn) bytes += (this.aoA.width * this.aoA.height) * aoB * 2;
+    for (const t of [...this.down, ...this.up]) bytes += t.width * t.height * col;
+    return { mb: bytes / 1048576, fmt: this.packed ? 'R11G11B10F + RG16F' : 'RGBA16F', w: this.w, h: this.h, samples: ms, ao: this.aoOn };
   }
 
   /** освободить буферы (постобработка выключена) */
@@ -288,6 +315,7 @@ export class Post {
 
   render(_dt: number) {
     void _dt;
+    if (this.sceneRT && this.wantPacked() !== this.packed) this.setSize(this.cssW, this.cssH); // переключатель opt.hdrPacked (F4 / __velesOpt) — буферы пересоздаются
     const r = this.renderer, prevAuto = r.autoClear, prevRT = r.getRenderTarget();
     // 1) сцена → MSAA-буфер (resolve в текстуру делает three)
     const tSc = perf.t(); perf.gpuPush('scene');

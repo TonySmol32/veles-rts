@@ -1,3 +1,4 @@
+import { nextGameFrame } from './matfreeze';
 import { markS2Won, SETTLEMENTS } from './mapState';
 import { readMeta } from './saveStore';
 import * as THREE from 'three';
@@ -385,6 +386,7 @@ export class Game {
     this.renderer.info.reset();
     // единственный за кадр пересчёт матриц всей сцены; дальше все проходы (отражение, тени, основной, SSAO) читают готовые матрицы
     this.scene.updateMatrixWorld();
+    nextGameFrame(); // Skeleton.update — один раз за кадр, а не на каждый renderer.render() (отражение + основной проход)
     const tR = perf.t();
     // GPU-таймер: полная панель (F3) — по проходам; иначе один «лёгкий» запрос на весь кадр — нужен адаптивному разрешению
     const lite = !perf.enabled && perf.gpu.supported;

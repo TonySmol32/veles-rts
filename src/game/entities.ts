@@ -8,6 +8,7 @@ import { CS, GW } from './world';
 import { unitScale, unitHeight, MOVE_K } from './scale';
 import { newCombatState, type CombatState } from '../combat/combat';
 import { _t } from '../i18n';
+import { freezeModel, pruneTinyShadows, skipWhenHidden } from './matfreeze';
 
 /** радиус «кольца сопротивления» бойца (боевая система): на каком расстоянии друг от друга встают противники */
 const BODY_R: Record<string, number> = { wolf: 0.3, boar: 0.32, bear: 0.55, leshy: 0.8, deer: 0.3 };
@@ -31,6 +32,7 @@ export function makeBar(w = 1.1) {
   g.add(bg, fg);
   g.userData = { fg, w };
   g.visible = false;
+  skipWhenHidden(g); // полоска скрыта почти всегда — её узлы в обходе матриц не участвуют
   return g;
 }
 export function setBar(bar: THREE.Group, frac: number, kind: 'hp' | 'prog' = 'hp') {
@@ -106,6 +108,7 @@ export class Unit {
     const sc = unitScale(k, this.def.scale ?? 1);
     this.bodyH = unitHeight(k, this.def.scale ?? 1);
     this.parts.root.scale.multiplyScalar(sc); this.lod = 0; this.lodAcc = 0;
+    if (this.parts.rig) pruneTinyShadows(this.parts.root); // мелочь на юните (пряжки, наконечники) в карту теней не идёт — меньше draw call'ов в проходе теней
     this.radius = (BODY_R[k] ?? 0.24) * (k === 'leshy' ? 1 : Math.max(1, (this.def.scale ?? 1) * 0.9));
     this.group.add(this.parts.root);
     this.bar.position.y = this.bodyH + (k === 'leshy' ? 0.5 : k === 'totem' ? 0.7 : 0.32);
@@ -210,8 +213,10 @@ export class Building {
     this.model = makeBuildingModel(type);
     if (seg) this.model.rotation.set(...wallRot(type === 'palisade', seg.yaw, seg.tilt)); else this.model.rotation.y = ang;
     this.group.add(this.model);
+    if (this.model.userData.staticModel) freezeModel(this.model); // GLB-дом неподвижен: его ~135 узлов не пересчитываются каждый кадр (matfreeze.ts)
     const top = new THREE.Box3().setFromObject(this.model).max.y; this.top = top;
     this.scaffold = this.def.wall || this.def.gate ? emptyScaffold() : makeScaffold(this.w * CS * 0.95, this.h * CS * 0.95, Math.min(7.5, Math.max(2.2, top * 0.85)));
+    skipWhenHidden(this.scaffold); // леса (сотни досок) после стройки скрыты — поддерево не обходится, пока они не нужны
     this.scaffold.visible = !preDone;
     const tw = this.model.userData.tower as number[] | undefined;
     if (tw) this.shootFrom = [tw[0] * fc + tw[2] * fs, tw[1], -tw[0] * fs + tw[2] * fc];
@@ -231,6 +236,7 @@ export class Building {
     this.group.remove(old);
     nm.rotation.copy(old.rotation); nm.scale.copy(old.scale); nm.visible = old.visible;
     this.model = nm; this.group.add(nm);
+    if (nm.userData.staticModel) freezeModel(nm);
     const nt = new THREE.Box3().setFromObject(nm).max.y - this.group.position.y; if (nt > 0.5) { this.top = nt; if (this.beacon) this.beacon.position.y = nt - 0.15; }
     const ang = (this.rot * Math.PI) / 2, fs = Math.sin(ang), fc = Math.cos(ang);
     const tw = nm.userData.tower as number[] | undefined;
