@@ -38,7 +38,7 @@
 .panel, .panel-gold, .hud-root .panel {
   --cs: 24px;
   --panel-bg: var(--h-panel);
-  border: 2px solid transparent; border-radius: 12px;
+  border: 1.5px solid transparent; border-radius: 12px;
   background:
     url(../assets/hud/corner-tl.svg) left top / var(--cs) var(--cs) no-repeat border-box,
     url(../assets/hud/corner-tr.svg) right top / var(--cs) var(--cs) no-repeat border-box,
@@ -81,7 +81,7 @@
 
 /* ---------- кнопки, значки, рамки портретов ---------- */
 .btn {
-  font-family: var(--tf); font-weight: 700; letter-spacing: .01em; color: var(--h-cream); border-radius: 9px; border: 1.5px solid transparent;
+  font-family: var(--tf); font-weight: 700; letter-spacing: .01em; color: var(--h-cream); border-radius: 9px; border: 1px solid transparent;
   background: linear-gradient(180deg, #2c2824 0%, #1a1816 100%) padding-box, var(--bronze) border-box;
   box-shadow: inset 0 1px 0 rgba(255, 232, 180, .1), 0 2px 5px rgba(0, 0, 0, .45);
 }
@@ -92,7 +92,7 @@
 .btn.red { background: linear-gradient(180deg, #7a2423 0%, #4a1212 100%) padding-box, var(--bronze) border-box; color: #ffe2d6; }
 .chip { background: rgba(255, 244, 214, .05); border: 1px solid rgba(231, 185, 101, .22); border-radius: 9px; }
 .wc-frame {
-  border: 2px solid transparent; border-radius: 9px; background: #0d1318 padding-box, var(--bronze) border-box;
+  border: 1.5px solid transparent; border-radius: 9px; background: #0d1318 padding-box, var(--bronze) border-box;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .6);
 }
 .wc-frame.gold { background: #0d1318 padding-box, var(--bronze-h) border-box; box-shadow: 0 0 10px rgba(231, 185, 101, .35), 0 2px 8px rgba(0, 0, 0, .55); }
@@ -108,7 +108,7 @@
    ========================================================================================================== */
 .hud-top { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 8px 0 4px; }
 .hud-cap {
-  position: relative; border: 2px solid transparent; border-radius: 18px;
+  position: relative; border: 1.5px solid transparent; border-radius: 18px;
   background:
     url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
     var(--cap-bg, var(--h-cap)) padding-box,
@@ -124,7 +124,7 @@
 /* медальон (круглая эмблема в бронзовом кольце) */
 .medal {
   position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; border-radius: 50%; color: #f0dba8;
-  border: 3px solid transparent;
+  border: 2.5px solid transparent;
   background: radial-gradient(circle at 50% 36%, var(--m-in, #1f4d35) 0%, var(--m-out, #0c2619) 100%) padding-box,
     conic-gradient(from 215deg, #f6dc9c, #b6853f, #7a4f26, #d6a65a, #f6dc9c, #b6853f, #f6dc9c) border-box;
   box-shadow: 0 0 0 1px rgba(10, 6, 3, .9), 0 5px 12px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(0, 0, 0, .65), inset 0 0 12px rgba(0, 0, 0, .6);
@@ -213,7 +213,7 @@
    СКОРОСТЬ ИГРЫ (над миникартой): пилюля с пауза / ▶ / ▶▶ / ▶▶▶
    ========================================================================================================== */
 .strip {
-  height: 30px; padding: 0 12px; gap: 4px; border: 2px solid transparent; border-radius: 17px;
+  height: 30px; padding: 0 12px; gap: 4px; border: 1.5px solid transparent; border-radius: 17px;
   background: url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box, var(--h-cap) padding-box, var(--h-under) padding-box;
   border-color: var(--bz);
   box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 5px 14px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(8, 5, 2, .75); backdrop-filter: none;
@@ -228,7 +228,7 @@
    ========================================================================================================== */
 .mm-panel { position: relative; }
 .mm-frame {
-  border: 2px solid transparent; border-radius: 9px; background: #0a1218 padding-box, var(--bronze) border-box;
+  border: 1.5px solid transparent; border-radius: 9px; background: #0a1218 padding-box, var(--bronze) border-box;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .7), 0 2px 8px rgba(0, 0, 0, .5);
 }
 .mm-frame::after { background: radial-gradient(ellipse at center, transparent 70%, rgba(4, 9, 14, .4) 100%); box-shadow: inset 0 0 8px rgba(0, 0, 0, .5); }
@@ -243,7 +243,7 @@
    ЦЕЛИ (окно квестов): ель-эмблема, золотые заголовки этапов, ромбики-маркеры, лавровая ветвь-водяной знак
    ========================================================================================================== */
 .vm-obj, .hud-root .vm-obj {
-  --cs: 30px; width: 256px; border: 2px solid transparent; border-radius: 14px; color: #e9e0c9; backdrop-filter: none;
+  --cs: 30px; width: 256px; border: 1.5px solid transparent; border-radius: 14px; color: #e9e0c9; backdrop-filter: none;
   background:
     url(../assets/hud/bcorner-tl.svg) left top / var(--cs) var(--cs) no-repeat border-box,
     url(../assets/hud/bcorner-tr.svg) right top / var(--cs) var(--cs) no-repeat border-box,
@@ -291,7 +291,7 @@
 .build-scroll { scrollbar-color: rgba(201, 154, 82, .55) transparent; }
 .build-scroll::-webkit-scrollbar-thumb { background: rgba(201, 154, 82, .5); }
 .bcard {
-  position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 9px; border: 2px solid transparent; text-align: left; cursor: pointer;
+  position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 9px; border: 1.5px solid transparent; text-align: left; cursor: pointer;
   background: #0f1418 padding-box, linear-gradient(160deg, #a67b43 0%, #624321 48%, #94693a 100%) border-box; box-shadow: 0 3px 8px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(0, 0, 0, .55);
   transition: transform .12s, box-shadow .12s, filter .12s;
 }
@@ -329,9 +329,9 @@
    ========================================================================================================== */
 .attack-alert { border: 2px solid transparent; border-radius: 15px; font-family: var(--tf); background: linear-gradient(180deg, rgba(168, 30, 28, .96), rgba(96, 14, 14, .96)) padding-box, var(--bronze) border-box; }
 .attack-alert .aa-go { border-color: rgba(231, 185, 101, .6); }
-.ui-restore { color: #ecc477; border: 2px solid transparent; border-radius: 50%; width: 38px; height: 38px; background: #151b1f padding-box, var(--bronze) border-box; backdrop-filter: none; }
+.ui-restore { color: #ecc477; border: 1.5px solid transparent; border-radius: 50%; width: 38px; height: 38px; background: #151b1f padding-box, var(--bronze) border-box; backdrop-filter: none; }
 .ui-restore:hover, .ui-restore:focus-visible { background: #1c2328 padding-box, var(--bronze-h) border-box; }
-.fab { font-family: var(--tf); border: 2px solid transparent; background: linear-gradient(180deg, #232a2f, #12171b) padding-box, var(--bronze) border-box; backdrop-filter: none; }
+.fab { font-family: var(--tf); border: 1.5px solid transparent; background: linear-gradient(180deg, #232a2f, #12171b) padding-box, var(--bronze) border-box; backdrop-filter: none; }
 .fab.gold { background: linear-gradient(180deg, #e6bf72, #a67a30) padding-box, var(--bronze-h) border-box; color: #24160a; }
 .mrow { font-family: var(--tf); }
 .idol-label .idol-plate { font-family: var(--hf); }
@@ -356,3 +356,22 @@
 .tb-btn.off:disabled { opacity: .4; filter: grayscale(.7); cursor: not-allowed; }
 .tb-btn.off:disabled:hover { background: transparent; color: #efdfae; }
 .tb-btn.tut-pulse { animation: tut-pulse 1.4s ease-in-out infinite; box-shadow: 0 0 0 2px rgba(255, 214, 110, .7); }
+
+/* ==========================================================================================================
+   УЗКАЯ КНОПКА «НА КАРТУ МИРА» под миникартой: тонкая бронзовая планка той же ширины, что и миникарта
+   ========================================================================================================== */
+.mm-exit {
+  display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 24px; padding: 0 10px; cursor: pointer;
+  border: 1.5px solid transparent; border-radius: 12px; font: 700 12px/1 var(--tf); letter-spacing: .02em; color: #ecd7a0;
+  background: url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box, var(--h-cap) padding-box, var(--h-under) padding-box;
+  border-color: var(--bz);
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 4px 10px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(8, 5, 2, .75);
+  transition: background-color .12s, color .12s, filter .12s;
+}
+.mm-exit svg { flex: none; color: #ecc477; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .6)); }
+.mm-exit:hover { color: #fff3cb; filter: brightness(1.2); }
+.mm-exit:active { transform: translateY(1px); }
+.mm-exit:focus-visible { outline: 2px solid #f1cf86; outline-offset: 2px; }
+
+/* окно заданий — той же ширины, что и окно строительства (BUILD_W в Panels.tsx); на телефоне оно в своей рамке и остаётся узким */
+.hud-root:not(.mobile-ui) .vm-obj { width: clamp(320px, 39vh, 420px) !important; max-width: none !important; }

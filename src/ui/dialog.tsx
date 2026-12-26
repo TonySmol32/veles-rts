@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HelpCircle, TriangleAlert } from 'lucide-react';
 import './menu.css';
+import './gamewin.css';
 import { _t } from '../i18n';
 
 /* =====================================================================

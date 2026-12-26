@@ -10,7 +10,7 @@ import { DiplomacyModal } from './ui/Diplomacy';
 import { leshyKnown, banditsKnown } from './game/diplomacy';
 import { tradePartners } from './game/trade';
 import type { Res } from './game/defs';
-import { AttackAlert, EndScreen, EventCard, EventDialog, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
+import { AttackAlert, EndScreen, EventCard, EventDialog, MapExitButton, Notices, Objectives, PlacementBanner, SpeedStrip, StartScreen, TopBar } from './ui/HUD';
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
 import { allBuildingFiles, IDOL_FILE } from './game/buildings';
@@ -150,6 +150,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
             <div className="flex flex-col gap-1.5 w-[238px] shrink-0">
               <Boundary name="SpeedStrip" {...bp}><SpeedStrip g={g} /></Boundary>
               <Boundary name="Minimap" {...bp}><Minimap g={g} /></Boundary>
+              <Boundary name="MapExit" {...bp}><MapExitButton g={g} /></Boundary>
             </div>
             <Boundary name={talkEv && g.started ? 'EventDialog' : 'SelectionPanel'} {...bp}>{talkEv && g.started ? <EventDialog g={g} ev={talkEv} dock /> : <SelectionPanel g={g} />}</Boundary>
             <Boundary name="BuildPanel" {...bp}><BuildPanel g={g} /></Boundary>

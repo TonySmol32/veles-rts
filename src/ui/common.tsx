@@ -22,10 +22,10 @@ export function useGameSig(g: Game, sig: () => string) {
   useSyncExternalStore(g.subscribe, () => g.evVersion + '|' + sig());
   return g;
 }
-/** Открыто ли окно заданий. По умолчанию закрыто; выбор игрока помним на всю сессию — окно (и его тексты) пересоздаётся
+/** Открыто ли окно заданий. По умолчанию открыто; выбор игрока помним на всю сессию — окно (и его тексты) пересоздаётся
  *  при каждой заставке, но не должно «захлопываться» заново. forceOpen — окно показано отдельно (мобильное «Миссия»), там оно всегда раскрыто. */
-const objOpenMem: Record<'mission' | 'tutorial', boolean> = { mission: false, tutorial: true };
-/** kind: 'mission' — обычные задания (по умолчанию свёрнуты), 'tutorial' — задания обучения: список раскрыт сразу, иначе новичок его не заметит.
+const objOpenMem: Record<'mission' | 'tutorial', boolean> = { mission: true, tutorial: true };
+/** kind: 'mission' — обычные задания, 'tutorial' — задания обучения: оба списка раскрыты сразу, иначе новичок их не заметит.
  *  Память у каждого вида своя: свернул задания обучения — они остаются свёрнутыми до конца сессии, на миссии это не влияет. */
 export function useObjOpen(forceOpen = false, kind: 'mission' | 'tutorial' = 'mission'): [boolean, () => void] {
   const [open, setOpen] = useState(objOpenMem[kind]);

@@ -1,0 +1,110 @@
+/* ==========================================================================================================
+   ЕДИНЫЙ ВИД ОКОН: окна подтверждения (ui/dialog.tsx), окна карты земель (передача между градами, окно града, отчёт года,
+   «Вашей деревне требуется помощь», имя града) и сообщения вроде «Вы можете вернуться на глобальную карту в любой момент»
+   выглядят так же, как игровые окна поселения (.panel в hud.css): графитовая панель, тонкая бронзовая кайма,
+   угловые завитки, заголовок под ней с тонкой золотой чертой, кнопки «Бронза и тёмный лес».
+
+   Разметка у этих окон старая (vm-modal …), поэтому вид переписан здесь, а не в menu.css: окна главного меню (настройки, сохранения)
+   остаются как были. Цвета и узоры берутся те же, что в hud.css (переменные продублированы — этот файл не зависит от порядка подключения).
+   ========================================================================================================== */
+.gd-host, .wm-modal-bg {
+  --gw-bz: #ecc67c #a9783a #d2a257 #e3b96e;
+  --gw-bronze: linear-gradient(155deg, #f4d896 0%, #cc9d55 20%, #8b5b29 48%, #c4944d 74%, #efcb86 100%);
+  --gw-bronze-h: linear-gradient(155deg, #fff0bd 0%, #e8bd6d 22%, #b98238 50%, #e2b463 76%, #fff0bd 100%);
+  --gw-panel: linear-gradient(180deg, rgba(27, 34, 39, .94) 0%, rgba(20, 26, 30, .95) 55%, rgba(16, 21, 26, .96) 100%);
+  --gw-under: linear-gradient(rgba(13, 17, 20, .3), rgba(13, 17, 20, .3));
+  color: #efe6cf;
+}
+.vm-modal-bg.wm-modal-bg { background: rgba(3, 6, 9, .55); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.gd-host .vm-modal-bg { background: radial-gradient(ellipse at 50% 50%, rgba(5, 8, 12, .5), rgba(2, 4, 7, .78)); }
+
+/* ---------- сама панель ---------- */
+.gd-modal, .wm-modal-bg .vm-modal {
+  --cs: 30px;
+  border: 1.5px solid transparent; border-radius: 14px; overflow: hidden; font-family: var(--ff-text); color: #efe6cf; backdrop-filter: none; -webkit-backdrop-filter: none;
+  background:
+    url(../assets/hud/bcorner-tl.svg) left top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-tr.svg) right top / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-bl.svg) left bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/bcorner-br.svg) right bottom / var(--cs) var(--cs) no-repeat border-box,
+    url(../assets/hud/grain.svg) 0 0 / 160px 160px repeat padding-box,
+    var(--gw-panel) padding-box,
+    var(--gw-under) padding-box;
+  border-color: var(--gw-bz);
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .85), 0 10px 26px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(8, 5, 2, .75), inset 0 0 0 2px rgba(214, 168, 92, .13), inset 0 0 26px rgba(0, 0, 0, .38);
+}
+.gd-modal::before, .wm-modal-bg .vm-modal::before { content: none; }
+
+/* ---------- заголовок: как у окон «Земли», «Население»: название золотистым, под ним тонкая черта ---------- */
+.gd-modal .vm-modal-head, .wm-modal-bg .vm-modal .vm-modal-head {
+  gap: 8px; padding: 10px 20px; background: none; border-bottom: 1px solid rgba(231, 185, 101, .22); position: relative; z-index: 1;
+}
+.gd-modal .vm-modal-head h2, .wm-modal-bg .vm-modal .vm-modal-head h2 {
+  font-family: var(--ff-head); font-weight: 400; font-size: 22px; line-height: 1.1; letter-spacing: .005em; color: #f1d595; text-shadow: 0 1px 2px #000;
+}
+.gd-modal .vm-modal-body, .wm-modal-bg .vm-modal .vm-modal-body { position: relative; z-index: 1; padding: 16px 20px 18px; color: #e9e0cb; }
+
+/* ---------- кнопки: крестик и действия — те же «бронзовые» кнопки, что .btn в игре ---------- */
+.gd-modal .vm-x, .wm-modal-bg .vm-modal .vm-x {
+  flex: none; width: 32px; height: 32px; padding: 0; border-radius: 9px; border: 1px solid transparent; color: #efe6cf; font-size: 15px; line-height: 1;
+  background: linear-gradient(180deg, #2c2824 0%, #1a1816 100%) padding-box, var(--gw-bronze) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, .1), 0 2px 5px rgba(0, 0, 0, .45);
+}
+.gd-modal .vm-x:hover, .wm-modal-bg .vm-modal .vm-x:hover { background: linear-gradient(180deg, #3a342d 0%, #231f1b 100%) padding-box, var(--gw-bronze-h) border-box; color: #fff3cf; }
+
+.gd-modal .vm-cbtn, .wm-modal-bg .vm-modal .vm-cbtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 7px 20px; border-radius: 9px; border: 1px solid transparent;
+  font-family: var(--ff-text); font-weight: 700; font-size: 15px; letter-spacing: .01em; color: #2a1a06; text-shadow: 0 1px 0 rgba(255, 240, 200, .4);
+  background: linear-gradient(180deg, #f1cf86 0%, #c99443 100%) padding-box, var(--gw-bronze-h) border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, .25), 0 2px 5px rgba(0, 0, 0, .45);
+}
+.gd-modal .vm-cbtn:hover:not(:disabled), .wm-modal-bg .vm-modal .vm-cbtn:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(180deg, #f8dc98 0%, #d6a04c 100%) padding-box, var(--gw-bronze-h) border-box; }
+.gd-modal .vm-cbtn.dark, .wm-modal-bg .vm-modal .vm-cbtn.dark {
+  color: #efe6cf; text-shadow: none;
+  background: linear-gradient(180deg, #2c2824 0%, #1a1816 100%) padding-box, var(--gw-bronze) border-box; box-shadow: inset 0 1px 0 rgba(255, 232, 180, .1), 0 2px 5px rgba(0, 0, 0, .45);
+}
+.gd-modal .vm-cbtn.dark:hover:not(:disabled), .wm-modal-bg .vm-modal .vm-cbtn.dark:hover:not(:disabled) { filter: none; color: #fff3cf; background: linear-gradient(180deg, #3a342d 0%, #231f1b 100%) padding-box, var(--gw-bronze-h) border-box; }
+.gd-modal .vm-cbtn.danger, .wm-modal-bg .vm-modal .vm-cbtn.danger {
+  color: #ffe2d6; text-shadow: none; background: linear-gradient(180deg, #7a2423 0%, #4a1212 100%) padding-box, var(--gw-bronze) border-box;
+}
+.gd-modal .vm-cbtn.danger:hover:not(:disabled), .wm-modal-bg .vm-modal .vm-cbtn.danger:hover:not(:disabled) { filter: none; background: linear-gradient(180deg, #8b2b29 0%, #561616 100%) padding-box, var(--gw-bronze-h) border-box; }
+.gd-modal .vm-cbtn.sm, .wm-modal-bg .vm-modal .vm-cbtn.sm { min-height: 34px; padding: 5px 14px; font-size: 14px; }
+.gd-modal .vm-cbtn:disabled, .wm-modal-bg .vm-modal .vm-cbtn:disabled { opacity: .4; filter: grayscale(.5); cursor: not-allowed; }
+
+/* значок слева от текста в окне-сообщении: тонкая золотая рамка */
+.gd-modal .gd-ico { border-width: 1px; }
+.gd-modal .gd-sep { background: linear-gradient(90deg, transparent, rgba(231, 185, 101, .4), transparent); }
+.gd-modal .gd-text { color: #e9e0cb; }
+
+/* ---------- содержимое окон карты: те же «плитки» и черты, что в игровых окнах ---------- */
+.wm-modal-bg .wm-foot, .wm-modal-bg .wv-foot { border-top: 1px solid rgba(231, 185, 101, .22); background: rgba(0, 0, 0, .2); position: relative; z-index: 1; }
+.wm-modal-bg .wv-hero {
+  border-bottom: 1px solid rgba(231, 185, 101, .22); position: relative; z-index: 1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .06));
+}
+.wm-modal-bg .wv-crest {
+  border: 2.5px solid transparent; border-radius: 8px; color: #f0dba8;
+  background: radial-gradient(circle at 50% 36%, #3a3226 0%, #14110c 100%) padding-box, var(--gw-bronze) border-box;
+  box-shadow: 0 0 0 1px rgba(10, 6, 3, .9), 0 4px 10px rgba(0, 0, 0, .55), inset 0 0 10px rgba(0, 0, 0, .6);
+}
+.wm-modal-bg .wv-title h2 { font-family: var(--ff-head); font-weight: 400; font-size: 26px; color: #f6eed7; letter-spacing: .01em; }
+.wm-modal-bg .wv-kicker { color: #cdb88a; letter-spacing: .18em; }
+.wm-modal-bg .wv-cal { border-color: rgba(231, 185, 101, .3); border-radius: 9px; background: rgba(255, 244, 214, .05); color: #efe6cf; }
+.wm-modal-bg .wv-left { border-right-color: rgba(231, 185, 101, .18); }
+.wm-modal-bg .wv-right { background: rgba(0, 0, 0, .14); }
+.wm-modal-bg .wv-tiles > div, .wm-modal-bg .wm-xroute-end, .wm-modal-bg .wm-seg-life, .wm-modal-bg .wm-seg-ev {
+  border-radius: 9px; border-color: rgba(231, 185, 101, .22); background: rgba(255, 244, 214, .045);
+}
+.wm-modal-bg .wv-tiles b { font-family: var(--ff-text); font-weight: 700; }
+.wm-modal-bg .wv-hint { border-left-color: #c99a52; border-radius: 0 9px 9px 0; }
+.wm-modal-bg .wv-travel { border-radius: 9px; }
+.wm-modal-bg .wm-conv, .wm-modal-bg .wm-move { border-left-color: #c99a52; border-radius: 0 9px 9px 0; }
+.wm-modal-bg .wm-tabs { border-bottom-color: rgba(231, 185, 101, .3); }
+.wm-modal-bg .wm-tab { border-radius: 9px 9px 0 0; border-color: rgba(231, 185, 101, .2); color: #cdc3a9; font-family: var(--ff-text); }
+.wm-modal-bg .wm-tab.on { color: #fff3cf; border-color: rgba(231, 185, 101, .55); background: linear-gradient(180deg, rgba(231, 185, 101, .28), rgba(231, 185, 101, .1)); }
+.wm-modal-bg .wm-swap { border: 1px solid transparent; background: linear-gradient(180deg, #2c2824 0%, #1a1816 100%) padding-box, var(--gw-bronze) border-box; }
+.wm-modal-bg .wm-sendrow .wm-num, .wm-modal-bg .wm-input { border-radius: 8px; border: 1px solid rgba(231, 185, 101, .4); background: rgba(8, 11, 14, .8); color: #f6eed7; }
+.wm-modal-bg .wm-sendrow input[type=range] { accent-color: #d9a441; }
+.wm-modal-bg .wm-h3 { font-family: var(--ff-head); font-weight: 400; color: #f1d595; }
+.wm-modal-bg .wm-warn { border-radius: 0 9px 9px 0; }
+.wm-modal-bg .wm-lead { color: #e9e0cb; }

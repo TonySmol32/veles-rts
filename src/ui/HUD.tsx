@@ -4,7 +4,7 @@ import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
 import { requestReturnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate, live, useGameSig, useObjOpen } from './common';
-import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff } from 'lucide-react';
+import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff, Globe2 } from 'lucide-react';
 import { OrnBand, SvgDefs } from './MainMenu';
 import { IcBook, IcFir, IcGear, IcPause, IcPeople, IcPin, IcPlay, IcPlay2, IcPlay3, IcSwords, SeasonEmblem } from './hudIcons';
 import { DialogueBox } from './DialogueBox';
@@ -116,6 +116,17 @@ function SpeedStripView({ g }: { g: Game }) {
 export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
   useGameSig(g, () => `${g.paused}|${g.speed}`);
   return <SpeedStripView g={g} />;
+});
+
+/** Узкая кнопка под миникартой: выход на карту мира (с тем же вопросом и прогнозом на год, что и в окне «Земли»). Только в градах мира: в обучении и песочнице карты земель нет. */
+export const MapExitButton = memo(function MapExitButton({ g }: { g: Game }) {
+  useGameSig(g, () => `${g.sid}|${g.started}|${g.mapPrompt}`);
+  if (!g.sid || !g.started) return null;
+  return (
+    <button className="mm-exit pointer-events-auto" title={_t('Выйти на карту мира: деревня сохранится')} onClick={() => requestReturnToMap(g)}>
+      <Globe2 size={14} /><span>{_t('На карту мира')}</span>
+    </button>
+  );
 });
 
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */

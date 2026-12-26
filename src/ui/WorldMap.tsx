@@ -24,6 +24,7 @@ import { PERSPECTIVE_K, TILT_DEG, TILT_DEG_NARROW, overscan, project, readTilt, 
 import { Veil } from './worldmap/Veil';
 import { bootDone } from '../boot';
 import './worldmap.css';
+import './gamewin.css';
 import { _t } from '../i18n';
 
 /* =====================================================================
@@ -279,7 +280,7 @@ async function samplePlaces(): Promise<FxPts> {
   return { water: samplePoints(water, W, H, 175, 2, 320), forest: pick(forest, 150), smokeB: samplePoints(fb, W, H, 140, 2, 500), smokeT: samplePoints(ft, W, H, 140, 2, 300) };
 }
 
-const introFocus = (m: MapState) => m.shown.includes('p3') || m.shown.includes('wf') ? { x: 780, y: 450, k: 1.45 } : m.shown.includes('p2') ? { x: 600, y: 430, k: 1.6 } : { x: 520, y: 400, k: 1.7 };
+const introFocus = (m: MapState) => m.shown.includes('p3') || m.shown.includes('wf') ? { x: 780, y: 450, k: 1.1 } : m.shown.includes('p2') ? { x: 600, y: 430, k: 1.2 } : { x: 520, y: 400, k: 1.25 };
 
 /* ---------- сама карта ---------- */
 export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (sid: Sid) => void }) {
@@ -318,7 +319,6 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fallRef = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const miniRectRef = useRef<HTMLDivElement>(null);
   const ptsRef = useRef<HTMLDivElement>(null);
   const par1 = useRef<HTMLDivElement>(null);
   const par2 = useRef<HTMLDivElement>(null);
@@ -341,7 +341,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     const r = pending[0];
     const t = window.setTimeout(() => {
       setPlaying(r);
-      const f = FOCUS[r]; api.current?.flyTo(f.x, f.y, f.k, 0.5, 0.5, 1.5);
+      // первый град после обучения проявляется на месте: камера не приближается (она уже стоит на обзорном виде)
+      if (r !== 'p1') { const f = FOCUS[r]; api.current?.flyTo(f.x, f.y, f.k, 0.5, 0.5, 1.5); }
       timer.current = window.setTimeout(() => { setMap(writeMap({ shown: [...readMap().shown, r] })); setPlaying(null); timer.current = null; }, DUR[r]);
     }, r === 'p1' ? 700 : 800);
     return () => window.clearTimeout(t);
@@ -439,7 +440,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     let rx = 0, ry = 0;
     /* Движение камеры: пока она едет, тяжёлые декоративные слои (дымка, рябь, тени облаков) гаснут (.cam в worldmap.css) и возвращаются,
        когда камера встала. Движение определяем по самому смещению — так учтены и перетаскивание, и инерция, и зум, и «полёты» камеры. */
-    let camMoving = false, camUntil = 0, pTx = NaN, pTy = NaN, pK = NaN, miniKey = '';
+    let camMoving = false, camUntil = 0, pTx = NaN, pTy = NaN, pK = NaN;
     const svgEl = world.querySelector('svg.wm-svg') as SVGSVGElement | null;
     /* плотность частиц: на маленьких экранах нет смысла рисовать столько же искр, бликов и светляков —
        их всё равно не видно по отдельности, а кадр они грузят заметно */
@@ -791,7 +792,6 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     placeRef.current = placeStands;
 
     /* --- главный цикл --- */
-    const rect = miniRectRef.current!;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const raw = now - last;
@@ -839,20 +839,6 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       world.style.transform = `translate3d(${rx.toFixed(2)}px,${ry.toFixed(2)}px,0) scale(${c.k.toFixed(4)})`;
       if (c.k !== lastK) { lastK = c.k; pts?.style.setProperty('--ms', (Math.pow(c.k / c.cover, 0.5) / c.k).toFixed(4)); }
       placeStands();
-      // рамка на миникарте: пишем только когда она реально сдвинулась (раньше — четыре стиля каждый кадр, даже когда камера стоит).
-      // Под наклоном видимая область — трапеция: рисуем её габарит (четыре угла экрана → точки мира)
-      const mk = `${rx.toFixed(1)}|${ry.toFixed(1)}|${c.k.toFixed(4)}|${rw}|${rh}|${tilt.cur.toFixed(4)}`;
-      if (mk !== miniKey) {
-        miniKey = mk;
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (const [ax, ay] of [[-rw / 2, -rh / 2], [rw / 2, -rh / 2], [-rw / 2, rh / 2], [rw / 2, rh / 2]]) {
-          const p = unproject(ax, ay, tilt.cur, tilt.P), wx = (p.u + vw / 2 - rx) / c.k, wy = (p.v + vh / 2 - ry) / c.k;
-          x0 = Math.min(x0, wx); x1 = Math.max(x1, wx); y0 = Math.min(y0, wy); y1 = Math.max(y1, wy);
-        }
-        x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1);
-        rect.style.left = `${(x0 / W) * 100}%`; rect.style.top = `${(y0 / H) * 100}%`;
-        rect.style.width = `${((x1 - x0) / W) * 100}%`; rect.style.height = `${((y1 - y0) / H) * 100}%`;
-      }
       for (const L of PAR) L.el.style.transform = `translate3d(${mod(rx * L.par + t * L.sx, L.tile).toFixed(1)}px,${mod(ry * L.par + t * L.sy, L.tile).toFixed(1)}px,0)`;
       if (!pausedRef.current) drawFx(t, dt); // пока поверх карты открыто окно, эффекты под ним не рисуем
     };
@@ -953,11 +939,6 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
     setSel(id); markTouched();
     const narrow = window.innerWidth <= 760, p = POINTS[id];
     api.current?.flyTo(p.x, p.y, 2.15, narrow ? 0.5 : 0.34, narrow ? 0.28 : 0.5, 2.4);
-  };
-  const miniGo = (e: React.PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    api.current?.jumpTo(((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H);
-    markTouched();
   };
   const enterNow = (sid: Sid) => { setLeaving(true); window.setTimeout(() => onEnter(sid), 650); };
   /** В любой град можно войти сразу: время на карте стоит, пока вы сами не пустите год. Исключение — поставки: если в очереди есть обоз или дружина,
@@ -1107,22 +1088,14 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
         <button className="wm-btn" title={_t('Приблизить (+)')} onClick={() => api.current?.zoomBy(1.4)}>+</button>
         <button className="wm-btn" title={_t('Отдалить (−)')} onClick={() => api.current?.zoomBy(1 / 1.4)}>−</button>
         <button className="wm-btn" title={_t('К землям')} onClick={() => { setSel(null); const f = introFocus(map); api.current?.flyTo(f.x, f.y, f.k); }}>⌂</button>
+        <button className={`wm-btn wm-3d ${tilt3d ? 'on' : ''}`} title={tilt3d ? _t('Плоская карта') : _t('Объёмная карта (3D)')} aria-pressed={tilt3d} onClick={toggle3d}>3D</button>
       </div>
-
-      <button data-ui className={`wm-ui wm-btn wm-3d ${tilt3d ? 'on' : ''} ${card ? 'hide' : ''}`} title={tilt3d ? _t('Плоская карта') : _t('Объёмная карта (3D)')} aria-pressed={tilt3d} onClick={toggle3d}>3D</button>
 
       <div data-ui className="wm-ui wm-nav">
         {visible.map(p => <button key={p.id} className={`wm-btn ${p.state}`} onClick={() => select(p.id)}><i />{p.name}</button>)}
       </div>
 
       <div className={`wm-ui wm-hint ${touched || card || !idle ? 'off' : ''}`}>{_t('Зажмите кнопку мыши и тяните карту · Колесо — масштаб · WASD — движение')}</div>
-
-      <div data-ui className={`wm-ui wm-mini ${card ? 'hide' : ''}`} style={{ backgroundImage: `url(${URLS.mini})` }}
-        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); miniGo(e); }}
-        onPointerMove={e => { if (e.buttons & 1) miniGo(e); }}>
-        {visible.map(p => <span key={p.id} className={`wm-mini-dot ${p.state}`} style={{ left: `${(POINTS[p.id].x / W) * 100}%`, top: `${(POINTS[p.id].y / H) * 100}%` }} />)}
-        <div ref={miniRectRef} className="wm-mini-rect" />
-      </div>
 
       {card && !naming && (
         <div data-ui key={card.id} className={`wm-ui wm-card ${card.state} ${card.leftSide ? 'left' : ''}`}>

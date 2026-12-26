@@ -1,6 +1,7 @@
 /* ===== Карта земель Велеса — большая, живая, перетаскиваемая ===== */
 
 .wm-root {
+  --wm-side-w: 290px; /* ширина левых окон: календарь года и очередь поставок — одинаковая */
   position: absolute; inset: 0; overflow: hidden; background: #04090e; color: #efe6d2;
   font-family: 'Philosopher', Georgia, serif; user-select: none; -webkit-user-select: none;
   touch-action: none; cursor: grab;
@@ -219,15 +220,7 @@
 .wm-nav .wm-btn.known i { background: #8fd3e6; box-shadow: 0 0 8px #7fe0f5; border-radius: 50%; transform: none; }
 .wm-hint { left: 50%; bottom: 84px; transform: translateX(-50%); padding: 6px 18px; font-size: 15px; letter-spacing: .08em; color: #e8dcc0; background: rgba(8, 14, 20, .55); border-radius: 20px; border: 1px solid rgba(232, 194, 106, .2); pointer-events: none; transition: opacity .8s; white-space: nowrap; text-shadow: 0 1px 3px #000; }
 .wm-hint.off { opacity: 0; }
-.wm-mini { right: 22px; bottom: 22px; width: 232px; aspect-ratio: 1400 / 781; border: 2px solid rgba(232, 194, 106, .65); border-radius: 4px; overflow: hidden; cursor: crosshair; touch-action: none;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, .7), 0 0 0 1px rgba(0, 0, 0, .8); background-size: 100% 100%; transition: opacity .3s, transform .3s; }
-.wm-mini.hide, .wm-zoom.hide { opacity: 0; pointer-events: none; }
-.wm-mini::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .12), rgba(0, 0, 0, .3)); pointer-events: none; }
-.wm-mini-rect { position: absolute; border: 2px solid #ffe7a8; background: rgba(255, 231, 168, .13); box-shadow: 0 0 10px rgba(255, 210, 120, .7); z-index: 2; pointer-events: none; }
-.wm-mini-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; transform: rotate(45deg); z-index: 1; pointer-events: none; background: #cc3f33; box-shadow: 0 0 6px #ff7a50; }
-.wm-mini-dot.open { background: #f1cf86; box-shadow: 0 0 6px #ffd070; }
-.wm-mini-dot.locked { background: #a7a3c8; box-shadow: 0 0 6px #a79bff; }
-.wm-mini-dot.known { background: #8fd3e6; box-shadow: 0 0 6px #7fe0f5; border-radius: 50%; transform: none; }
+.wm-zoom.hide { opacity: 0; pointer-events: none; }
 
 /* --- «Казна Велеса»: общая статистика по всем городам --- */
 .wm-tre { left: 50%; top: 16px; transform: translateX(-50%); width: min(900px, calc(100vw - 210px)); z-index: 25; transition: opacity .3s; }
@@ -310,7 +303,6 @@
 
 @media (max-width: 1180px) { .wm-tre-title i { display: none; } .wm-tre-res { padding: 3px 6px; font-size: 13px; } }
 @media (max-width: 760px) {
-  .wm-mini { width: 140px; right: 12px; bottom: 66px; }
   .wm-nav { bottom: 12px; padding: 5px; gap: 6px; left: 12px; right: 12px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
   .wm-nav::-webkit-scrollbar { display: none; }
   .wm-nav .wm-btn { font-size: 13px; padding: 5px 9px; white-space: nowrap; flex: none; }
@@ -329,7 +321,7 @@
 }
 
 /* ===== глобальная стратегия: календарь, «Конец года», окна деревень, отчёт года ===== */
-.wm-year { left: 22px; bottom: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 18px 12px; min-width: 230px;
+.wm-year { left: 22px; bottom: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 18px 12px; width: var(--wm-side-w); box-sizing: border-box;
   background: linear-gradient(180deg, rgba(34, 24, 16, .93), rgba(14, 10, 8, .94)); border: 1px solid #e8c26a88; border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 220, 150, .2); color: #f1e2bd; }
 .wm-year-cal { display: flex; align-items: baseline; gap: 8px; font-family: 'Podkova', Georgia, serif; font-size: 21px; }
 .wm-year-cal b { font-weight: 800; color: #f8e9c4; letter-spacing: .03em; }
@@ -375,7 +367,7 @@
 .wm-rep-vil { padding-bottom: 6px; border-bottom: 1px solid #e8c26a22; }
 .wm-rep-vil:last-child { border-bottom: 0; }
 @media (max-width: 760px) {
-  .wm-year { left: 12px; bottom: 64px; padding: 6px 12px 8px; min-width: 0; gap: 3px; }
+  .wm-year { left: 12px; bottom: 64px; padding: 6px 12px 8px; width: auto; min-width: 0; gap: 3px; }
   .wm-year-cal { font-size: 16px; } .wm-year-sub { font-size: 11px; }
   .wm-reptable { grid-template-columns: 1.2fr repeat(5, .8fr); font-size: 12px; gap: 3px 6px; }
   .wm-sendrow { grid-template-columns: 90px 1fr 60px; }
@@ -476,6 +468,13 @@
 
 /* ---------- Дневник (справа): записи о том, что говорили в градах и что это значит ---------- */
 .wm-jr { right: 22px; top: 176px; width: min(350px, calc(100vw - 44px)); max-height: calc(100vh - 176px - 168px); display: flex; flex-direction: column; z-index: 24; transition: opacity .3s; }
+@media (min-width: 761px) {
+  .wm-jr { top: auto; bottom: 22px; flex-direction: column-reverse; max-height: calc(100vh - 22px - 240px); }
+  .wm-jr.open .wm-jr-head { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; border-top-left-radius: 0; border-top-right-radius: 0; }
+  .wm-jr-chev { transform: rotate(180deg); }
+  .wm-jr.open .wm-jr-chev { transform: none; }
+  .wm-jr-body { border-top: 1px solid rgba(232, 194, 106, .55) !important; border-bottom: 0 !important; border-radius: 8px 8px 0 0 !important; box-shadow: 0 -10px 30px rgba(0, 0, 0, .5) !important; }
+}
 .wm-jr.hide { opacity: 0; pointer-events: none; }
 .wm-jr-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; cursor: pointer; font: inherit; text-align: left; color: #f1cf86;
   background: linear-gradient(180deg, rgba(34, 14, 10, .94), rgba(14, 8, 7, .96)); border: 1px solid rgba(232, 194, 106, .55); border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
@@ -516,7 +515,7 @@
 
 /* ---------- Очередь поставок (слева над календарём): что, откуда и куда приедет ---------- */
 /* голова панели — внизу, раскрытый список растёт вверх (column-reverse), чтобы не наезжать на «Казну» сверху */
-.wm-dq { left: 22px; bottom: 262px; width: min(370px, calc(100vw - 44px)); display: flex; flex-direction: column-reverse; z-index: 24; transition: opacity .3s; }
+.wm-dq { left: 22px; bottom: 262px; width: min(var(--wm-side-w), calc(100vw - 44px)); display: flex; flex-direction: column-reverse; z-index: 24; transition: opacity .3s; }
 .wm-dq.hide { opacity: 0; pointer-events: none; }
 .wm-dq-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; cursor: pointer; font: inherit; text-align: left; color: #f1cf86;
   background: linear-gradient(180deg, rgba(34, 24, 16, .94), rgba(14, 10, 8, .96)); border: 1px solid rgba(232, 194, 106, .5); border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
@@ -592,10 +591,8 @@
 /* ===================================================================
    3D-КНОПКА и наклон карты
    =================================================================== */
-.wm-btn.wm-3d { right: 74px; top: 22px; width: 44px; height: 44px; padding: 0; justify-content: center; font-family: var(--ff-display); font-size: 15px; font-weight: 400; letter-spacing: .02em; color: #cdb88a; transition: opacity .3s, filter .2s, transform .2s, border-color .2s; }
-.wm-btn.wm-3d.hide { opacity: 0; pointer-events: none; }
+.wm-btn.wm-3d { width: 44px; height: 44px; padding: 0; justify-content: center; font-family: var(--ff-display); font-size: 15px; font-weight: 400; letter-spacing: .02em; color: #cdb88a; transition: opacity .3s, filter .2s, transform .2s, border-color .2s; }
 .wm-btn.wm-3d.on { color: #1b1306; border-color: #f3d98c; background: linear-gradient(180deg, rgba(236, 200, 112, .96), rgba(176, 132, 48, .96)); }
-@media (max-width: 760px) { .wm-btn.wm-3d { top: 226px; right: 10px; } }
 
 /* хронология деревни в отчёте: жизнь до поставки → поставка → жизнь после */
 .wm-timeline { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
