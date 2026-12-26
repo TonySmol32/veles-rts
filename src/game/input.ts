@@ -516,6 +516,9 @@ export class Input {
   }
   moveGroup(sel: Unit[], x: number, z: number, attack = false) {
     const n = sel.length, cols = Math.ceil(Math.sqrt(n));
+    if (this.g.storyLockAt(x, z) && this.g.time - (this.g.flags._lockMsg ?? -99) > 6) { // роща и лагерь разбойников пока закрыты сюжетом
+      this.g.flags._lockMsg = this.g.time; this.g.notify(_t('Путь туда пока закрыт: эти земли откроются по ходу истории'), 'warn');
+    }
     sel.forEach((u, i) => {
       const ox = ((i % cols) - (cols - 1) / 2) * 1.6, oz = (Math.floor(i / cols) - (Math.ceil(n / cols) - 1) / 2) * 1.6;
       let tx = x + ox, tz = z + oz;

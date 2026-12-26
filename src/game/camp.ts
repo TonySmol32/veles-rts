@@ -164,13 +164,15 @@ export function towerArcherAI(g: Game, u: Unit, dt: number) {
    Положение костра запоминается в g.flags.woodFire — при загрузке сохранения костёр ставится на то же место (save.ts). Сами разбойники сохраняются как обычные юниты. */
 export const WOODFIRE_BAND = 'forestBand';
 
-/** Подходящая поляна в районе: суша, проходимо, не у самого волчьего логова */
-function woodFireSpot(g: Game, zi: number): { x: number; z: number } {
-  const c = g.zonePoint(zi), den = { x: 92, z: 86 };
-  const okp = (x: number, z: number) => g.world.heightAt(x, z) > 0.45 && !g.blockedFor(x, z, true) && g.world.zoneAt(x, z) === zi && dist(x, z, den.x, den.z) > 14;
-  for (let r = 0; r <= 22; r += 2) for (let k = 0; k < (r ? 14 : 1); k++) {
+/** Подходящая поляна в районе: суша, проходимо, не у самого логова зверя (avoid — точки, от которых надо держаться подальше) */
+function woodFireSpot(g: Game, zi: number, avoid: { x: number; z: number }[] = [{ x: 92, z: 86 }]): { x: number; z: number } {
+  const c = g.zonePoint(zi);
+  const okp = (x: number, z: number) => g.world.heightAt(x, z) > 0.45 && !g.blockedFor(x, z, true) && g.world.zoneAt(x, z) === zi && avoid.every(a => dist(x, z, a.x, a.z) > 14);
+  // сначала ищем место, где вокруг костра хватает проходимой земли для всей шайки (камни и жилы вокруг не мешают встать)
+  const roomy = (x: number, z: number) => { let n = 0; for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283; if (okp(x + Math.cos(a) * 3.4, z + Math.sin(a) * 3.4)) n++; } return n >= 9; };
+  for (const strict of [true, false]) for (let r = 0; r <= 24; r += 2) for (let k = 0; k < (r ? 14 : 1); k++) {
     const a = (k / 14) * 6.283 + r * 0.3, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
-    if (okp(x, z)) return { x, z };
+    if (okp(x, z) && (!strict || roomy(x, z))) return { x, z };
   }
   return c;
 }
@@ -196,10 +198,10 @@ export function spawnWoodFire(g: Game, x: number, z: number): Building | null {
   return b;
 }
 
-/** костёр в соседнем лесу и пять разбойников вокруг него (4 бойца и стрелок) */
-export function spawnForestBandits(g: Game, zi: number): { x: number; z: number } {
-  const spot = woodFireSpot(g, zi);
-  g.flags.woodFire = { x: spot.x, z: spot.z };
+/** Костёр и пять разбойников вокруг него (4 бойца и стрелок). flag — метка шайки на юнитах, fireKey — где в g.flags запоминается положение костра */
+function spawnBand(g: Game, zi: number, flag: string, fireKey: 'woodFire' | 'stoneFire', avoid?: { x: number; z: number }[]): { x: number; z: number } {
+  const spot = woodFireSpot(g, zi, avoid);
+  g.flags[fireKey] = { x: spot.x, z: spot.z };
   spawnWoodFire(g, spot.x, spot.z);
   const kinds = ['bandit', 'bandit', 'banditarcher', 'bandit', 'bandit'];
   kinds.forEach((kind, i) => {
@@ -209,9 +211,14 @@ export function spawnForestBandits(g: Game, zi: number): { x: number; z: number 
       if (g.world.heightAt(x, z) < 0.3 || g.blockedFor(x, z, true)) continue;
       const u = g.spawnUnit(kind, 'enemy', x, z);
       u.home = { x: spot.x, z: spot.z }; u.order = { type: 'guard' }; u.rot = Math.atan2(spot.x - x, spot.z - z);
-      u.flags[WOODFIRE_BAND] = true;
+      u.flags[flag] = true;
       return;
     }
   });
   return spot;
 }
+/** костёр в соседнем лесу и пять разбойников вокруг него */
+export function spawnForestBandits(g: Game, zi: number): { x: number; z: number } { return spawnBand(g, zi, WOODFIRE_BAND, 'woodFire'); }
+/** костёр на каменных скалах (Железные горы) и пять разбойников; медвежья берлога (94, 16) остаётся в стороне */
+export const STONEFIRE_BAND = 'stoneBand';
+export function spawnStoneBandits(g: Game, zi: number): { x: number; z: number } { return spawnBand(g, zi, STONEFIRE_BAND, 'stoneFire', [{ x: 94, z: 16 }]); }

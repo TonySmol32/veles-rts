@@ -30,6 +30,11 @@ const BORDER_PX = 8;
 /** Сколько деревьев растёт (множитель плотности): ≈ вдвое меньше прежнего. */
 const FOREST_K = 1.05;
 /** Запас древесины Соснового бора (район 2 основной карты) в «деревьях по 42 ед.»: ≈5000 деревьев */
+/** Первый Град (не песочница): в лесах нет каменных россыпей, каменистой земли, гальки и мёртвой травы — только живой лес */
+const s1Forests = () => MAPCFG.free && !MAPCFG.sandbox;
+/** обучение и Первый Град: номер района 3 здесь — южный лес, а не Железные горы, поэтому «горного» грунта нет */
+const noMountains = () => MAPCFG.tutorial && !MAPCFG.sandbox;
+
 const PINE_WOOD_TREES = 5000;
 /** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2.
  *  Камера держится в пределах CAM_MIN_DIST–95 ед. (scale.ts). LOD0 — всё, что мы видим в центре кадра даже на самом дальнем зуме (≈118 ед.),
@@ -402,7 +407,7 @@ export class World {
         // Железные горы: земля там каменная целиком — сплошной скальный грунт с редкими заплатками травы и мха
         this.zoneMetric(x, z, zm); let zmn = 1e9; for (const q of zm) zmn = Math.min(zmn, q);
         let zs = 0, zi = 0; for (let q = 0; q < zm.length; q++) { const w = Math.exp(-(zm[q] - zmn) / 3.2); zs += w; if (q === 3) zi = w; }
-        const ironW = zi / zs;
+        const ironW = noMountains() ? 0 : zi / zs;
         const rock = Math.max(smooth(0.93, 0.8, ny), smooth(2.6, 4.2, h) * 0.85, coast * 0.55, smooth(0.55, 0.95, ironW) * 0.14); // горный грунт и переход от травы рисует блок «ГОРНАЯ МЕСТНОСТЬ» в шейдере; здесь — лишь редкие пятна скалы в глубине
         const moss = Math.max(smooth(8, 2.5, L) * 0.75, smooth(0.9, 0.82, ny) * 0.6);
         sp[k * 3] = dirt * (h < 0.45 ? 0.3 : 1); sp[k * 3 + 1] = rock; sp[k * 3 + 2] = moss;
@@ -668,6 +673,7 @@ export class World {
   private _zm: number[] = [];
   /** 0…1 — насколько точка принадлежит Железным горам (та же формула, что у сплат-весов земли) */
   mountW(x: number, z: number) {
+    if (noMountains()) return 0; // обучение и Первый Град: «Железных гор» нет — район 3 там просто южный лес
     const zm = this._zm; this.zoneMetric(x, z, zm);
     let zmn = 1e9; for (const q of zm) zmn = Math.min(zmn, q);
     // широкий мягкий переход (раньше было резко, ≈4 ед.): трава постепенно сменяется серым каменистым грунтом на ≈10–12 ед.
@@ -1229,9 +1235,8 @@ export class World {
         [[132, 48], [139, 64], [146, 50]].forEach(([x, z]) => place('iron', x, z));
         [[134, 58], [145, 62], [60, 18], [72, 12], [62, 94], [72, 102], [36, 22], [38, 92], [100, 24]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
         [[68, 22], [60, 100]].forEach(([x, z]) => place('iron', x, z));
-      } else if (MAPCFG.free) { // Первый Град: в окрестных лесах немного камня (три россыпи), железа нет совсем. Добавлены в конец — номера прежних россыпей не меняются
-        [[60, 18], [62, 94], [38, 92]].forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
       }
+      // Первый Град: в окрестных лесах камня и железа нет вовсе (каменного биома нет) — россыпи есть только на самой поляне (прежние номера не меняются)
       return;
     }
     // старт
@@ -1266,14 +1271,14 @@ export class World {
       const x = r() * W, z = r() * H; const h = this.heightAt(x, z);
       if (h < 0.15) continue;
       const zn = this.zoneAt(x, z);
-      const want = zn === 3 || zn === 4 ? 0.7 : 0.18;
+      const want = (zn === 3 || zn === 4) && !s1Forests() ? 0.7 : 0.18; // в лесах Первого Града (районы 3 и 4) каменистой пустоши нет
       if (r() > want) continue;
       if (dist(x, z, 40, 62) < 9) continue;
       const m = rockMeshes[Math.floor(r() * RV)]; if (m.count >= cap) continue;
-      const s = (0.2 + r() * (zn === 3 ? 0.9 : 0.5)) * 0.8;
+      const s = (0.2 + r() * (zn === 3 && !s1Forests() ? 0.9 : 0.5)) * 0.8;
       d.position.set(x, h + s * 0.1, z); d.rotation.set((r() - 0.5) * 0.4, r() * 6.28, (r() - 0.5) * 0.4); d.scale.set(s, s * (0.8 + r() * 0.5), s); d.updateMatrix();
       const rc = new THREE.Color(rockCols[Math.floor(r() * rockCols.length)]).multiplyScalar(0.85 + r() * 0.3);
-      if (zn === 3) rc.multiply(new THREE.Color().setRGB(0.95, 0.8, 0.72)); // в горах камни землистее и без яркого мха
+      if (zn === 3 && !s1Forests()) rc.multiply(new THREE.Color().setRGB(0.95, 0.8, 0.72)); // в горах камни землистее и без яркого мха
       m.setMatrixAt(m.count, d.matrix); m.setColorAt(m.count, rc);
       this.rocks.push({ m, mat: d.matrix.toArray(), col: rc, x, y: h, z, r: 3.4 * s * Math.max(1, d.scale.y / s) });
       m.count++; n++;
@@ -1597,8 +1602,8 @@ export class World {
       const dens = 0.05 + 0.95 * micro * (0.3 + 0.7 * macro);
       if (r() > dens) continue;
       const h = this.heightAt(x, z), zn = this.zoneAt(x, z);
-      if (zn === 3 && r() > 0.08) continue; // в горах зелёных пучков почти нет: там свои сухие травы (flora.ts)
-      if (zn === 4 && r() > 0.45) continue;
+      if (zn === 3 && r() > 0.08 && !noMountains()) continue; // в горах зелёных пучков почти нет: там свои сухие травы (flora.ts)
+      if (zn === 4 && r() > 0.45 && !s1Forests()) continue;
       const fit = this.plant.fit(x, z); // вода, пляж, вытоптанное, постройки, ресурсы, стволы — маски посадки
       if (fit <= 0 || r() > fit) continue;
       const gv = this.groundVar(x, z);
@@ -1972,7 +1977,7 @@ export class World {
       } else if (false as boolean && q < 0.75 && dS > 11 && g > 0.08 && g < 0.75 && zn !== 3) { // круглые кустики-«комочки» на земле убраны
         const t = r(), c: [number, number, number] = t < 0.7 ? [0.85, 1.0, 0.7] : t < 0.9 ? [1.05, 0.9, 0.55] : [0.8, 0.7, 0.75]; // зелёные / охристые / сизые
         const k = (0.75 + r() * 0.5) * 0.66; shrubs.push({ x, y: h - 0.04, z, s: 0.7 + r() * 0.9, rot: r() * 6.28, c: [c[0] * k, c[1] * k, c[2] * k], v });
-      } else if (pebbles.length < 400 && ((L < 4.5 && r() < 0.55) || ((zn === 3 || zn === 4) && r() < 0.5)) && dS > 5 && this.plant.free(x, z)) { // галька — только по берегам и в горах (раньше сыпалась и по лугам вокруг стоянки)
+      } else if (pebbles.length < 400 && ((L < 4.5 && r() < 0.55) || ((zn === 3 || zn === 4) && !s1Forests() && r() < 0.5)) && dS > 5 && this.plant.free(x, z)) { // галька — только по берегам и в горах (раньше сыпалась и по лугам вокруг стоянки)
         const k = 0.3 + r() * 0.24; pebbles.push({ x, y: h - 0.01, z, s: 0.55 + r() * 1.1, rot: r() * 6.28, c: [k, k * 0.96, k * 0.9], v });
       }
     }

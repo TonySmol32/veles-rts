@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
-import { requestReturnToMap } from '../game/nav';
+import { mapExitLocked, requestReturnToMap } from '../game/nav';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate, live, useGameSig, useObjOpen } from './common';
 import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff, Globe2 } from 'lucide-react';
@@ -120,10 +120,11 @@ export const SpeedStrip = memo(function SpeedStrip({ g }: { g: Game }) {
 
 /** Узкая кнопка под миникартой: выход на карту мира (с тем же вопросом и прогнозом на год, что и в окне «Земли»). Только в градах мира: в обучении и песочнице карты земель нет. */
 export const MapExitButton = memo(function MapExitButton({ g }: { g: Game }) {
-  useGameSig(g, () => `${g.sid}|${g.started}|${g.mapPrompt}`);
+  useGameSig(g, () => `${g.sid}|${g.started}|${g.mapPrompt}|${mapExitLocked(g)}`);
   if (!g.sid || !g.started) return null;
+  const locked = mapExitLocked(g); // в Граде у рощи кнопка оживает после сообщения «Глобальная карта»
   return (
-    <button className="mm-exit pointer-events-auto" title={_t('Выйти на карту мира: деревня сохранится')} onClick={() => requestReturnToMap(g)}>
+    <button className={`mm-exit pointer-events-auto ${locked ? 'locked' : ''}`} disabled={locked} title={locked ? _t('Выход на карту мира откроется по ходу истории') : _t('Выйти на карту мира: деревня сохранится')} onClick={() => requestReturnToMap(g)}>
       <Globe2 size={14} /><span>{_t('На карту мира')}</span>
     </button>
   );

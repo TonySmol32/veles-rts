@@ -371,6 +371,10 @@
 .mm-exit svg { flex: none; color: #ecc477; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .6)); }
 .mm-exit:hover { color: #fff3cb; filter: brightness(1.2); }
 .mm-exit:active { transform: translateY(1px); }
+.mm-exit.locked, .mm-exit:disabled { cursor: not-allowed; color: rgba(236, 215, 160, .38); filter: grayscale(.85) brightness(.7); }
+.mm-exit.locked svg, .mm-exit:disabled svg { color: rgba(236, 196, 119, .4); }
+.mm-exit.locked:hover, .mm-exit:disabled:hover { color: rgba(236, 215, 160, .38); filter: grayscale(.85) brightness(.7); }
+.mm-exit.locked:active, .mm-exit:disabled:active { transform: none; }
 .mm-exit:focus-visible { outline: 2px solid #f1cf86; outline-offset: 2px; }
 
 /* окно заданий — той же ширины, что и окно строительства (BUILD_W в Panels.tsx); на телефоне оно в своей рамке и остаётся узким */

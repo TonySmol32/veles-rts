@@ -4,7 +4,7 @@ import { Bar, ModalShell, ResIcon } from './common';
 import { Globe2, Flag, Crosshair } from 'lucide-react';
 import { useState } from 'react';
 import { MenuButton } from './MenuButton';
-import { requestReturnToMap } from '../game/nav';
+import { mapExitLocked, requestReturnToMap } from '../game/nav';
 import { _t } from '../i18n';
 
 function zoneInfo(g: Game, zi: number) {
@@ -25,12 +25,13 @@ const ANIMAL_ORDER = Object.keys(ANIMAL);
 /** «На карту мира» — та же каменная кнопка, что «Вернуться на карту» в главном меню (стили vm-btn из menu.css) */
 function ToWorldMap({ g, onClose }: { g: Game; onClose: () => void }) {
   const [on, setOn] = useState(false);
+  const locked = mapExitLocked(g); // в Граде у рощи выход на карту мира откроет сюжет
   return (
     <div className="lands-map" style={{ ['--btn-h' as string]: '50px' }}>
-      <MenuButton label={_t('На карту мира')} icon="map" on={on}
+      <MenuButton label={_t('На карту мира')} icon="map" on={on && !locked} disabled={locked}
         onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} onFocus={() => setOn(true)} onBlur={() => setOn(false)}
         onClick={() => { onClose(); requestReturnToMap(g); }} />
-      <span className="lands-map-note">{_t('Поселение сохранится — на карте можно отправить в другой град обоз, крестьян или дружину.')}</span>
+      <span className="lands-map-note">{locked ? _t('Выход на карту мира пока закрыт — он откроется по ходу истории.') : _t('Поселение сохранится — на карте можно отправить в другой град обоз, крестьян или дружину.')}</span>
     </div>
   );
 }

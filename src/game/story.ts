@@ -6,7 +6,7 @@ import { tickConvoys } from './trade';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { openFirstCityLands } from './s1lands';
-import { spawnForestBandits } from './camp';
+import { spawnForestBandits, spawnStoneBandits } from './camp';
 import { noticeDialog } from '../ui/dialog';
 import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
 import { Unit } from './entities';
@@ -50,6 +50,8 @@ const S1_STORY_VER = 6;
    Этапы: развитие → кат-сцена с разбойниками (cutscene.ts) → «Потушите пожар» → «Совет деревень» (выход на глобальную карту).
    Хозяин Рощи, древнее капище, дань и набеги из сюжета пока убраны: код событий оставлен ниже (restoreEvent) — вернётся в следующих главах. */
 /** сколько ополченцев нужно нанять в казармах (задание второй главы) */
+/** сколько дозорных башен просит дружинник после победы на каменных скалах */
+const TOWER_GOAL = 2;
 const MILITIA_GOAL = 5;
 const militiaCount = (g: Game) => g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'militia').length;
 const STAGES: Stage[] = [
@@ -82,6 +84,8 @@ const STAGES: Stage[] = [
       { id: 'craft', text: _t('Постройте дом ремесленника и наймите ремесленника'), when: g => !!g.flags.vengeTalk, check: g => staffed(g, 'craft') },
       { id: 'barracks', text: _t('Постройте Казармы и наймите минимум {0} ополченцев', MILITIA_GOAL), when: g => !!g.flags.vengeTalk,
         dyn: g => _t('Постройте Казармы и наймите минимум {0} ополченцев (ополченцев: {1} из {0})', MILITIA_GOAL, g.flags.militia5 ? MILITIA_GOAL : Math.min(MILITIA_GOAL, militiaCount(g))), check: g => !!g.flags.militia5 },
+      // второй костёр — на каменных скалах (Железные горы). Пункт добавлен В КОНЕЦ списка этапа: номера прежних заданий в сохранениях не сдвигаются
+      { id: 'stoneBandits', text: _t('Разберитесь с разбойниками на каменных карьерах (Железные горы)'), when: g => !!g.flags.vengeTalk && !!g.flags.stoneFire, check: g => !!g.flags.stoneFire && !stoneBandsAlive(g) },
     ],
   },
   {
@@ -99,10 +103,22 @@ const STAGES: Stage[] = [
       { id: 'stone', text: _t('Раздобудьте камень для Первого Града'), when: g => !!g.flags.stoneQuest, check: () => false },
     ],
   },
+  /* Разбойники на каменных скалах разбиты: шайка вернётся — нужны башни, а в Железных горах хватает камня и железа для оружейной */
+  {
+    title: _t('VII. Оборона земель'),
+    items: [
+      { id: 'towers', text: _t('Постройте дозорные башни (минимум {0})', TOWER_GOAL), when: g => !!g.flags.stoneCut,
+        dyn: g => _t('Постройте дозорные башни (минимум {0}): построено {1} из {0}', TOWER_GOAL, Math.min(TOWER_GOAL, g.stats.built.tower ?? 0)), check: g => has(g, 'tower', TOWER_GOAL) },
+      { id: 'armory', text: _t('Постройте Оружейную'), when: g => !!g.flags.armoryOpen, check: g => has(g, 'armory') },
+    ],
+  },
 ];
 /** соседний лес — Сосновый бор (район 2): там логово волков, дичь и костёр новой шайки */
 const PINE = 2;
 const forestBandsAlive = (g: Game) => g.units.some(u => !u.dead && u.flags.forestBand);
+/** шайка у костра на каменных скалах (Железные горы, район 3) */
+const STONE = 3;
+const stoneBandsAlive = (g: Game) => g.units.some(u => !u.dead && u.flags.stoneBand);
 const wolvesAlive = (g: Game) => g.units.some(u => !u.dead && u.kind === 'wolf' && !u.flags.temp);
 
 /** Номера этапов миссии Первого Града (g.objectives[i]) */
@@ -412,13 +428,27 @@ export function marketIntroEvent(g: Game): GameEvent {
 export function showFirstCityIntro(g: Game) {
   g0 = g; applyStoneGone(g);
   if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().marketTip) return;
-  if (!g.flags.s1Open) openFirstCityLands(g, true); // вернулись с совета деревень: окрестные леса открыты для захвата (волки, медведь, немного камня — game/s1lands.ts)
+  // Окрестные леса Первого Града открываются, когда во втором граде (Град у рощи) занят Сосновый бор (MapState.s2Forest, пишет updateStory второго града)
+  let opened = false;
+  if (!g.flags.s1Open && readMap().s2Forest) { openFirstCityLands(g, true); opened = true; }
+  const landsTalk = () => { if (opened && !g.flags.s1LandsTalk) { g.flags.s1LandsTalk = true; pushEvent(g, s1LandsEvent(g)); } };
   if (g.flags.marketIntro) { // сохранение из прежней версии: разговор уже был — миссию включаем без повторного диалога
     if (!g.flags.s1Mission && !g.events.some(e => e.id === 'marketIntro')) g.flags.s1Mission = true;
+    landsTalk();
     return;
   }
   g.flags.marketIntro = true; (g.flags.hl ??= {}).market = true;
   pushEvent(g, marketIntroEvent(g));
+  landsTalk();
+}
+/** весть из Града у рощи: лес там занят — в Первом Граде можно занимать все окрестные земли */
+function s1LandsEvent(g: Game): GameEvent {
+  const city2 = neighborName();
+  return {
+    id: 's1LandsTalk', title: _t('Земли открыты'), icon: '🌲', kind: 'good', who: 'peasant',
+    text: _t('Добрые вести из «{0}»! Соседи взяли под себя бор — стало быть, и нам дорога в лес не заказана. Можно разведывать и занимать все земли окрест: дерева там вдоволь, а в лесах водится дичь — её и бьют, и она понемногу сама возвращается. Камня и разбойников там нет, да берегитесь волков и медведя.', city2),
+    options: [{ label: _t('Займём окрестные земли'), act: () => { g.notify(_t('Все окрестные земли открыты для захвата'), 'good', true); g.emit(); } }],
+  };
 }
 
 /** Склад: упёрлись в потолок запасов — крестьянин говорит, что хранить негде. Склад открывается ТОЛЬКО когда игрок нажал «Построим склад».
@@ -515,6 +545,9 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'vengeTalk2': return vengeTalk2Event(g);
     case 'newLandsTalk': return newLandsEvent(g);
     case 'stoneTalk': return stoneEvent(g);
+    case 's1LandsTalk': return s1LandsEvent(g);
+    case 'stoneWarn': return stoneWarnEvent(g);
+    case 'stoneRich': return stoneRichEvent(g);
     case 'councilTalk': return councilTalkEvent(g);
     case 'cityGrows': return cityGrowsEvent(g);
     case 'depletedWood': case 'depletedStone': case 'depletedIron': return depletedEvent(g, DEPL_BY_EVENT[id]);
@@ -611,6 +644,19 @@ export function updateStory(g: Game, dt: number) {
   } else g.flags._tribT = 0;
   // после дани: «не будем терпеть» → дом ремесленника, шайка в соседнем лесу
   if (g.flags.tributeCut && !g.flags.vengeAsked && !talking && g.events.length === 0) { g.flags.vengeAsked = true; pushEvent(g, vengeEvent(g)); }
+  // Сосновый бор в нашей власти: на карте мира запоминаем — в Первом Граде открывается захват окрестных земель
+  if (g.sid === 's2' && !g.flags.s2ForestSent && g.zones[PINE]?.owner === 1) { g.flags.s2ForestSent = true; writeMap({ s2Forest: true }); g.notify(_t('Весть об этом дойдёт до Первого Града: там откроются окрестные земли'), 'info', true); }
+  // наши напоролись на шайку со скал: «туда идти опасно»
+  if (g.flags.stoneFire && !g.flags.stoneWarned && g.units.filter(u => !u.dead && u.team === 'player' && u.kind !== 'villager').length < MILITIA_GOAL && !talking && g.events.length === 0 && g.started && !g.over && g.units.some(u => !u.dead && u.flags.stoneBand && u.target && !u.target.dead && (u.target as Unit).team === 'player')) {
+    g.flags.stoneWarned = true; pushEvent(g, stoneWarnEvent(g));
+  }
+  // шайка на каменных скалах разбита → кат-сцена (cutscene.ts → playStoneVictory)
+  if (g.flags.stoneFire && g.flags.vengeTalk && !g.flags.stoneCut && !stoneBandsAlive(g) && !talking && g.events.length === 0 && g.started && !g.over) {
+    g.flags._stoneT = (g.flags._stoneT ?? 0) + 0.5;
+    if (g.flags._stoneT >= 2) { g.flags._stoneT = 0; g.cut = new Cutscene(g); void g.cut.playStoneVictory(g.flags.stoneFire); return; }
+  } else g.flags._stoneT = 0;
+  // после сцены: «здесь много камня и железа» → открывается Оружейная
+  if (g.flags.stoneCut && !g.flags.stoneRichAsked && !talking && g.events.length === 0) { g.flags.stoneRichAsked = true; pushEvent(g, stoneRichEvent(g)); }
   // шайка у костра разбита → «освоим новые земли»
   if (g.flags.vengeTalk && g.flags.woodFire && !g.flags.newLandsAsked && !forestBandsAlive(g) && !talking && g.events.length === 0) { g.flags.newLandsAsked = true; pushEvent(g, newLandsEvent(g)); }
   // волки перебиты, лес наш, угодья охотника стоят → весточка из Первого Града
@@ -635,17 +681,19 @@ function vengeEvent(g: Game): GameEvent {
 function vengeTalk2Event(g: Game): GameEvent {
   return {
     id: 'vengeTalk2', title: _t('Дом ремесленника'), icon: '🔨', kind: 'neutral', who: 'peasant2',
-    text: _t('Поставим казармы — обучим ополченцев, да дозорную башню возведём, чтоб ворога издали видеть. А чтоб снарядить воинов оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра. Туда и пойдём на них.'),
+    text: _t('Поставим казармы — обучим ополченцев, да дозорную башню возведём, чтоб ворога издали видеть. А чтоб снарядить воинов оружием, надобен нам ремесленник: поставим ему дом. Шайка же стоит станом в соседнем лесу, у костра, да ещё одна — на каменных скалах, у карьеров. Разобьём обе, а прежде того — окрепнем.'),
     options: [{
       label: _t('К оружию!'),
       sub: _t('Открыты постройки: Казармы, Дозорная башня, Дом ремесленника.'),
       act: () => {
         g.flags.vengeTalk = true; unlockBuilding(g, 'craft'); unlockBuilding(g, 'barracks'); unlockBuilding(g, 'tower');
         const at = spawnForestBandits(g, PINE);
+        const atS = spawnStoneBandits(g, STONE); // второй костёр — на каменных скалах (Железные горы)
         g.notify(_t('Открыты постройки: Казармы, Дозорная башня'), 'good');
         g.notify(_t('Открыта постройка: Дом ремесленника'), 'good');
         g.notify(_t('Новая цель: постройте Казармы и наймите {0} ополченцев', MILITIA_GOAL), 'info', true);
         g.notify(_t('Новая цель: разберитесь с разбойниками в соседнем лесу'), 'info', true, at);
+        g.notify(_t('Новая цель: разберитесь с разбойниками на каменных карьерах'), 'info', true, atS);
         g.emit();
       },
     }],
@@ -670,9 +718,14 @@ function newLandsEvent(g: Game): GameEvent {
 /** гонец из Первого Града. В Первом Граде камня больше нет: россыпи выработаны, а последние запасы утонули в море при погрузке в ладью. */
 function stoneEvent(g: Game): GameEvent {
   const s1 = !!readVState('s1'); // Первый Град основан — значит, камень у него к этому времени уже был
-  const text = s1
+  // где брать камень: на каменных карьерах Железных гор — а там либо ещё сидит шайка, либо уже расчищено
+  const where = g.flags.stoneFire && stoneBandsAlive(g)
+    ? _t(' А камень нынче есть на каменных карьерах, в Железных горах. Да только засела там шайка разбойников — без боя к камню не подступиться. Надобно с ними что-то решать: соберите дружину покрепче и выбейте их оттуда.')
+    : _t(' А камень нынче есть на каменных карьерах, в Железных горах: шайку оттуда мы выбили, так что занимайте те земли и ставьте каменоломню.');
+  const text0 = s1
     ? _t('Здравы будьте! Прибыл я из Первого Града — несу тяжкую весть. Камня у нас больше нет: россыпи на наших землях выбраны подчистую, а последние запасы мы грузили в ладью — да утонули они в море вместе с бортом. Просят вас соседи о помощи: нужен им камень позарез. За него посулили платить серебром.')
     : _t('Здравы будьте! Прибыл я из Первого Града — несу вам весточку. Просят вас соседи о помощи: нет в их землях камня совсем, а надобен он им позарез. За камень посулили платить серебром.');
+  const text = text0 + where;
   return {
     id: 'stoneTalk', title: _t('Весть из Первого Града'), icon: '📜', kind: 'neutral', who: 'messenger', text,
     options: [{
@@ -680,10 +733,43 @@ function stoneEvent(g: Game): GameEvent {
       act: () => {
         g.flags.stoneQuest = true;
         writeMap({ stoneGone: true }); wipeStone('s1'); // в Первом Граде камня больше нет: ни на карте, ни на складе
-        g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true); g.emit();
+        g.notify(_t('Новая цель: раздобудьте камень для Первого Града'), 'info', true);
+        if (g.flags.stoneFire && stoneBandsAlive(g)) g.notify(_t('Камень — на каменных карьерах (Железные горы), но там разбойники'), 'warn', true);
+        g.emit();
       },
     }],
   };
+}
+/** Наши напоролись на шайку у костра на каменных скалах: туда идти опасно */
+function stoneWarnEvent(g: Game): GameEvent {
+  return {
+    id: 'stoneWarn', title: _t('Осторожно: разбойники!'), icon: '⚠️', kind: 'bad', who: 'druzhinnik',
+    text: _t('Стой, люди гибнут! На каменных скалах стоит шайка разбойников — пятеро у костра, и стрелок меж ними. Идти туда опасно: без крепкой дружины нас порубят. Отводите людей назад, соберите ополчение — тогда и пойдём на них всем миром.'),
+    options: [{ label: _t('Отступаем'), act: () => { for (const u of g.units) if (!u.dead && u.team === 'player' && u.zone === STONE && u.kind === 'villager') { u.path = []; u.state = 'idle'; } g.notify(_t('На каменных скалах — шайка разбойников. Сначала соберите дружину'), 'warn', true); g.emit(); } }],
+  };
+}
+/** Шайка на скалах разбита (после кат-сцены): камня и железа здесь вдоволь — открывается Оружейная */
+function stoneRichEvent(g: Game): GameEvent {
+  return {
+    id: 'stoneRich', title: _t('Камень и железо'), icon: '⛏️', kind: 'good', who: 'peasant',
+    text: _t('Глядите, люди добрые, что за земля! Камня здесь — горы, и железной руды вдоволь. Это нам очень поможет: из камня — крепкие стены, из железа — мечи и броня. В стане разбойников и слитки нашлись — пусть пойдут в дело. Поставим Оружейную! А берлогу медведя обойдём стороной: занять эти земли можно, когда зверя прогоним.'),
+    options: [{
+      label: _t('Построим Оружейную'),
+      sub: _t('Открыта постройка: Оружейная. Земли Железных гор можно занимать, когда в них не останется врагов. +25 железа из стана разбойников.'),
+      act: () => {
+        g.flags.armoryOpen = true; unlockBuilding(g, 'armory'); openStoryZone(g, STONE);
+        g.addRes('iron', 25, undefined, undefined, 'event');
+        g.notify(_t('Открыта постройка: Оружейная'), 'good');
+        g.notify(_t('Новая цель: постройте Оружейную'), 'info', true);
+        g.notify(_t('Железные горы открыты для захвата'), 'info', true);
+        g.emit();
+      },
+    }],
+  };
+}
+/** сюжет открыл район: его можно занять (и юнитам войти, если он был закрыт преградой) */
+function openStoryZone(g: Game, zi: number) {
+  (g.flags.zoneOpen ??= {})[zi] = true; g.applyStoryLocks();
 }
 /** Вкладка «Дипломатия» оживает: в ней появляется соседний град (сообщение по центру, кнопка на верхней панели подсвечена, пока её не откроют) */
 function activateDiplomacy(g: Game) {
@@ -728,7 +814,7 @@ function councilTalkEvent(g: Game): GameEvent {
   return {
     id: 'councilTalk', title: _t('Совет деревень'), icon: '🏛️', kind: 'neutral', who: 'druzhinnik',
     text: _t('Созываем совет деревень.'),
-    options: [{ label: _t('Отправимся на глобальную карту'), act: () => { g.flags.councilCalled = true; showMapNotice(g); } }],
+    options: [{ label: _t('Отправимся на глобальную карту'), act: () => { g.flags.councilCalled = true; g.flags.mapNoticeOpen = true; showMapNotice(g); } }],
   };
 }
 /** окно по центру экрана: миссия «Выйдите на глобальную карту» */
@@ -737,8 +823,8 @@ function showMapNotice(g: Game) {
   const was = g.paused; g.paused = true; g.emit();
   void noticeDialog(
     _t('Глобальная карта'),
-    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Чтобы выйти на карту, откройте окно «Земли» (кнопка на верхней панели) и нажмите «На карту мира».'),
-  ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
+    _t('Вы можете вернуться на глобальную карту в любой момент, но не бросайте деревню в убытке: деревни существуют и без вас. Кнопка «На карту мира» теперь открыта. Выйти на карту можно не только кнопкой «На карту мира» в окне «Земли» (кнопка на верхней панели), но и узкой кнопкой «На карту мира» под миникартой.'),
+  ).then(() => { delete g.flags.mapNoticeOpen; if (!g.events.some(e => e.who)) g.paused = was; g.emit(); }); // кнопка «На карту мира» оживает, когда игрок закрыл сообщение
 }
 
 /* ---------- Первый Град: миссия «Процветающий Град» ---------- */

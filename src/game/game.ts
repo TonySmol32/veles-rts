@@ -653,6 +653,24 @@ export class Game {
       for (const c of sh.children) if (c !== bar) c.visible = false;
     }
     if (MAPCFG.sandbox === 'grove') setupSandboxGrove(this); // песочница: капище открыто, Хозяин Рощи ждёт решения
+    this.applyStoryLocks(); // сюжет: в рощу и в лагерь разбойников пока не пройти
+  }
+  /** Районы, в которые сюжет «Новой земли» пока не пускает юнитов: Древняя чаща (роща) и Лагерь разбойников. Преграда — бит 4 (своих не пускает, враги проходят).
+   *  Открывает район сюжет: flags.zoneOpen[id] = true (story.openStoryZone). Преграда не сохраняется — ставится заново при создании мира и при загрузке. */
+  applyStoryLocks() {
+    if (MAPCFG.tutorial || MAPCFG.sandbox) return;
+    const w = this.world;
+    for (let i = 0; i < GW * GH; i++) {
+      const zn = w.zoneGrid[i];
+      if (!w.landGrid[i] || (zn !== 6 && zn !== 7)) continue;
+      if (this.flags.zoneOpen?.[zn]) w.block[i] &= ~4; else w.block[i] |= 4;
+    }
+  }
+  /** точка внутри района, закрытого сюжетом для юнитов (роща, лагерь разбойников) */
+  storyLockAt(x: number, z: number): boolean {
+    if (MAPCFG.tutorial || MAPCFG.sandbox) return false;
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
+    return cx >= 0 && cz >= 0 && cx < GW && cz < GH && this.world.block[cz * GW + cx] === 4;
   }
   setShrineBlock(on: boolean) {
     for (let cz = 0; cz < GH; cz++) for (let cx = 0; cx < GW; cx++) {
@@ -1464,17 +1482,24 @@ export class Game {
         sfx.onBirth(u);
       }
     }
-    // дичь восстанавливается
+    // дичь восстанавливается — МЕДЛЕННО: по одному зверю в несколько минут на район, пока их меньше нормы. Сосновый бор (район 2 «Новой земли») — раз в 90 секунд,
+    // леса Первого Града (после открытия окрестных земель) — раз в 100 секунд. Зверь появляется вдали от глаз; если весь район на виду — на краю обзора, но не рядом с нашими.
     this.respawnT += 1;
-    if (this.respawnT >= 40 && !MAPCFG.tutorial) {
-      this.respawnT = 0;
-      for (const [zi, want] of [[0, 3], [2, 6], [6, 3]] as [number, number][]) {
-        const n = this.units.filter(u => !u.dead && (u.kind === 'deer' || u.kind === 'boar') && u.zone === zi).length;
-        if (n < want) {
+    if (!this.tut && !MAPCFG.sandbox) {
+      const first = MAPCFG.tutorial;
+      if (!first || this.flags.s1Open) {
+        const plan: [number, number, number][] = first
+          ? [[2, 3, 100], [3, 3, 100], [4, 3, 100], [7, 3, 100], [8, 3, 100]]
+          : [[0, 3, 60], [2, 6, 90], [6, 3, 90]];
+        for (const [zi, want, every] of plan) {
+          if (this.respawnT % every !== 0) continue;
+          const n = this.units.filter(u => !u.dead && (u.kind === 'deer' || u.kind === 'boar') && u.zone === zi).length;
+          if (n >= want) continue;
           const d = ZONES[zi];
-          for (let k = 0; k < 15; k++) {
+          for (let k = 0; k < 30; k++) {
             const a = Math.random() * 6.28, r = 6 + Math.random() * 14; const x = d.cx + Math.cos(a) * r, z = d.cz + Math.sin(a) * r;
-            if (this.world.heightAt(x, z) < 0.3 || this.world.zoneAt(x, z) !== zi || this.cellVisible(x, z)) continue;
+            if (this.world.heightAt(x, z) < 0.3 || this.world.zoneAt(x, z) !== zi || this.blockedFor(x, z, false)) continue;
+            if (k < 15 ? this.cellVisible(x, z) : this.units.some(u => !u.dead && u.team === 'player' && dist(u.x, u.z, x, z) < 18)) continue;
             const u = this.spawnUnit(Math.random() < 0.7 ? 'deer' : 'boar', 'wild', x, z); u.home = { x: d.cx, z: d.cz }; break;
           }
         }

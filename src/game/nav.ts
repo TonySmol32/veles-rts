@@ -17,7 +17,8 @@
 
 import type { Game } from './game';
 import { autosave, autosaveGuard, writeSave } from './save';
-import { FIRST_CLOCK, VIEW_KEY, writeMap } from './mapState';
+import { FIRST_CLOCK, VIEW_KEY, readMap, writeMap } from './mapState';
+import { MAPCFG } from './defs';
 import { leaveSettlement } from './worldSim';
 import { settleBeforeLeave } from './trade';
 import { closeJournal, syncJournalBuilds } from './journal';
@@ -66,8 +67,13 @@ export function returnToMap(g: Game): void {
   goMap();
 }
 /** Кнопки «На карту» / «Вернуться на карту» сначала спрашивают игрока и показывают прогноз деревни на год (ui/ReturnToMap.tsx) */
+/** Выход на карту мира закрыт сюжетом: в Граде у рощи кнопка «На карту мира» (окно «Земли», под миникартой, меню) оживает после сообщения «Глобальная карта» (story.showMapNotice) */
+export function mapExitLocked(g: Game): boolean {
+  return g.sid === 's2' && !g.tut && !MAPCFG.sandbox && !g.flags.councilDone && !readMap().councilDone && (!g.flags.councilCalled || !!g.flags.mapNoticeOpen);
+}
 export function requestReturnToMap(g: Game): void {
   if (!g.sid || !g.started) return;
+  if (mapExitLocked(g)) { g.notify(_t('Выход на карту мира пока закрыт: он откроется по ходу истории'), 'warn'); return; }
   g.mapPrompt = true; g.emit();
 }
 
@@ -76,7 +82,7 @@ export function requestReturnToMap(g: Game): void {
 export function finishTutorial(g: Game | null): void {
   deleteSave('s1'); deleteSave('s2');
   // календарь: год 1 — обучение, дальше мир живёт со 2-го года; обозы, счётчики и отчёты начинаются заново
-  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, marketTip: false, helped: false, silverSent: 0, helpTalk: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], arrivals: {}, nextId: 1, wagon: {}, dipOpen: false, dipSeen: false, stoneGone: false, deplete: {}, report: null, journal: [] });
+  writeMap({ tutorialDone: true, s1Name: null, s2Name: null, s2Won: false, councilDone: false, s2Forest: false, marketTip: false, helped: false, silverSent: 0, helpTalk: false, s2Built: false, s2Visited: false, unlocked: {}, told: {}, shown: [], current: 's1', clock: FIRST_CLOCK, asOf: {}, idle: 0, help: null, convoys: [], arrivals: {}, nextId: 1, wagon: {}, dipOpen: false, dipSeen: false, stoneGone: false, deplete: {}, report: null, journal: [] });
   const saved = g ? (g.sid = 's1', writeSave(g, 's1', true)) : Promise.resolve(null);
   autosaveGuard.off = true; // дальше с поселения не пишем: сохранили сами строчкой выше
   void saved.catch(() => undefined).finally(goMap);

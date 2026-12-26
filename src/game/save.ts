@@ -155,6 +155,7 @@ export function snapshot(g: Game): SaveData {
   const flags = enc(g.flags) ?? {};
   const events = g.events.filter(e => !e.soft);
   for (const e of g.events) if (e.soft && e.rearm) delete flags[e.rearm];
+  delete flags.mapNoticeOpen; // окно «Глобальная карта» в сохранение не попадает — кнопка выхода на карту после загрузки открыта
   if (!events.some(e => e.who)) delete flags._evPause; // пауза «на время диалога» без самого диалога в сохранении не нужна
   return {
     v: SAVE_VERSION, genVer: GEN_VER, worldHash: worldHash(g.world.trees), clock: g.tut ? undefined : g.time + g.calOff, sid: g.sid, map: MAPCFG.tutorial ? 'grad1' : 'main', sandbox: MAPCFG.sandbox, uid: getUid(), time: g.time, speed: g.speed, res: { ...g.res }, techs: [...g.techs], nums,
@@ -269,6 +270,8 @@ export function applySave(g: Game, d: SaveData): void {
   g.flags = dec(d.flags, maps) ?? { leshy: 'unmet' };
   if (g.flags.s1Open) openFirstCityLands(g, false); // Первый Град: окрестные леса уже открыты — снимаем барьер (звери лежат в самом сохранении)
   if (g.flags.woodFire && typeof g.flags.woodFire.x === 'number') spawnWoodFire(g, g.flags.woodFire.x, g.flags.woodFire.z); // костёр разбойников в лесу (вторая глава Новой земли)
+  if (g.flags.stoneFire && typeof g.flags.stoneFire.x === 'number') spawnWoodFire(g, g.flags.stoneFire.x, g.flags.stoneFire.z); // костёр разбойников на каменных скалах
+  g.applyStoryLocks(); // в рощу и лагерь разбойников юнитов пока не пускают (если сюжет их не открыл)
 
   // 6. мир: деревья, камни, завеса капища, туман войны
   // деревья: ищем по ключу (индексом — только старые сохранения версии 1); чего не нашли — пропускаем и говорим об этом игроку

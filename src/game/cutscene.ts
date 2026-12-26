@@ -21,7 +21,7 @@ import { _t } from '../i18n';
    выключено (save.ts): записывать посреди постановки нечего, а после загрузки сцена просто проиграется заново.
    ===================================================================== */
 
-export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant';
+export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant' | 'druzhinnik' | 'soldier';
 export interface CutDlg { who: CutWho; name: string; text: string; i: number; n: number; female: boolean; live: boolean }
 interface Line { who: CutWho; text: string; live?: boolean }
 interface P2 { x: number; z: number }
@@ -60,6 +60,8 @@ export class Cutscene {
   /** наши воины, спрятанные на время сцены: в кадре с беззащитными селянами им не место (иначе непонятно, почему они не защищают людей) */
   private hidden: Unit[] = [];
   private bandits: Unit[] = [];
+  /** разбойник, который убегает в сцене «Каменные скалы» */
+  private runner: Unit | null = null;
   /** атаман шайки (сцена «Дань»): он говорит за разбойников и сам бьёт крестьянина */
   private lead: Unit | null = null;
   /** пункты назначения шайки: следим, чтобы никто не застрял у дома (см. goTo / watchGoals) */
@@ -169,7 +171,7 @@ export class Cutscene {
   private async say(lines: Line[]) {
     const g = this.g;
     for (let i = 0; i < lines.length && !this.skipped; i++) {
-      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' ? this.speaker : l.who === 'ataman' ? this.lead : null;
+      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' || l.who === 'druzhinnik' || l.who === 'soldier' ? this.speaker : l.who === 'ataman' ? this.lead : l.who === 'bandit' && this.runner ? this.runner : null;
       this.dlg = { who: l.who, name: k?.name ?? '', text: l.text, i, n: lines.length, female: !!k?.female, live: !!l.live };
       if (l.live) { g.paused = false; this.liveEnd = this.clock + 3.8; } else { g.paused = true; this.liveEnd = 0; }
       g.emit();
@@ -355,6 +357,99 @@ export class Cutscene {
     await this.until(() => this.bandits.every(u => dist(u.x, u.z, pl.keeper.x, pl.keeper.z) > 15), 9);
   }
 
+
+  /* ===================================================================== сцена «Каменные скалы» ===== */
+  /** Шайка у костра на каменных скалах разбита. Наши воины стоят у погасшего боя; последний разбойник кричит, что атаман обо всём узнает, и бежит к лагерю.
+   *  Дружинник (если жив; иначе любой воин, а если воинов нет — крестьянин) говорит, что шайка вернётся: надо закрепиться и ставить дозорные башни. */
+  async playStoneVictory(fire: P2) {
+    if (this.active) return;
+    this.active = true;
+    try { await this.scriptStone(fire); } catch (e) { console.error('кат-сцена прервана ошибкой', e); } finally { this.finishStone(fire); }
+  }
+
+  private async scriptStone(fire: P2) {
+    const g = this.g, w = g.world;
+    this.begin(false);
+    await this.wait(0.15);
+    await this.fadeTo(1, 1500);
+    // кадр: камера у погасшего костра, наши воины стоят полукругом со стороны града, у костра — последний разбойник
+    const cd = g.zones[7]?.def ?? { cx: 116, cz: 20 }, camp = { x: cd.cx, z: cd.cz }; // лагерь разбойников — на востоке
+    const th = g.townhall;
+    const toTown = th ? Math.atan2(th.z - fire.z, th.x - fire.x) : Math.PI;
+    const toCamp = Math.atan2(camp.z - fire.z, camp.x - fire.x);
+    const ok = (p: P2) => w.heightAt(p.x, p.z) > 0.3 && !g.blockedFor(p.x, p.z, false);
+    const place = (u: Unit, p0: P2, lookAt: P2) => {
+      const p = ok(p0) ? p0 : this.spot(p0);
+      u.x = p.x; u.z = p.z; u.y = Math.max(0, w.heightAt(p.x, p.z)); u.path = []; u.pi = 0; u.state = 'idle'; u.flags.hold = true; u.target = null; u.order = { type: 'none' };
+      u.rot = Math.atan2(lookAt.x - p.x, lookAt.z - p.z); u.pr = u.rr = u.rot;
+      u.group.position.set(u.x, u.y, u.z); u.group.rotation.y = u.rot;
+    };
+    const mine = g.units.filter(u => !u.dead && u.team === 'player');
+    const soldiers = mine.filter(u => u.isSoldier || u.prof === 'warrior');
+    const hero = soldiers.find(u => u.kind === 'druzhinnik') ?? soldiers[0] ?? mine.find(u => u.kind === 'villager' && !u.female) ?? mine[0] ?? null;
+    this.speaker = hero;
+    const squad = [hero, ...soldiers.filter(u => u !== hero)].filter((u): u is Unit => !!u).slice(0, 7);
+    squad.forEach((u, i) => {
+      const side = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      place(u, dir(dir(fire, toTown, 5.2 + (i === 0 ? 0 : Math.abs(side) * 0.35)), toTown + Math.PI / 2, side * 1.7), fire);
+    });
+    // последний разбойник — по другую сторону от костра, лицом к нашим
+    const bp = this.spot(dir(fire, toCamp, 3.2));
+    const b = g.spawnUnit('bandit', 'enemy', bp.x, bp.z);
+    this.makeActor(b); b.home = { x: bp.x, z: bp.z };
+    b.rot = Math.atan2(fire.x - bp.x + Math.cos(toTown) * 4, fire.z - bp.z + Math.sin(toTown) * 4); b.pr = b.rr = b.rot; b.group.rotation.y = b.rot;
+    this.runner = b; this.bandits = [b];
+    g.fogExtra = [{ x: fire.x, z: fire.z, r: 30 }];
+    g.updateFog(true);
+    const cp = dir(fire, toTown, 2.4);
+    g.cam.tx = cp.x; g.cam.tz = cp.z; g.cam.ty = -toTown + Math.PI / 2; g.cam.td = CAM_TD + 3; g.cam.tp = CAM_TP;
+    g.snapCamera(); g.emit();
+    await this.wait(0.8);
+    await this.fadeTo(0, 1500);
+    await this.wait(0.8);
+    // 1. разбойник кричит угрозу и бежит к лагерю
+    this.dolly = { from: CAM_TD + 3, to: CAM_TD + 1, t: 0, dur: 30 };
+    await this.say([
+      { who: 'bandit', text: _t('Радуйтесь, пока можете! Атаман обо всём узнает — и вам не поздоровится! Слышите?! Не поздоровится вам!') },
+    ]);
+    const far = dir(b, Math.atan2(camp.z - b.z, camp.x - b.x), 34);
+    b.flags.ghost = true; b.speedMul = 1.7; b.state = 'walk'; b.path = [{ x: far.x, z: far.z }]; b.pi = 0;
+    for (const u of squad) { const a = Math.atan2(b.x - u.x, b.z - u.z); u.rot = a; u.pr = u.rr = a; }
+    await this.until(() => dist(b.x, b.z, fire.x, fire.z) > 15 || !b.path.length, 8);
+    await this.wait(this.skipped ? 0 : 0.7);
+    // 2. дружинник: они вернутся — надо закрепиться
+    if (hero && !hero.dead) { const a = Math.atan2(fire.x - hero.x, fire.z - hero.z); hero.rot = a; hero.pr = hero.rr = a; }
+    const who: CutWho = hero?.kind === 'druzhinnik' ? 'druzhinnik' : hero && hero.kind !== 'villager' ? 'soldier' : 'peasant';
+    await this.say([
+      { who, text: _t('Не гонитесь за ним — один он нам не страшен. Страшно, что он вернётся, и не один: атаман соберёт всю шайку и пойдёт мстить.') },
+      { who, text: _t('Закрепиться нам надобно и держать оборону наших земель. Станем строить дозорные башни — чтоб ворога видеть издали и встречать его во всеоружии!') },
+    ]);
+  }
+
+  /** итог сцены «Каменные скалы»: разбойника нет, воины на ногах и свободны, управление у игрока, камера у места боя */
+  private finishStone(fire: P2) {
+    const g = this.g;
+    try {
+      for (const u of this.bandits) if (!u.dead) {
+        u.flags.retired = true; u.dead = true; u.state = 'dead'; u.hp = 0; u.path = []; u.target = null; u.order = { type: 'none' };
+        try { u.bar.visible = false; g.scene.remove(u.group); u.dispose(); } catch { /* ignore */ }
+        (u as unknown as { gone: boolean }).gone = true;
+      }
+      this.bandits = []; this.runner = null;
+      g.fogExtra = [];
+      for (const u of g.units) if (u.team === 'player') u.flags.hold = false;
+      g.flags.stoneCut = true; g.flags.seen_bandit = true;
+      g.speed = this.saved.speed; g.paused = false;
+      const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
+      g.centerOn(fire.x, fire.z);
+    } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
+    this.goals.clear(); this.speaker = null;
+    this.waiters = []; this.advanceCb = null; this.dolly = null;
+    this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
+    g.cut = null;
+    g.emit();
+  }
+
   /** жители отдают серебро (не больше 30) */
   private payTribute() {
     if (this.paid) return;
@@ -433,14 +528,14 @@ export class Cutscene {
   }
 
   /** подготовка: ввод закрыт, свои стоят на месте, скорость ×1 */
-  private begin() {
+  private begin(hideSoldiers = true) {
     const g = this.g, c = g.cam;
     this.saved = { speed: g.speed, td: c.td, tp: c.tp, ty: c.ty };
     g.speed = 1; g.paused = false; g.mapPrompt = false; g.overviewOpen = false;
     g.input.clearSel(); g.input.cancelPlacing();
     this.cine = true; this.fade = 0;
     for (const u of g.units) if (!u.dead && u.team === 'player') { u.flags.hold = true; u.path = []; u.state = 'idle'; }
-    this.hideArmy();
+    if (hideSoldiers) this.hideArmy();
     g.emit();
   }
 

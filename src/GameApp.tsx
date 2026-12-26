@@ -23,7 +23,7 @@ import { stylizeBuildingIcons } from './game/icons';
 import { FpsCounter } from './ui/FpsCounter';
 import { MAPCFG, enableSandbox, enableTutorialMap, resetMapConfig } from './game/defs';
 import { SKIP_TUT_KEY } from './game/tutorial';
-import { requestReturnToMap } from './game/nav';
+import { mapExitLocked, requestReturnToMap } from './game/nav';
 import { ReturnToMapDialog } from './ui/ReturnToMap';
 import { initCalendar } from './game/ecoSnapshot';
 import { bootHold } from './boot';
@@ -167,7 +167,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
       {g.extinct && !g.over && <Boundary name="ExtinctScreen" variant="screen" {...bp}><ExtinctScreen g={g} /></Boundary>}
       {g.over && <Boundary name="EndScreen" variant="screen" {...bp}><EndScreen g={g} /></Boundary>}
       {menu && <div className="pointer-events-auto"><Boundary name="Menu" variant="screen" {...bp}><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
-        onMap={g.sid && g.started ? () => requestReturnToMap(g) : undefined}
+        onMap={g.sid && g.started && !mapExitLocked(g) ? () => requestReturnToMap(g) : undefined}
         onHome={MAPCFG.sandbox && g.started ? () => { void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); }); } : undefined}
         onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></Boundary></div>}
       {g.mapPrompt && g.sid && <Boundary name="ReturnToMap" variant="screen" {...bp}><ReturnToMapDialog g={g} /></Boundary>}
