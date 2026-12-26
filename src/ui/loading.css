@@ -1,0 +1,17 @@
+/* Экран загрузки (Loading.tsx): затемнённая картина меню, герб, название, красная полоса прогресса в золотой рамке */
+.ld-root { overflow: hidden; background: #05080c; font-family: var(--ff-head); display: flex; align-items: center; justify-content: center; animation: vm-fade .3s ease-out both; }
+.ld-bg { position: absolute; inset: -3%; background: center / cover no-repeat; filter: blur(6px) saturate(.8); transform: scale(1.04); opacity: .8; }
+.ld-veil { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 46%, rgba(5, 8, 12, .4) 0%, rgba(5, 8, 12, .74) 62%, rgba(2, 4, 7, .95) 100%); }
+.ld-box { position: relative; display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 2.4vh, 22px); padding: 0 20px; }
+.ld-crest-row { display: flex; align-items: center; gap: 16px; width: min(360px, 80vw); }
+.ld-crest-row b { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(230, 190, 108, .5)); }
+.ld-crest-row b:last-child { background: linear-gradient(270deg, transparent, rgba(230, 190, 108, .5)); }
+.ld-crest { width: 54px; height: 35px; overflow: visible; filter: drop-shadow(0 0 12px rgba(230, 190, 108, .35)); }
+.ld-title { font-family: var(--ff-display); font-weight: 800; font-size: clamp(34px, 6vw, 56px); letter-spacing: .2em; padding-left: .2em; color: #f5eedc;
+  text-shadow: 0 2px 0 rgba(48, 32, 16, .95), 0 6px 18px rgba(0, 0, 0, .74), 0 0 38px rgba(230, 178, 88, .16); }
+.ld-track { position: relative; width: min(300px, 70vw); padding: 3px; border: 1px solid rgba(230, 190, 108, .45); border-radius: 1px; background: rgba(0, 0, 0, .4); box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); }
+.ld-track .mm-bar { height: 8px; }
+.ld-track i { position: absolute; top: 50%; width: 8px; height: 8px; background: #e6be6c; transform: translateY(-50%) rotate(45deg); box-shadow: 0 0 8px rgba(230, 190, 108, .6); }
+.ld-track i.l { left: -4px; } .ld-track i.r { right: -4px; }
+.ld-cap { font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: #dfca9c; text-shadow: 0 1px 6px #000; }

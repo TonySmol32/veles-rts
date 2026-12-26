@@ -201,5 +201,4 @@ canvas { outline: none; }
 /* ---- экран загрузки (ui/Loading.tsx): надписи древнерусские; в «Стандартном» режиме — чуть крупнее (см. src/fonts.ts) ---- */
 .ld-root { font-family: var(--ff-head); }
 .ld-title { font-family: var(--ff-display); }
-html[data-font="standard"] .ld-title { font-size: 44px; }
 html[data-font="standard"] .ld-cap { font-size: 15px; }

@@ -1906,5 +1906,11 @@
   "Родилось: {0}. ": "Born: {0}. ",
   "Умерло: {0}.": "Died: {0}.",
   " — доставлено · {0} года {1}": " — delivered · {0}, year {1}",
-  "Итого за время:": "Total over the period:"
+  "Итого за время:": "Total over the period:",
+  "Общие": "General",
+  "Звук": "Sound",
+  "Графика": "Graphics",
+  "Главное меню": "Main menu",
+  "Начать на этой карте": "Start on this map",
+  "↑↓ Выбор · Enter Открыть · Esc Назад": "↑↓ Select · Enter Open · Esc Back"
 }

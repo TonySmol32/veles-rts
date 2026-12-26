@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import bg from '../assets/menu-bg.webp';
 import './menu.css';
+import './mainmenu.css';
 import { isDialogOpen, confirmDialog } from './dialog';
 import { SKIP_SPLASH_KEY } from './Splash';
 import { type Lang } from '../i18n';
-import { settings, updateSettings, resetSettings, onSettings, isTouchDevice, type Quality, type FontMode } from '../game/settings';
-import { fullscreenSupported, setFullscreen, useFullscreen } from '../game/fullscreen';
-import { sfx } from '../game/sfx';
-import { Trash2 } from 'lucide-react';
+import { settings, updateSettings, onSettings, isTouchDevice } from '../game/settings';
 // только хранилище (без движка): главное меню остаётся лёгким, пока код игры не загружен
 import { hasMapProgress } from '../game/mapState';
-import { latestSaveId, readMeta, listSaves, describeMeta, deleteSave, clearAllSaves, hasSaves, AUTO_ID, CRASH_ID, slotIds, type SaveMeta } from '../game/saveStore';
+import { latestSaveId, readMeta, clearAllSaves, hasSaves } from '../game/saveStore';
 import type { SaveResult } from '../game/save';
-import { SandboxPicker } from './SandboxPicker';
+import { SettingsModal, CreditsModal, SaveModal, LoadModal, ConfirmModal, SandboxModal } from './MenuModals';
+import { MenuLogo } from './MenuLogo';
 import type { SbMap } from '../game/sandboxInfo';
 import { _t } from '../i18n';
 
 /* ---------- SVG-элементы (SvgDefs, OrnBand, VelesLogo — в ornaments.tsx: их же использует заставка) ---------- */
-import { SvgDefs, OrnBand, VelesLogo } from './ornaments';
-import { MenuButton, type MenuIcon } from './MenuButton';
+import { SvgDefs, OrnBand } from './ornaments';
+import { MenuItem, type ItemIcon } from './MenuItem';
 export { SvgDefs, OrnBand };
 
 const BIRDS = [
@@ -102,201 +101,6 @@ function useParticles(stage: React.RefObject<HTMLCanvasElement | null>, fore: Re
   }, [stage, fore, enabled]);
 }
 
-/* ---------- окна ---------- */
-function Modal({ title, onClose, children, width }: { title: string; onClose: () => void; children: React.ReactNode; width?: number }) {
-  return (
-    <div className="vm-modal-bg" onClick={onClose}>
-      <div className="vm-modal" style={width ? { width: `min(${width}px, 100%)` } : undefined} onClick={e => e.stopPropagation()}>
-        <div className="vm-modal-head"><h2>{title}</h2><button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button></div>
-        <div className="vm-modal-body">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function Seg<T extends string>({ value, opts, onChange }: { value: T; opts: [T, string][]; onChange: (v: T) => void }) {
-  return <div className="vm-seg">{opts.map(([v, l]) => <button key={v} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>;
-}
-function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return <div className={`vm-switch ${on ? 'on' : ''}`} role="switch" aria-checked={on} onClick={() => onChange(!on)} />;
-}
-
-type SfxKey = 'sfxVolume' | 'sfxUiVolume' | 'sfxVoiceVolume' | 'sfxWorldVolume' | 'sfxAmbientVolume';
-/** ползунок громкости звуковой категории: при отпускании играет образец этой категории */
-function SfxSlider({ label, hint, k, cat }: { label: string; hint: string; k: SfxKey; cat: 'master' | 'ui' | 'voice' | 'world' | 'ambient' }) {
-  const off = !settings.sfx;
-  const test = () => sfx.preview(cat);
-  return (
-    <div className="vm-row" style={off ? { opacity: .45 } : undefined}><div>{label}<small>{hint}</small></div>
-      <input className="vm-range" type="range" min="0" max="1" step="0.05" value={settings[k]} disabled={off} aria-label={label}
-        onChange={e => updateSettings({ [k]: +e.target.value })} onPointerUp={test} onKeyUp={test} /></div>
-  );
-}
-
-/** описание выбранного режима шрифта (функции — чтобы строки переводились уже после загрузки языка) */
-const FONT_HINT: Record<FontMode, () => string> = {
-  standard: () => _t('Заголовки — древнерусские, а мелкий текст и описания — обычным, хорошо читаемым шрифтом'),
-  old: () => _t('Весь текст — древнерусским шрифтом'),
-  classic: () => _t('Обычный шрифт без древнерусских начертаний — для тех, кому сложно читать древнерусский'),
-};
-
-function SettingsModal({ onClose, onWipe, onLang }: { onClose: () => void; onWipe: () => void; onLang: (l: Lang) => void }) {
-  const [, force] = useState(0);
-  useEffect(() => onSettings(() => force(x => x + 1)), []);
-  const touch = isTouchDevice(), fs = useFullscreen();
-  return (
-    <Modal title={_t('Настройки')} onClose={onClose}>
-      <div className="vm-row"><div>Язык / Language<small>{_t('Применяется после перезагрузки страницы')}</small></div>
-        <Seg<Lang> value={settings.lang} opts={[['ru', 'Русский'], ['en', 'English'], ['orv', 'Древнерусскій']]} onChange={onLang} /></div>
-      {/* Шрифт: три режима, применяются сразу, без перезагрузки (подробно — src/fonts.ts). Название — заголовок, под ним — описание выбранного режима */}
-      <div className="vm-row stack"><div>{_t('Шрифт')}<small>{FONT_HINT[settings.fontMode]()}</small></div>
-        <Seg<FontMode> value={settings.fontMode} opts={[['standard', _t('Стандартный')], ['old', _t('Старинный')], ['classic', _t('Классический')]]} onChange={m => updateSettings({ fontMode: m })} /></div>
-      {fullscreenSupported() && <div className="vm-row"><div>{_t('На весь экран')}<small>{_t('Игра занимает весь монитор (Esc — выйти)')}</small></div><Switch on={fs} onChange={v => setFullscreen(v)} /></div>}
-      <div className="vm-row"><div>{_t('Музыка')}<small>{_t('Фоновая музыка в меню и в игре')}</small></div><Switch on={settings.music} onChange={v => updateSettings({ music: v })} /></div>
-      <div className="vm-row" style={settings.music ? undefined : { opacity: .45 }}><div>{_t('Громкость музыки')}<small>{_t('Ползунок вправо — громче')}</small></div>
-        <input className="vm-range" type="range" min="0" max="1" step="0.05" value={settings.musicVolume} disabled={!settings.music} onChange={e => updateSettings({ musicVolume: +e.target.value })} /></div>
-      <div className="vm-row"><div>{_t('Звуковые эффекты')}<small>{_t('Стройка, здания, бой, кличи воинов, петух и волки')}</small></div><Switch on={settings.sfx} onChange={v => updateSettings({ sfx: v })} /></div>
-      <SfxSlider label={_t('Громкость эффектов')} hint={_t('Общий уровень всех звуков')} k="sfxVolume" cat="master" />
-      <SfxSlider label={_t('Интерфейс и уведомления')} hint={_t('Мягкий «тук» по кнопкам')} k="sfxUiVolume" cat="ui" />
-      <SfxSlider label={_t('Кличи воинов')} hint={_t('Боевой клич воинов, когда они бросаются в бой')} k="sfxVoiceVolume" cat="voice" />
-      <SfxSlider label={_t('Стройка, работа и бой')} hint={_t('Удары молотков рабочих, взмахи мечей и копий, лязг клинков, выстрелы, звуки выбранных зданий')} k="sfxWorldVolume" cat="world" />
-      <SfxSlider label={_t('Природа вокруг')} hint={_t('Петух на рассвете, вой волка ночью, пчёлы на пасеке')} k="sfxAmbientVolume" cat="ambient" />
-      <div className="vm-row" style={settings.sfx ? undefined : { opacity: .45 }}><div>{_t('Поменять левый и правый каналы')}<small>{_t('Источник справа на экране должен звучать справа, слева — слева. Если у вас выходит наоборот (каналы устройства или наушники перепутаны) — включите')}</small></div><Switch on={settings.sfxSwapLR} onChange={v => updateSettings({ sfxSwapLR: v })} /></div>
-      <div className="vm-row"><div>{_t('Качество графики')}<small>{_t('Разрешение отрисовки и размер теней')}</small></div>
-        <Seg<Quality> value={settings.quality} opts={[['low', _t('Низкое')], ['medium', _t('Среднее')], ['high', _t('Высокое')]]} onChange={q => updateSettings({ quality: q })} /></div>
-      <div className="vm-row"><div>{_t('Тени')}<small>{_t('Отключите, если игра тормозит')}</small></div><Switch on={settings.shadows} onChange={v => updateSettings({ shadows: v })} /></div>
-      <div className="vm-row"><div>{_t('Анимация меню')}<small>{_t('Туман, листья, дым, птицы')}</small></div><Switch on={settings.menuAnim} onChange={v => updateSettings({ menuAnim: v })} /></div>
-      {!touch && <div className="vm-row"><div>{_t('Прокрутка у края экрана')}<small>{_t('Камера движется, когда курсор у границы окна')}</small></div><Switch on={settings.edgeScroll} onChange={v => updateSettings({ edgeScroll: v })} /></div>}
-      <div className="vm-row"><div>{_t('Скорость камеры')}<small>{touch ? _t('Чувствительность свайпа') : _t('Тяга и вращение')}</small></div>
-        <input className="vm-range" type="range" min="0.5" max="2" step="0.1" value={settings.camSpeed} onChange={e => updateSettings({ camSpeed: +e.target.value })} /></div>
-      <div className="vm-row"><div>{_t('Скорость зума')}<small>{touch ? _t('Чувствительность щипка') : _t('Колесо мыши')}</small></div>
-        <input className="vm-range" type="range" min="0.5" max="2" step="0.1" value={settings.zoomSpeed} onChange={e => updateSettings({ zoomSpeed: +e.target.value })} /></div>
-      <div className="vm-row"><div>{_t('Счётчик FPS')}<small>{_t('Показывать кадры в секунду в углу экрана')}</small></div><Switch on={settings.showFps} onChange={v => updateSettings({ showFps: v })} /></div>
-      <div className="mt-3 flex justify-between gap-2" style={{ display: 'flex', marginTop: 12, justifyContent: 'space-between' }}>
-        <button className="vm-cbtn dark" onClick={resetSettings}>{_t('По умолчанию')}</button>
-        <button className="vm-cbtn" onClick={onClose}>{_t('Готово')}</button>
-      </div>
-      <div className="vm-wipe">
-        <small>{_t('Удалит все сохранения и автосохранение — безвозвратно')}</small>
-        <button className="vm-cbtn danger" onClick={onWipe}>{_t('Удалить прогресс')}</button>
-      </div>
-    </Modal>
-  );
-}
-
-function CreditsModal({ onClose }: { onClose: () => void }) {
-  return (
-    <Modal title={_t('Авторы')} onClose={onClose}>
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ fontFamily: 'Podkova, serif', fontWeight: 800, fontSize: 34, color: '#d8cfbd', textShadow: '0 3px 0 #3b3228' }}>{_t('Велес')}</div>
-        <div style={{ color: '#b8aa88', letterSpacing: '.2em', fontSize: 12, textTransform: 'uppercase', marginBottom: 14 }}>{_t('Построй новый мир')}</div>
-        <div style={{ lineHeight: 1.8 }}>
-          <div style={{ color: '#a89f8a', fontSize: 13 }}>{_t('Автор игры')}</div>
-          <div style={{ fontSize: 20, fontWeight: 700 }}>TonySmol32</div>
-          <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>{_t('Движок')}</div>
-          <div>Three.js · React · Vite · Tailwind CSS</div>
-          <div style={{ color: '#a89f8a', fontSize: 13, marginTop: 8 }}>{_t('Шрифты')}</div>
-          <div>Monomakh · Ponomar · Philosopher · Inter · Podkova</div>
-        </div>
-        <button className="vm-cbtn" style={{ marginTop: 16 }} onClick={onClose}>{_t('Назад')}</button>
-      </div>
-    </Modal>
-  );
-}
-
-function SlotInfo({ m, label, auto, tag }: { m: SaveMeta; label: string; auto?: boolean; tag?: string }) {
-  const d = describeMeta(m);
-  return (
-    <>
-      <div className="thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}>{!m.thumb && '◈'}</div>
-      <div className="info"><b>{label}{auto && <span className="tag">{tag ?? _t('авто')}</span>}</b><div className="t">{d.title}</div><small>{d.stats}</small><small>{d.date}</small></div>
-    </>
-  );
-}
-
-/** Сохранение: пять ячеек; занятую можно перезаписать (с подтверждением) */
-function SaveModal({ onClose, onSave }: { onClose: () => void; onSave: (id: string) => SaveResult | Promise<SaveResult> }) {
-  const [list, setList] = useState<SaveMeta[]>(() => listSaves());
-  const [ask, setAsk] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ t: string; err?: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const doSave = async (id: string) => {
-    setAsk(null); setBusy(true);
-    let r: SaveResult;
-    try { r = await onSave(id); } catch { r = { ok: false, error: _t('Не удалось сохранить игру') }; }
-    setBusy(false);
-    setMsg(r.ok ? { t: _t('✓ Игра сохранена в ячейку {0}', id) } : { t: r.error, err: true });
-    setList(listSaves());
-  };
-  return (
-    <Modal title={_t('Сохранить игру')} onClose={onClose} width={640}>
-      <div className={`vm-msg ${msg?.err ? 'err' : ''}`}>{msg?.t}</div>
-      {slotIds().map(id => {
-        const m = list.find(x => x.id === id);
-        return (
-          <div key={id} className={`vm-sv ${m ? '' : 'empty'}`}>
-            {m ? <SlotInfo m={m} label={_t('Ячейка {0}', id)} /> : <><div className="thumb">◈</div><div className="info"><b>{_t('Ячейка')} {id}</b><div className="t">{_t('Пусто')}</div></div></>}
-            <div className="acts">
-              {ask === id
-                ? <><span className="ask">{_t('Перезаписать?')}</span><button className="vm-cbtn sm" onClick={() => void doSave(id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
-                : <button className="vm-cbtn sm" disabled={busy} onClick={() => (m ? setAsk(id) : void doSave(id))}>{m ? _t('Перезаписать') : _t('Сохранить')}</button>}
-            </div>
-          </div>
-        );
-      })}
-      <div style={{ color: '#a89f8a', fontSize: 13, margin: '4px 0 12px' }}>{_t('При выходе из игры она также сохраняется автоматически — продолжить можно кнопкой «Продолжить» в главном меню.')}</div>
-      <div style={{ textAlign: 'right' }}><button className="vm-cbtn" onClick={onClose}>{_t('Назад')}</button></div>
-    </Modal>
-  );
-}
-
-/** Загрузка: автосохранение и ячейки; у каждого сохранения — «Загрузить» и «Удалить» (оба с подтверждением, где это нужно) */
-function LoadModal({ onClose, onLoad, confirmLoad }: { onClose: () => void; onLoad: (id: string) => void; confirmLoad: boolean }) {
-  const [list, setList] = useState<SaveMeta[]>(() => listSaves());
-  const [ask, setAsk] = useState<{ id: string; k: 'del' | 'load' } | null>(null);
-  const del = (id: string) => { deleteSave(id); setAsk(null); setList(listSaves()); };
-  return (
-    <Modal title={_t('Загрузить игру')} onClose={onClose} width={640}>
-      {list.length === 0 && (
-        <div className="vm-sv empty"><div className="thumb">◈</div><div className="info"><b>{_t('Сохранений пока нет')}</b><small>{_t('Сохраните игру через меню (Esc → «Сохранить игру»). При выходе игра сохраняется автоматически.')}</small></div></div>
-      )}
-      {list.map(m => {
-        const auto = m.id === AUTO_ID, crash = m.id === CRASH_ID, mine = ask?.id === m.id;
-        return (
-          <div key={m.id} className={`vm-sv ${auto ? 'auto' : ''}`}>
-            <SlotInfo m={m} label={auto ? _t('Автосохранение') : crash ? _t('Аварийное сохранение') : _t('Ячейка {0}', m.id)} auto={auto || crash} tag={crash ? _t('сбой') : undefined} />
-            <div className="acts">
-              {mine && ask!.k === 'del' ? (
-                <><span className="ask">{_t('Удалить сохранение?')}</span><button className="vm-cbtn sm danger" onClick={() => del(m.id)}>{_t('Да')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Нет')}</button></>
-              ) : mine && ask!.k === 'load' ? (
-                <><span className="ask">{_t('Текущая партия будет потеряна')}</span><button className="vm-cbtn sm" onClick={() => onLoad(m.id)}>{_t('Загрузить')}</button><button className="vm-cbtn sm dark" onClick={() => setAsk(null)}>{_t('Отмена')}</button></>
-              ) : (
-                <>
-                  <button className="vm-cbtn sm" onClick={() => (confirmLoad ? setAsk({ id: m.id, k: 'load' }) : onLoad(m.id))}>{_t('Загрузить')}</button>
-                  <button className="vm-cbtn sm danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title={_t('Удалить сохранение')} aria-label={_t('Удалить сохранение')} onClick={() => setAsk({ id: m.id, k: 'del' })}><Trash2 size={16} />{_t('Удалить')}</button>
-                </>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      <div style={{ textAlign: 'right', marginTop: 4 }}><button className="vm-cbtn" onClick={onClose}>{_t('Назад')}</button></div>
-    </Modal>
-  );
-}
-
-function ConfirmModal({ title, text, yes, onYes, onClose }: { title: string; text: string; yes: string; onYes: () => void; onClose: () => void }) {
-  return (
-    <Modal title={title} onClose={onClose} width={440}>
-      <p style={{ margin: '0 0 16px' }}>{text}</p>
-      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-        <button className="vm-cbtn dark" onClick={onClose}>{_t('Отмена')}</button>
-        <button className="vm-cbtn" onClick={onYes}>{yes}</button>
-      </div>
-    </Modal>
-  );
-}
-
 /* ---------- главное меню ---------- */
 export interface MainMenuProps {
   started: boolean; onContinue: () => void; onNew: () => void;
@@ -345,12 +149,12 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
     return () => { window.removeEventListener('mousemove', onMove); cancelAnimationFrame(raf); };
   }, []);
 
-  const items: { label: string; icon: MenuIcon; run: () => void; disabled?: boolean }[] = [
-    { label: _t('Продолжить'), icon: 'continue' as const, run: onContinue, disabled: !canContinue },
+  const items: { label: string; icon: ItemIcon; run: () => void; disabled?: boolean; primary?: boolean }[] = [
+    { label: _t('Продолжить'), icon: 'continue' as const, run: onContinue, disabled: !canContinue, primary: canContinue },
     ...(started && onMap ? [{ label: _t('Вернуться на карту'), icon: 'map' as const, run: onMap }] : []),
     ...(started && onHome ? [{ label: _t('В главное меню'), icon: 'home' as const, run: onHome }] : []),
     ...(started && onSave ? [{ label: _t('Сохранить игру'), icon: 'save' as const, run: () => setModal('save') }] : []),
-    { label: _t('Новая игра'), icon: 'new' as const, run: () => (started ? setModal('newconf') : onNew()) },
+    { label: _t('Новая игра'), icon: 'new' as const, run: () => (started ? setModal('newconf') : onNew()), primary: !canContinue },
     ...(!started && onSandbox ? [{ label: _t('Песочница'), icon: 'sandbox' as const, run: () => setModal('sandbox') }] : []),
     { label: _t('Загрузить игру'), icon: 'load' as const, run: () => setModal('load') },
     { label: _t('Настройки'), icon: 'settings' as const, run: () => setModal('settings') },
@@ -399,7 +203,7 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
   const doWipe = () => { clearAllSaves(); setModal(null); if (started) onWipe?.(); else note(_t('Прогресс удалён')); };
 
   return (
-    <div ref={root} className={`vm-root ${settings.menuAnim ? '' : 'vm-noanim'}`} onContextMenu={e => e.preventDefault()}>
+    <div ref={root} className={`vm-root mm-root ${settings.menuAnim ? '' : 'vm-noanim'}`} onContextMenu={e => e.preventDefault()}>
       <SvgDefs />
       <div ref={par} className="vm-par">
         <div className="vm-stage">
@@ -419,38 +223,42 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
         </div>
       </div>
       <canvas ref={foreCv} className="vm-fx" style={{ position: 'absolute', inset: 0 }} />
-      <div className="vm-shade" />
+      <div className="mm-shade" />
 
-      <div className="vm-col">
-        <VelesLogo />
-        <div className="vm-list">
-          {items.map((it, i) => (
-            <MenuButton key={it.label} label={it.label} icon={it.icon} index={i} on={active === i} disabled={it.disabled}
-              onMouseEnter={() => !it.disabled && setActive(i)} onFocus={() => !it.disabled && setActive(i)}
-              onClick={() => { if (it.disabled) return; setActive(i); it.run(); }} />
-          ))}
+      <main className="mm-main">
+        <div className="mm-rail">
+          <MenuLogo animated={settings.menuAnim} />
+          <nav className="mm-rail-scroll" aria-label={_t('Главное меню')}>
+            <div className="mm-list">
+              {items.map((it, i) => (
+                <MenuItem key={it.label} label={it.label} icon={it.icon} index={i} on={active === i} primary={it.primary} disabled={it.disabled}
+                  onMouseEnter={() => !it.disabled && setActive(i)} onFocus={() => !it.disabled && setActive(i)}
+                  onClick={() => { if (it.disabled) return; setActive(i); it.run(); }} />
+              ))}
+            </div>
+          </nav>
         </div>
-        <div className="vm-foot">
-          <OrnBand cls="bot" mini />
-          <div className="ver">{_t('Велес · предварительная версия')}</div>
-        </div>
-      </div>
+        <footer className="mm-foot">
+          <span className="l">{_t('↑↓ Выбор · Enter Открыть · Esc Назад')}</span>
+          <span className="r">{_t('Велес · предварительная версия')}</span>
+        </footer>
+      </main>
 
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} onWipe={() => setModal('wipe')} onLang={changeLang} />}
       {modal === 'credits' && <CreditsModal onClose={() => setModal(null)} />}
-      {modal === 'sandbox' && onSandbox && <SandboxPicker onClose={() => setModal(null)} onPick={m => { setModal(null); onSandbox(m); }} />}
+      {modal === 'sandbox' && onSandbox && <SandboxModal onClose={() => setModal(null)} onPick={m => { setModal(null); onSandbox(m); }} />}
       {modal === 'load' && <LoadModal onClose={() => setModal(null)} onLoad={onLoad} confirmLoad={started} />}
       {modal === 'save' && onSave && <SaveModal onClose={() => setModal(null)} onSave={onSave} />}
       {modal === 'wipe' && <ConfirmModal title={_t('Удалить прогресс')} text={started ? _t('Все сохранения и автосохранение будут удалены безвозвратно, а текущая партия начнётся заново. Удалить прогресс?') : _t('Все сохранения и автосохранение будут удалены безвозвратно. Удалить прогресс?')} yes={_t('Удалить всё')} onYes={doWipe} onClose={() => setModal('settings')} />}
-      {toast && <div className="vm-toast">{toast}</div>}
+      {toast && <div className="mm-toast" role="status">{toast}</div>}
       {modal === 'newconf' && <ConfirmModal title={_t('Новая игра')} text={_t('Текущее поселение будет потеряно, а мир создан заново. Начать сначала?')} yes={_t('Начать заново')} onYes={() => { setModal(null); onNew(); }} onClose={() => setModal(null)} />}
       {modal === 'exit' && <ConfirmModal title={_t('Выход')} text={started ? _t('Покинуть игру? Партия сохранится автоматически — продолжить можно кнопкой «Продолжить» в главном меню.') : _t('Покинуть игру?')} yes={_t('Выйти')} onYes={exit} onClose={() => setModal(null)} />}
       {modal === 'bye' && (
-        <div className="vm-modal-bg" style={{ background: 'rgba(0,0,0,.9)' }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontFamily: 'Podkova, serif', fontWeight: 800, fontSize: 'clamp(40px,10vw,90px)', color: '#d8cfbd' }}>{_t('До встречи!')}</div>
-            <div style={{ color: '#b8aa88', margin: '8px 0 20px' }}>{_t('Можно закрыть вкладку. Да хранят вас боги.')}</div>
-            <button className="vm-cbtn" onClick={() => setModal(null)}>{_t('Вернуться в меню')}</button>
+        <div className="mm-bye">
+          <div>
+            <div className="big">{_t('До встречи!')}</div>
+            <div className="sm">{_t('Можно закрыть вкладку. Да хранят вас боги.')}</div>
+            <button type="button" className="mm-btn" onClick={() => setModal(null)}>{_t('Вернуться в меню')}</button>
           </div>
         </div>
       )}
