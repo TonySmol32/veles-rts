@@ -8,6 +8,7 @@ import { CS } from './world';
 import { FX, applySnow } from './fx';
 import { shadowProxyOf, SHADOW_LAYER } from './lod';
 import { collectBl, type Bl } from './bldLod';
+import { makeYardDeck } from './yardDeck';
 
 type G = THREE.Group;
 const PI = Math.PI;
@@ -516,6 +517,8 @@ function glbBuilding(id: string): THREE.Group | null {
     const def = BDEFS[id];
     const fw = def.size[0] * CS, fd = def.size[1] * CS;
     const k = Math.min(fw / size.x, fd / size.z) * 1.04, hm = GLB_HEIGHT_MUL[id] ?? 1;
+    // градница: пол дворика в текстуре модели закрыт красным ковром — кладём на него деревянные доски (yardDeck.ts); габарит уже посчитан, настил его не меняет
+    if (id === 'townhall') src.add(makeYardDeck());
     const inner = new THREE.Group();
     inner.add(src); src.position.set(-ctr.x, -box.min.y - 0.02 / k, -ctr.z);
     inner.scale.set(k, k * hm, k);
@@ -737,7 +740,7 @@ export function makeBuildingModel(id: string): G {
   if (CAMP_NODE[id]) { const c = campPiece(id); if (c) return c; const s = new THREE.Group(); s.userData.standin = true; return s; }
   const glb = glbBuilding(id);
   if (glb) {
-    glb.traverse(o => { if ((o as THREE.Mesh).isMesh && !o.userData.glass) { o.castShadow = true; o.receiveShadow = true; } });
+    glb.traverse(o => { if ((o as THREE.Mesh).isMesh && !o.userData.glass) { o.castShadow = !o.userData.noCast; o.receiveShadow = true; } }); // noCast — тонкий настил дворика градницы: тень от него не нужна
     addShadowTwins(glb);
     glb.userData.staticModel = true; // части модели не двигаются (анимируются только материалы окон) — см. matfreeze.ts
     return glb;

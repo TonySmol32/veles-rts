@@ -37,6 +37,8 @@ interface Goal { x: number; z: number; lx: number; lz: number; stuck: number; tr
 interface Plan { a: number; keeper: P2; bandits: P2[]; spawn: P2; cam: P2 }
 
 const CAM_TD = 17, CAM_TP = 0.6;
+/** сцена «Дань»: на каком расстоянии от крестьянина стоит атаман, пока говорит, и на каком останавливается, подойдя, чтобы ударить */
+const TRIBUTE_LEAD = 3.8, TRIBUTE_STRIKE = 1.25;
 const dir = (o: P2, a: number, r: number): P2 => ({ x: o.x + Math.cos(a) * r, z: o.z + Math.sin(a) * r });
 
 export class Cutscene {
@@ -464,7 +466,7 @@ export class Cutscene {
   private tributeSpots(pl: Plan): { lead: P2; others: P2[] } {
     const K = pl.keeper, a = pl.a;
     return {
-      lead: dir(K, a, 2.9), // атаман стоит почти вплотную к тому, с кем говорит и кого потом ударит
+      lead: dir(K, a, TRIBUTE_LEAD), // крестьянин всё время стоит на месте (K); атаман говорит с ним с небольшого расстояния, а перед ударом сам подходит вплотную
       others: [dir(K, a - 0.62, 4.7), dir(K, a - 0.32, 4.3), dir(K, a + 0.32, 4.3), dir(K, a + 0.62, 4.7)],
     };
   }
@@ -479,7 +481,6 @@ export class Cutscene {
     await this.fadeTo(0, 1800);
     await this.wait(1.0);
     const pl = this.plan!, sp = this.speaker, lead = this.lead!;
-    const talk = dir(pl.keeper, pl.a, 1.5);
     const sp4 = this.tributeSpots(pl);
     // 1. шайка входит в град и встаёт перед жителями. Дома на пути обходят; кто не дошёл — окажется на своём месте (иначе сцена могла бы зависнуть)
     this.bandits.forEach((u, i) => { u.flags.scriptState = null; this.goTo(u, u === lead ? sp4.lead : sp4.others[i]); });
@@ -493,14 +494,9 @@ export class Cutscene {
       { who: 'ataman', text: _t('Здорово, мужички! Срок вышел — мы пришли за данью.') },
       { who: 'ataman', text: _t('Слыхали мы, серебро у вас нынче завелось. Ну-ка, выкладывайте, да поживее!') },
     ]);
-    // 3. один из крестьян выходит вперёд (прямо к атаману) и отдаёт то, что у жителей есть
+    // 3. один из крестьян отдаёт то, что у жителей есть. Он НЕ сходит с места: стоит там же, где стоял, лицом к атаману (атаман подойдёт к нему сам — см. шаг 4)
     if (sp && !sp.dead && !this.skipped) {
-      sp.flags.hold = false; sp.flags.fleeing = false;
-      orderMove(g, sp, talk.x, talk.z, true);
-      await this.wait(0.3);
-      await this.until(() => !sp.path.length, 8);
-      sp.path = []; sp.state = 'idle'; sp.flags.hold = true;
-      if (dist(sp.x, sp.z, talk.x, talk.z) > 1.5) this.put(sp, this.spot(talk)); // не дошёл (дома на пути) — оказывается на месте
+      sp.path = []; sp.state = 'idle'; sp.flags.hold = true; sp.flags.fleeing = false;
       sp.rot = Math.atan2(lead.x - sp.x, lead.z - sp.z); sp.pr = sp.rr = sp.rot;
     }
     await this.say([{ who: 'peasant', text: _t('Не гневайтесь, люди добрые. Вот, берите — всё, что мы смогли собрать миром: тридцать монет.') }]);
@@ -511,15 +507,16 @@ export class Cutscene {
       { who: 'peasant', text: _t('Помилуйте… Нам ведь тоже надобно на что-то жить. Мы здесь и сами едва концы с концами сводим.') },
       { who: 'ataman', text: _t('Перечить мне вздумал, смерд?!') },
     ]);
-    // 4. атаман сам подходит к крестьянину и бьёт — тот отлетает. Крестьянин, которого бьют, ВСЕГДА рядом с атаманом: если кто-то не дошёл, его ставим вплотную
+    // 4. атаман сам подходит к крестьянину (тот стоит на месте) и бьёт — крестьянин отлетает. Крестьянина не двигаем никогда:
+    //    если атаман не дошёл (дома на пути), его ставим вплотную к крестьянину
     if (sp && !sp.dead && !this.skipped) {
       sp.hp = 1;
-      this.goTo(lead, dir(sp, pl.a, 1.25));
+      this.goTo(lead, dir(sp, pl.a, TRIBUTE_STRIKE));
       await this.march(8);
       lead.path = []; lead.state = 'idle';
       if (dist(lead.x, lead.z, sp.x, sp.z) > 2.0) {
-        const p = this.spot(dir(lead, pl.a + Math.PI, 1.25));
-        this.put(sp, dist(lead.x, lead.z, p.x, p.z) < 2.0 ? p : dir(lead, pl.a + Math.PI, 1.2));
+        const p = this.spot(dir(sp, pl.a, TRIBUTE_STRIKE));
+        this.put(lead, dist(sp.x, sp.z, p.x, p.z) < 2.0 ? p : dir(sp, pl.a, TRIBUTE_STRIKE - 0.05));
       }
       lead.rot = Math.atan2(sp.x - lead.x, sp.z - lead.z); lead.pr = lead.rr = lead.rot;
       sp.rot = Math.atan2(lead.x - sp.x, lead.z - sp.z); sp.pr = sp.rr = sp.rot;
