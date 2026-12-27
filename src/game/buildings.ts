@@ -1,3 +1,4 @@
+import { WOOD_FRAG } from './woodTint';
 import * as THREE from 'three';
 import { add, boxG, cylG, sphG, coneG, prismG, M, cm } from './models';
 import { gltfOf, loadModel, isModelLoaded, isModelFailed } from './assets';
@@ -594,6 +595,7 @@ export function makeVelesIdol(height = 4.6): THREE.Group | null {
  *  • цветокоррекция: «лавово»-красные и оранжевые участки (ковры, ставни, полосы) приглушаются и чуть темнеют;
  *    дерево, кровля и камень почти не меняются. Раньше это делалось на canvas при загрузке (getImageData по всему атласу
  *    + вторая копия текстуры в видеопамяти) — теперь 1 строка в шейдере, текстура одна;
+ *  • дерево: стены → светлый дуб / тайский орех с разнородными оттенками, кровля → глубокий орех (woodTint.ts, те же текстуры);
  *  • окна: свет берётся из маски (emissiveMap), здесь он дополнительно гасится на гранях «вверх/вниз» —
  *    на крышах, коньках, карнизах и ступенях эмиссии нет, даже если маска там что-то зацепила. Цвет пикселя для окон НЕ анализируется. */
 function patchGlbMaterial(mat: THREE.MeshStandardMaterial, lit: boolean) {
@@ -610,7 +612,7 @@ function patchGlbMaterial(mat: THREE.MeshStandardMaterial, lit: boolean) {
         float l_ = 0.3 * s_.r + 0.59 * s_.g + 0.11 * s_.b;
         s_ = (s_ + (vec3(l_) - s_) * (0.5 * k_)) * (1.0 - 0.2 * k_);
         diffuseColor.rgb = pow(s_ / 255.0, vec3(2.2));
-      }`);
+      }` + WOOD_FRAG); // + перекраска дерева в дуб / тайский орех (woodTint.ts): тот же шейдер, без новых текстур и проходов
     if (lit) { shader.uniforms.uWin = WIN_U; fs = 'uniform float uWin;\n' + fs; }
     if (lit) fs = fs.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
