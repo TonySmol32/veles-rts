@@ -10,6 +10,9 @@ import { Bar, CostRow, Portrait, PROF_EMOJI, ResIcon, Tip, UnitPortrait } from '
 import { GW, GH, W, H, CS } from '../game/world';
 import { Crosshair, Shield, Swords, Sword, Hand, Wheat, ArrowUpCircle, Trash2, X, Plus, Minus, Flag, ChevronDown, ChevronUp, Heart, Footprints } from 'lucide-react';
 import { _t } from '../i18n';
+import { HaulPanel } from './Haul';
+import { haulSpec } from '../game/haul';
+import { ancientShrine } from '../game/shrine';
 import settlementArt from '../assets/hud/settlement-field.webp';
 import { CompassMark, HouseEmblem, IcFirGreen, IcHammer, IcHouse, IcLeaf, IcPeople, IcSwords } from './hudIcons';
 
@@ -506,7 +509,8 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
   const free = g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'villager' && u.prof === 'free').sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
   const up = { wood: 40 * b.level, stone: 20 * b.level } as Record<Res, number>;
   const canUp = b.done && b.level < 3 && !g.tut; // в обучении улучшения зданий недоступны
-  const dem = () => { if (b.type === 'townhall' || g.tut) return; /* в обучении здания не разбирают */ g.refund(d.cost, 0.5); g.destroyBuilding(b, true); };
+  const haul = haulSpec(g, b), ancient = b === ancientShrine(g);
+  const dem = () => { if (b.type === 'townhall' || g.tut || ancient) return; /* в обучении здания не разбирают */ g.refund(d.cost, 0.5); g.destroyBuilding(b, true); };
   return (
     <div className="flex gap-3.5 h-full">
       <div className="shrink-0 space-y-1">
@@ -514,18 +518,20 @@ function BuildingInfo({ g, b }: { g: Game; b: Building }) {
         <div className="text-center text-[11px] text-amber-200/90">{_t('Уровень')} {b.level}/3</div>
       </div>
       <div className="flex-1 min-w-0 space-y-1.5">
-        <div className="flex items-baseline gap-2"><div className="font-title text-[17px] text-amber-200 leading-none">{d.name}</div>
+        <div className="flex items-baseline gap-2"><div className="font-title text-[17px] text-amber-200 leading-none">{ancient ? _t('Древнее капище') : d.name}</div>
           <span className="text-xs text-slate-400">{Math.ceil(b.hp)}/{Math.ceil(b.maxHp)} ❤</span></div>
         {!b.done ? (
           <div className="space-y-1">
-            <div className="text-xs text-slate-300">{d.desc}</div>
+            {!haul && <div className="text-xs text-slate-300">{d.desc}</div>}
             <Bar v={b.progress} color="#e8c26a" h={14} label={_t('Строится {0}%', Math.floor(b.progress * 100))} />
-            {!g.tut && <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>{_t('✕ Отменить стройку')}</button>}
-            <div className="text-xs text-slate-400">{_t('Строителей:')} {b.builders.filter(u => u.flags.building).length}. {g.free === 0 && !b.builders.length ? <span className="text-red-300">{_t('Нет свободных крестьян!')}</span> : _t('Свободные крестьяне придут сами; или ПКМ по стройке.')}</div>
+            {haul ? <HaulPanel g={g} spec={haul} /> : !g.tut && <button className="btn red !py-1 !px-2.5 !text-xs" onClick={() => g.cancelBuild(b)}>{_t('✕ Отменить стройку')}</button>}
+            {!haul && <div className="text-xs text-slate-400">{_t('Строителей:')} {b.builders.filter(u => u.flags.building).length}. {g.free === 0 && !b.builders.length ? <span className="text-red-300">{_t('Нет свободных крестьян!')}</span> : _t('Свободные крестьяне придут сами; или ПКМ по стройке.')}</div>}
           </div>
         ) : (
           <>
-            <div className="text-xs text-slate-300 line-clamp-2">{d.desc}</div>
+            <div className="text-xs text-slate-300 line-clamp-2">{ancient ? _t('Древнее место силы: волхв сказал, что боги ждут даров — шкур, мёда и серебра.') : d.desc}</div>
+            {haul && <HaulPanel g={g} spec={haul} />}
+            {ancient && !haul && g.flags.tributeDone && <div className="text-xs text-emerald-300">{_t('✓ Дань принесена: боги приняли дары.')}</div>}
             {b.type === 'townhall' && <div className="text-xs">{_t('Население:')} <b>{g.pop}/{g.housing}</b>  {_t('· Запасы до')} <b>{Math.floor(g.cap.food)}</b> · <span className="text-emerald-300">{_t('Новый житель:')} {g.pop >= g.housing ? _t('нет жилья') : g.res.food < 15 ? _t('нет еды') : `${Math.floor(g.growT / 26 * 100)}%`}</span></div>}
             {d.housing && b.type !== 'townhall' && <div className="text-xs text-slate-300">{_t('Даёт жилья:')} <b>{Math.floor(d.housing * (1 + (b.level - 1) * 0.25))}</b></div>}
             {d.storage && b.type !== 'townhall' && <div className="text-xs text-slate-300">{_t('Расширяет склад:')} <b>+{d.storage}</b></div>}

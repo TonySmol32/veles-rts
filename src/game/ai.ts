@@ -587,7 +587,11 @@ function hunterSeek(g: Game, u: Unit, b: Building) {
     const d = dist(a.x, a.z, b.x, b.z) + (a.kind === 'boar' ? 14 : 0);
     if (d < bd && d < 70) { bd = d; best = a; }
   }
-  if (!best) { u.ws = 'wait'; u.wt = 4; b.stallMsg = _t('Нет дичи в ваших землях'); return; }
+  if (!best) {
+    // дичь в этих землях восстанавливается сама — охотники просто ждут, а не «сидят без дичи»
+    const refills = g.respawnPlan().some(([zi]) => g.zones[zi]?.owner === 1 && (b.zone === zi || dist(ZONES[zi].cx, ZONES[zi].cz, b.x, b.z) < 70));
+    u.ws = 'wait'; u.wt = 4; b.stallMsg = refills ? _t('Охотники ждут восполнения дичи') : _t('Нет дичи в ваших землях'); return;
+  }
   b.stallMsg = '';
   u.target = best; u.ws = 'hunt'; u.repath = 0;
 }

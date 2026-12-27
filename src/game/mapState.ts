@@ -124,7 +124,7 @@ export function clearMap(): void { try { localStorage.removeItem(MAP_KEY); } cat
 export const hasMapProgress = () => readMap().tutorialDone;
 
 /** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
-export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor', 'barracks', 'tower'] as const;
+export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor', 'barracks', 'tower', 'lodge'] as const;
 /** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
 export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
 

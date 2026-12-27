@@ -5,7 +5,8 @@
    ===================================================================== */
 import type { Game } from './game';
 import type { Unit } from './entities';
-import { face, moveTo, stepMove } from './ai';
+import { face, stepMove } from './ai';
+import { CS } from './world';
 import { MOVE_K } from './scale';
 import { makeName, releaseName } from './names';
 import { _t } from '../i18n';
@@ -75,13 +76,21 @@ export function guestAI(g: Game, u: Unit, dt: number) {
       return;
     }
     case 'go': case 'enter': {
-      if (!u.flags.gS) { u.flags.gS = true; moveTo(g, u, s.x, s.z); }
+      if (!u.flags.gS) { u.flags.gS = true; u.flags.gStuck = 0; u.flags.gPx = u.x; u.flags.gPz = u.z; u.flags.gPt = 0; guestRoute(g, u, s.x, s.z, 0); }
       const m = stepMove(g, u, dt);
       u.state = m ? 'walk' : 'idle';
+      // не стоим на месте: если за секунду почти не сдвинулись (упёрлись в препятствие) — строим путь заново от того места, где стоим, и обходим
+      if (u.path.length) {
+        u.flags.gPt += dt;
+        if (u.flags.gPt >= 1) {
+          const moved = Math.hypot(u.x - u.flags.gPx, u.z - u.flags.gPz); u.flags.gPt = 0; u.flags.gPx = u.x; u.flags.gPz = u.z;
+          if (moved < 0.35) { u.flags.gStuck = (u.flags.gStuck ?? 0) + 1; guestRoute(g, u, s.x, s.z, u.flags.gStuck); } else u.flags.gStuck = 0;
+        }
+      }
       if (!m && !u.path.length) {
         if (s.k === 'enter') { u.flags.cutHidden = true; u.flags.insideT = s.t; u.group.visible = false; u.state = 'idle'; }
         next();
-      } else if (u.flags.gT > 45) { // застрял — просто переносим
+      } else if (u.flags.gT > 25) { // застрял — просто переносим
         if (!g.blockedFor(s.x, s.z, false)) { u.x = s.x; u.z = s.z; u.y = Math.max(0, g.world.heightAt(s.x, s.z)); u.path = []; }
         if (s.k === 'enter') { u.flags.cutHidden = true; u.flags.insideT = s.t; u.group.visible = false; }
         next();
@@ -97,4 +106,30 @@ export function guestAI(g: Game, u: Unit, dt: number) {
 export function guestLine(u: Unit): string {
   const k = guestKind(u);
   return k ? `${k.title} ${k.from}` : _t('Гость града');
+}
+
+/** Путь гостя к точке: обходит дома, деревья и воду, не упирается в преграды.
+ *  attempt > 0 — гость уже застревал: ищем путь от ближайшей свободной клетки, а если и так не выходит — идём через промежуточные точки по дуге в сторону. */
+function guestRoute(g: Game, u: Unit, tx: number, tz: number, attempt: number) {
+  const free = (x: number, z: number) => !g.blockedFor(x, z, false) && g.world.heightAt(x, z) > 0.05;
+  // откуда ищем: если стоим в занятой клетке (угол пристани, куст) — сперва выходим в ближайшую свободную
+  let sx = u.x, sz = u.z; const pre: { x: number; z: number }[] = [];
+  if (!free(sx, sz)) {
+    const c = g.nearestPassable(Math.floor(sx / CS), Math.floor(sz / CS), false);
+    if (c) { sx = (c[0] + 0.5) * CS; sz = (c[1] + 0.5) * CS; pre.push({ x: sx, z: sz }); }
+  }
+  let p = g.findPath(sx, sz, tx, tz, false);
+  if (!p && !g.blockedFor(tx, tz, false)) {
+    // слишком далеко для одного поиска (или зажали со всех сторон): идём к точке посередине и ищем дальше оттуда
+    const mx = (sx + tx) / 2, mz = (sz + tz) / 2, c = g.nearestPassable(Math.floor(mx / CS), Math.floor(mz / CS), false);
+    if (c) { const px = (c[0] + 0.5) * CS, pz = (c[1] + 0.5) * CS, a = g.findPath(sx, sz, px, pz, false); if (a) p = [...a, ...(g.findPath(px, pz, tx, tz, false) ?? [{ x: tx, z: tz }])]; }
+  }
+  if (!p && attempt > 0) { // последняя попытка: короткий шаг в сторону от препятствия, потом снова поиск
+    for (let k = 0; k < 10; k++) {
+      const a = Math.random() * 6.28, r = 2.5 + Math.random() * 2.5, x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r;
+      if (free(x, z) && g.lineClear(sx, sz, x, z, false)) { p = [{ x, z }]; break; }
+    }
+  }
+  if (!p) p = [{ x: tx, z: tz }];
+  u.path = [...pre, ...p]; u.pi = 0;
 }

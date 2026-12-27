@@ -13,7 +13,7 @@ import type { Game } from './game';
 import type { Building, Unit } from './entities';
 import { BDEFS, MAPCFG, type Res } from './defs';
 import { CS, GW } from './world';
-import { makeLadya, LADYA_WATERLINE } from './ladya';
+import { makeLadya, LADYA_WATERLINE, rowLadya } from './ladya';
 import { GUEST_KINDS, guestQueue, retireGuest, spawnGuest, type GStep, type GuestKind } from './guests';
 import { _t } from '../i18n';
 
@@ -143,6 +143,7 @@ export function poseShip(h: THREE.Group, x: number, z: number, yaw: number, t: n
   const k = moored ? 0.35 : 1;
   h.position.set(x, WATER - LADYA_WATERLINE + Math.sin(t * 1.3) * 0.05 * k, z);
   h.rotation.set(Math.sin(t * 0.9) * 0.012 * k, yaw, Math.sin(t * 1.1 + 1) * 0.02 * k);
+  if (h.userData.hull) rowLadya(h.userData.hull, t, !moored); // плывёт — вёсла гребут, у причала — лежат на бортах
   h.updateMatrixWorld(true);
 }
 export const SHIP_DECK_Y = WATER - LADYA_WATERLINE + 1.0;

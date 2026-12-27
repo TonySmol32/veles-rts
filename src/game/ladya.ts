@@ -335,6 +335,7 @@ export function makeLadya(): THREE.Group {
 
   /* ---- вёсла: на планшире между щитами, лопастями к воде ---- */
   const bladeMat = cm(0xa8794a, 0.85), tipMat = cm(0xb3302a, 0.85);
+  const oarRoot = new THREE.Group(), oarList: OarRig[] = [];
   for (let k = 0; k < 8; k++) {
     const x = (k - 3.5) * 0.98, s = x / L, p = prof(s);
     for (const side of [1, -1]) {
@@ -343,12 +344,17 @@ export function makeLadya(): THREE.Group {
       const sweep = -0.04 + (r() - 0.5) * 0.08;
       add(g, boxG(0.16, 0.2, 0.16), M.dark, x, p.H + 0.12, side * (p.B - 0.02)); // уключина
       const yaw = new THREE.Group(); yaw.position.set(x, ph, side * (p.B - 0.02));
-      yaw.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + side * sweep;
-      const oar = new THREE.Group(); oar.rotation.z = -pitch; yaw.add(oar); g.add(yaw);
+      const yaw0 = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + side * sweep;
+      yaw.rotation.y = yaw0;
+      const pivot = new THREE.Group(); pivot.rotation.z = -pitch; yaw.add(pivot);
+      // весло собирается отдельно и склеивается само по себе: его двигает гребля (rowLadya), корпус остаётся одним целым
+      const oar = new THREE.Group();
       add(oar, cylG(0.045, 0.05, LO + 1.2, 6), M.wood, (LO - 1.2) / 2, 0, 0, 0, 0, Math.PI / 2);
       add(oar, boxG(1.15, 0.3, 0.045), bladeMat, LO - 0.5, 0, 0);
       add(oar, boxG(0.34, 0.31, 0.05), tipMat, LO - 0.14, 0, 0);
       add(oar, boxG(0.14, 0.09, 0.1), M.dark, -1.15, 0, 0); // рукоять
+      pivot.add(bake(oar)); oarRoot.add(yaw);
+      oarList.push({ yaw, pivot, yaw0, pitch0: -pitch, side, ph: k * 0.0 });
     }
   }
 
@@ -422,5 +428,24 @@ export function makeLadya(): THREE.Group {
   // якорь на носовой площадке
   add(g, boxG(0.1, 0.8, 0.1), M.iron, 5.2, 2.5, -0.4, 0, 0, 0.5); add(g, boxG(0.7, 0.09, 0.09), M.iron, 5.2, 2.2, -0.4, 0, 0, 0.5);
 
-  return bake(g);
+  const out = bake(g);
+  out.add(oarRoot); out.userData.oars = oarList; out.userData.rowAmp = 0;
+  return out;
+}
+
+/** одно весло ладьи: yaw — поворот в плане (взмах), pivot — наклон (лопасть в воде / над водой) */
+export interface OarRig { yaw: THREE.Group; pivot: THREE.Group; yaw0: number; pitch0: number; side: number; ph: number }
+/** Гребля: все вёсла работают в такт — лопасти уходят в воду, идёт гребок назад, потом лопасти поднимаются и возвращаются вперёд.
+ *  rowing = false — вёсла плавно возвращаются в покой (на планшир). t — время, с. */
+export function rowLadya(ship: THREE.Object3D, t: number, rowing: boolean) {
+  const oars = ship.userData.oars as OarRig[] | undefined; if (!oars) return;
+  const target = rowing ? 1 : 0;
+  const amp = ship.userData.rowAmp = (ship.userData.rowAmp ?? 0) + (target - (ship.userData.rowAmp ?? 0)) * 0.08;
+  if (amp < 0.002 && !rowing) { if (ship.userData.rowAmp !== 0) { ship.userData.rowAmp = 0; for (const o of oars) { o.yaw.rotation.y = o.yaw0; o.pivot.rotation.z = o.pitch0; } } return; }
+  const ph = t * 3.4; // около 0,55 гребка в секунду
+  const sw = Math.sin(ph), lift = Math.max(0, Math.cos(ph)); // cos > 0 — лопасти возвращаются вперёд над водой
+  for (const o of oars) {
+    o.yaw.rotation.y = o.yaw0 + o.side * sw * 0.5 * amp;
+    o.pivot.rotation.z = o.pitch0 + lift * 0.3 * amp;
+  }
 }

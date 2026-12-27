@@ -1,12 +1,13 @@
 import type { Game } from './game';
-import { BDEFS, DAY_LEN, MAPCFG, type Cost } from './defs';
+import { BDEFS, DAY_LEN, MAPCFG, ZONES, type Cost } from './defs';
 import { liveOutlook } from './ecoSnapshot';
 import { neighbors, readVState, wipeStone } from './worldSim';
 import { tickConvoys } from './trade';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, STONE_GOAL, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { openFirstCityLands } from './s1lands';
-import { spawnForestBandits, spawnStoneBandits } from './camp';
+import { spawnForestBandits, spawnStoneBandits, campStanding } from './camp';
+import { tributeText } from './shrine';
 import { noticeDialog } from '../ui/dialog';
 import { JOURNAL_NOTES, addJournal, closeJournal, syncJournalBuilds } from './journal';
 import { Unit } from './entities';
@@ -61,6 +62,9 @@ const S1_STORY_VER = 6;
 /** сколько дозорных башен просит дружинник после победы на каменных скалах */
 const TOWER_GOAL = 2;
 const MILITIA_GOAL = 5;
+/** через сколько секунд после разговора шайка прибежит из лагеря */
+const RAID_DELAY = 240;
+const CAMP_RAID_N = 5;
 const militiaCount = (g: Game) => g.units.filter(u => !u.dead && u.team === 'player' && u.kind === 'militia').length;
 const STAGES: Stage[] = [
   {
@@ -121,7 +125,37 @@ const STAGES: Stage[] = [
       { id: 'armory', text: _t('Постройте Оружейную'), when: g => !!g.flags.armoryOpen, check: g => has(g, 'armory') },
     ],
   },
+  /* Третья глава: шайка из лагеря нападает → отпор → изгнание разбойников (лагерь сжечь, землю занять) → кат-сцена с атаманом → древнее капище и дань богам.
+     Этапы добавлены В КОНЕЦ списка: номера прежних заданий в сохранениях не сдвигаются. */
+  {
+    title: _t('VIII. Нападение шайки'),
+    items: [
+      { id: 'raid', text: _t('Держите оборону: разбойники нападут через {0}', fmtTime(RAID_DELAY)), when: g => !!g.flags.raidTalk, dyn: g => raidQuestText(g), check: g => !!g.flags.raidDone },
+    ],
+  },
+  {
+    title: _t('IX. Изгнать разбойников'),
+    items: [
+      { id: 'burnCamp', text: _t('Сожгите лагерь разбойников (вышки и палатки)'), when: g => !!g.flags.driveTalk, check: g => !campStanding(g) },
+      { id: 'takeCamp', text: _t('Захватите земли разбойников'), when: g => !!g.flags.driveTalk, check: g => g.zones[7]?.owner === 1 },
+    ],
+  },
+  {
+    title: _t('X. Древнее капище'),
+    items: [
+      { id: 'volkhvHut', text: _t('Постройте Избу волхва'), when: g => !!g.flags.shrineTalk, check: g => has(g, 'volkhvhut') },
+      { id: 'takeShrine', text: _t('Захватите древнее капище'), when: g => !!g.flags.shrineOpen, check: g => g.zones[8]?.owner === 1 },
+      { id: 'tribute', text: _t('Принесите дань древним богам: шкуры, мёд и серебро'), when: g => !!g.flags.tributeQuest, dyn: g => tributeText(g), check: g => !!g.flags.tributeDone },
+    ],
+  },
 ];
+function fmtTime(sec: number): string { const m = Math.floor(sec / 60), r = Math.floor(sec % 60); return `${m}:${String(r).padStart(2, '0')}`; }
+const campRaiders = (g: Game) => g.units.filter(u => !u.dead && u.flags.campRaid);
+function raidQuestText(g: Game): string {
+  if (g.flags.raidDone) return _t('Отбейтесь от разбойников из лагеря');
+  if (!g.flags.raidSent) return _t('Держите оборону: разбойники нападут через {0}', fmtTime(Math.max(0, Math.ceil((g.flags.raidAt ?? g.time) - g.time))));
+  return _t('Отбейтесь от разбойников из лагеря (разбойников: {0})', campRaiders(g).length);
+}
 /** соседний лес — Сосновый бор (район 2): там логово волков, дичь и костёр новой шайки */
 const PINE = 2;
 const forestBandsAlive = (g: Game) => g.units.some(u => !u.dead && u.flags.forestBand);
@@ -574,6 +608,11 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'famine': return famineEvent(g);
     case 'famineFarms': return famineFarmsEvent(g);
     case 'helpEnough': return helpEnoughEvent(g);
+    case 'raidTalk': return raidTalkEvent(g);
+    case 'driveTalk': return driveTalkEvent(g);
+    case 'shrineFound': return shrineFoundEvent(g);
+    case 'shrineRoad': return shrineRoadEvent(g);
+    case 'tributeDone': return tributeDoneEvent(g);
     case 'warehouseTalk': return revertUnansweredWarehouse(g); // новые сохранения этот диалог не хранят (soft); он лежит только в старых
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
@@ -694,6 +733,7 @@ export function updateStory(g: Game, dt: number) {
     if (g.flags.stoneReadyAt === undefined) g.flags.stoneReadyAt = g.time; // гонец приходит не сразу, а хотя бы через 10 секунд
     if (g.time - g.flags.stoneReadyAt >= 10 && !talking && g.events.length === 0) { g.flags.stoneAsked = true; pushEvent(g, stoneEvent(g)); }
   }
+  if (updateChapter3(g, talking, scene)) return; // третья глава: оборона, изгнание разбойников, древнее капище
   // Случайные события: не во время кат-сцены и не пока идёт пожар. Хозяин Рощи, капище, дань и набеги разбойников в сюжете «Новой земли» пока не звучат.
   if (!scene && !(g.flags.fireStarted && !g.flags.fireTalk) && g.time > s.nextEvent && g.events.length < 2 && !g.over) {
     s.nextEvent = g.time + EVENT_GAP();
@@ -830,7 +870,9 @@ function activateDiplomacy(g: Game) {
 /** В Первом Граде камня больше нет (после вести гонца): россыпи выработаны, склад пуст. Вызывается при входе в град — на случай, если его ещё не было в сохранении. */
 export function applyStoneGone(g: Game) {
   if (g.sid !== 's1' || g.tut || MAPCFG.sandbox || !readMap().stoneGone) return;
-  g.res.stone = 0;
+  // склад обнуляем только один раз и только пока в град не доехал камень: привезённый обозом камень должен лежать на складе
+  if (!g.flags.stoneWiped && !(readMap().stoneSent ?? 0)) g.res.stone = 0;
+  g.flags.stoneWiped = true;
   for (const n of g.world.nodes) if (n.kind === 'stone' && n.amt > 0) { n.amt = 0; n.group.visible = false; }
   g.emit();
 }
@@ -1083,4 +1125,133 @@ function checkFamine(g: Game, dt: number) {
     if (f.famineFarmsSent) return;
     f.famineFarmsSent = true; g0 = g; pushEvent(g, famineFarmsEvent(g));
   }
+}
+
+/* ---------- третья глава «Новой земли»: оборона, изгнание разбойников, древнее капище ---------- */
+/** шайки в лесу и на скалах разбиты, башни и оружейная стоят: можно ждать мести */
+function defenseReady(g: Game): boolean {
+  return !!g.flags.woodFire && !forestBandsAlive(g) && !!g.flags.stoneCut && !stoneBandsAlive(g) && has(g, 'armory') && has(g, 'tower', TOWER_GOAL);
+}
+function raidTalkEvent(g: Game): GameEvent {
+  return {
+    id: 'raidTalk', title: _t('Быть беде!'), icon: '🛡️', kind: 'bad', who: 'druzhinnik',
+    text: _t('Слушайте, люди добрые! Шайки в бору и на скалах мы разогнали, башни стоят, оружейная работает — да только разбойники такого не прощают. Дозорные сказывают: в стане за Железными горами уже точат ножи. Скоро на нас нападут! Держим оборону: стрелков — на башни, ополчение — к градницe, и никого не пропускать!'),
+    options: [{
+      label: _t('Держим оборону!'),
+      sub: _t('Через несколько минут из лагеря прибегут 5 разбойников. Таймер — в списке заданий.'),
+      act: () => {
+        g.flags.raidTalk = true; g.flags.raidAt = g.time + RAID_DELAY;
+        g.notify(_t('Новая цель: держите оборону — разбойники нападут через {0}', fmtTime(RAID_DELAY)), 'warn', true); g.emit();
+      },
+    }],
+  };
+}
+/** из лагеря (район 7) выбегают пять разбойников и идут на градницу */
+function spawnCampRaid(g: Game): boolean {
+  const z = ZONES[7], th = g.townhall; if (!z || !th) return false;
+  const kinds = ['bandit', 'bandit', 'banditarcher', 'bandit', 'bandit'];
+  for (let i = 0; i < CAMP_RAID_N; i++) {
+    let p: { x: number; z: number } | null = null;
+    for (let k = 0; k < 60 && !p; k++) {
+      const a = Math.random() * 6.28, r = 7 + Math.random() * 8, x = z.cx + Math.cos(a) * r, zz = z.cz + Math.sin(a) * r;
+      if (g.world.heightAt(x, zz) > 0.4 && !g.blockedFor(x, zz, true)) p = { x, z: zz };
+    }
+    p ??= { x: z.cx, z: z.cz + 9 };
+    const u = g.spawnUnit(kinds[i], 'enemy', p.x, p.z);
+    u.home = { x: z.cx, z: z.cz }; u.order = { type: 'raid', target: th }; u.flags.campRaid = true;
+  }
+  g.flags.raidSent = true;
+  g.notify(_t('Разбойники выбежали из лагеря и идут на град: {0}!', CAMP_RAID_N), 'bad', true, { x: z.cx, z: z.cz });
+  return true;
+}
+/** отбились: «выбьем разбойников из наших земель» */
+function driveTalkEvent(g: Game): GameEvent {
+  return {
+    id: 'driveTalk', title: _t('Выбьем разбойников!'), icon: '🔥', kind: 'good', who: 'druzhinnik',
+    text: _t('Отбились, слава богам! Но покуда их стан стоит у нас под боком, покоя не видать: оправятся — и придут снова. Не станем ждать! Выбьем разбойников из наших земель: сожжём их лагерь дотла — и вышки, и палатки — да займём землю, на которой они хозяйничали.'),
+    options: [{
+      label: _t('Выбьем их!'),
+      sub: _t('Сожгите лагерь (факелами воинов) и захватите земли разбойников. За победу — серебро.'),
+      act: () => {
+        g.flags.driveTalk = true; openStoryZone(g, 7);
+        g.notify(_t('Новая цель: разберитесь с разбойниками — сожгите лагерь и захватите их земли'), 'info', true);
+        g.centerOn(ZONES[7].cx, ZONES[7].cz); g.emit();
+      },
+    }],
+  };
+}
+/** после смерти атамана: разведчики нашли древнее капище */
+function shrineFoundEvent(g: Game): GameEvent {
+  return {
+    id: 'shrineFound', title: _t('Древнее капище'), icon: '🏺', kind: 'mystic', who: 'peasant',
+    text: _t('Слышь, люд честной, вести у меня! Разведчики наши ходили по дальним лесам, на восток от разбойничьего стана, — и нашли там древнее капище. Идолы стоят старые, мхом поросли, а на алтаре руны светятся… Место непростое, силой веет. Надобно его изучить, а без волхва тут не обойтись. Поставим Избу волхва!'),
+    options: [{
+      label: _t('Построим Избу волхва'),
+      sub: _t('Открыта постройка: Изба волхва. Когда она встанет — откроется путь к древнему капищу.'),
+      act: () => {
+        g.flags.shrineTalk = true; unlockBuilding(g, 'volkhvhut');
+        g.notify(_t('Открыта постройка: Изба волхва'), 'good'); g.notify(_t('Новая цель: постройте Избу волхва'), 'info', true); g.emit();
+      },
+    }],
+  };
+}
+/** изба волхва стоит: завеса над капищем спала, путь открыт */
+function shrineRoadEvent(g: Game): GameEvent {
+  return {
+    id: 'shrineRoad', title: _t('Путь к капищу'), icon: '✨', kind: 'mystic', who: 'volkhv',
+    text: _t('Духи откликнулись на мою избу: завеса над древним капищем спала, тропа открыта. Ступайте на восток, в самую глушь, и займите это место — пока им не завладел недобрый глаз. Войдите с почтением: земля там помнит богов.'),
+    options: [{
+      label: _t('Идём к капищу'),
+      act: () => { g.notify(_t('Новая цель: захватите древнее капище'), 'info', true); g.centerOn(146, 62); g.emit(); },
+    }],
+  };
+}
+function tributeDoneEvent(g: Game): GameEvent {
+  return {
+    id: 'tributeDone', title: _t('Дань принесена'), icon: '🌟', kind: 'mystic', who: 'volkhv',
+    text: _t('Боги приняли дары! Слышите, как гудит земля под ногами? Древняя сила пробуждается… Но это лишь начало: долгая дорога ещё впереди, и вести о ней придут в свой черёд.'),
+    options: [{
+      label: _t('Слава древним богам!'), sub: _t('+30 духа.'),
+      act: () => { g.addRes('spirit', 30, undefined, undefined, 'event'); g.notify(_t('Дань древним богам принесена'), 'good', true); g.emit(); },
+    }],
+  };
+}
+
+/** Каждые полсекунды (из updateStory). true — запущена кат-сцена: остальной сюжет в этот тик не идёт. */
+function updateChapter3(g: Game, talking: boolean, scene: boolean): boolean {
+  const f = g.flags;
+  const free = !talking && !scene && g.events.length === 0 && g.started && !g.over;
+  g0 = g;
+  // 1. победили шайки в лесу и на скалах, построили оружейную и башни — разговор о нападении
+  if (!f.raidTalk && free && defenseReady(g)) pushEvent(g, raidTalkEvent(g));
+  // 2. таймер вышел — из лагеря прибегают пятеро
+  if (f.raidTalk && !f.raidSent && !scene && g.time >= f.raidAt) spawnCampRaid(g);
+  // 3. отбились
+  if (f.raidSent && !f.raidDone && campRaiders(g).length === 0) { f.raidDone = true; g.notify(_t('Нападение отбито!'), 'good', true); }
+  if (f.raidDone && !f.driveAsked && free) { f.driveAsked = true; pushEvent(g, driveTalkEvent(g)); }
+  // 4. лагерь сожжён, земля занята: серебро и кат-сцена с атаманом
+  if (f.driveTalk && !f.campReward && g.zones[7]?.owner === 1 && !campStanding(g)) {
+    f.campReward = true; g.addRes('silver', 120, undefined, undefined, 'kill');
+    g.notify(_t('Лагерь разбойников сожжён, земли наши! Трофеи: +120 серебра'), 'good', true);
+  }
+  if (f.campReward && !f.campCut && free) {
+    f._campT = (f._campT ?? 0) + 0.5;
+    if (f._campT >= 2) { f._campT = 0; g.cut = new Cutscene(g); void g.cut.playCampFall(); return true; }
+  } else f._campT = 0;
+  // 5. разведчики нашли древнее капище
+  if (f.campCut && !f.shrineAsked && free) { f.shrineAsked = true; pushEvent(g, shrineFoundEvent(g)); }
+  // 6. изба волхва построена: завеса спадает, путь открыт, место разведано
+  if (f.shrineTalk && !f.shrineOpen && has(g, 'volkhvhut') && !talking) {
+    f.shrineOpen = true; f.shrineUnlocked = true;
+    g.unsealShrine(); g.revealZone(8); openStoryZone(g, 6);
+    pushEvent(g, shrineRoadEvent(g));
+  }
+  // 7. капище захвачено — кат-сцена с волхвом
+  if (f.shrineOpen && g.zones[8]?.owner === 1 && !f.shrineCut && free) {
+    f._shrT = (f._shrT ?? 0) + 0.5;
+    if (f._shrT >= 2) { f._shrT = 0; g.cut = new Cutscene(g); void g.cut.playShrine(); return true; }
+  } else f._shrT = 0;
+  // 8. дань принесена
+  if (f.tributeDone && !f.tributeTalk && free) { f.tributeTalk = true; pushEvent(g, tributeDoneEvent(g)); }
+  return false;
 }

@@ -673,6 +673,19 @@ export class Game {
     const cx = Math.floor(x / CS), cz = Math.floor(z / CS);
     return cx >= 0 && cz >= 0 && cx < GW && cz < GH && this.world.block[cz * GW + cx] === 4;
   }
+  /** Сюжет открыл древнее капище: завеса исчезает, алтарь и идолы становятся видны, к ним можно пройти */
+  unsealShrine() {
+    const bar = this.world.specials.barrier as THREE.Object3D, sh = this.world.specials.shrine as THREE.Object3D;
+    if (bar) bar.visible = false;
+    this.setShrineBlock(false);
+    if (sh) for (const c of sh.children) if (c !== bar) c.visible = true;
+  }
+  /** Разведчики нашли место: туман войны там снят навсегда (район считается разведанным) */
+  revealZone(zi: number) {
+    const f = this.world.fog, zg = this.world.zoneGrid;
+    for (let i = 0; i < zg.length; i++) if (zg[i] === zi) f.explored[i] = 1;
+    this.updateFog(true);
+  }
   setShrineBlock(on: boolean) {
     for (let cz = 0; cz < GH; cz++) for (let cx = 0; cx < GW; cx++) {
       const x = (cx + 0.5) * CS, z = (cz + 0.5) * CS;
@@ -1123,6 +1136,12 @@ export class Game {
   }
 
   /* ---------- какие постройки открыты: сначала шесть основных, остальные открывает сюжет (story.ts → unlockBuilding); закрытые видны в меню серыми ---------- */
+  /** районы, где дичь восстанавливается сама: [район, сколько зверей держится, раз в сколько секунд появляется новый] */
+  respawnPlan(): [number, number, number][] {
+    if (this.tut || MAPCFG.sandbox) return [];
+    if (MAPCFG.tutorial) return this.flags.s1Open ? [[2, 3, 100], [3, 3, 100], [4, 3, 100], [7, 3, 100], [8, 3, 100]] : [];
+    return [[0, 3, 60], [2, 6, 90], [6, 3, 90]];
+  }
   isUnlocked(id: string): boolean {
     return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market') || ((id === 'barracks' || id === 'tower') && (this.stats.built[id] ?? 0) > 0); // песочница: открыто всё
   }
@@ -1232,11 +1251,11 @@ export class Game {
     if (MAPCFG.tutorial && !this.tut && !MAPCFG.sandbox && !this.flags.s1Open) return _t('Дремучий лес — пройти здесь пока нельзя. Эти земли ещё ждут своего часа.');
     if (this.zoneLocked(zi)) return _t('Путь туда пока закрыт — эти земли откроются по ходу истории');
     if (!MAPCFG.tutorial && zi === 8 && !this.flags.shrineUnlocked) return MAPCFG.sandbox ? _t('Капище запечатано завесой') : _t('Путь дальше закрыт');
-    const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1);
+    const adj = [...this.world.neighbors[zi]].some(n => this.zones[n].owner === 1) || (zi === 8 && !!this.flags.shrineOpen); // тропа к капищу открыта сюжетом
     if (!adj) return _t('Нет границы с вашими землями');
     if (z.explored < 0.12) return _t('Район не разведан — отправьте юнитов');
     if (zi === banditZoneId() && this.banditTotemAlive()) return _t('Сначала сожгите вышки и палатки разбойников');
-    if (this.zonesOwned() >= this.expansionLimit()) return _t('Лимит владений ({0}) — нужно больше жителей', this.expansionLimit());
+    if (!(zi === 8 && this.flags.shrineOpen) && !(zi === banditZoneId() && this.flags.driveTalk) && this.zonesOwned() >= this.expansionLimit()) return _t('Лимит владений ({0}) — нужно больше жителей', this.expansionLimit());
     if (z.hostile > 0 && z.def.needsClear) return _t('Сначала уничтожьте врагов в районе');
     if (zi === leshyZoneId() && this.units.some(u => u.kind === 'leshy' && !u.dead) && !['friendly', 'dead'].includes(this.flags.leshy)) return _t('Хозяин Рощи не позволит: заключите договор или победите его');
     if (this.res.silver < z.def.cost) return _t('Нужно серебра: {0}', z.def.cost);
@@ -1490,9 +1509,7 @@ export class Game {
     if (!this.tut && !MAPCFG.sandbox) {
       const first = MAPCFG.tutorial;
       if (!first || this.flags.s1Open) {
-        const plan: [number, number, number][] = first
-          ? [[2, 3, 100], [3, 3, 100], [4, 3, 100], [7, 3, 100], [8, 3, 100]]
-          : [[0, 3, 60], [2, 6, 90], [6, 3, 90]];
+        const plan = this.respawnPlan();
         for (const [zi, want, every] of plan) {
           if (this.respawnT % every !== 0) continue;
           const n = this.units.filter(u => !u.dead && (u.kind === 'deer' || u.kind === 'boar') && u.zone === zi).length;

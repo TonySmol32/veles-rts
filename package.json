@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@fontsource/fira-mono": "^6.0.0",
-    "@fontsource/inter": "^6.0.0",
+    "@fontsource/inter": "^6.0.1",
     "@fontsource/monomakh": "^6.0.0",
-    "@fontsource/philosopher": "^6.0.0",
-    "@fontsource/podkova": "^6.0.0",
+    "@fontsource/philosopher": "^6.0.1",
+    "@fontsource/podkova": "^6.0.1",
     "@fontsource/ponomar": "^6.0.0",
     "@fontsource/ruslan-display": "^6.0.0",
     "@types/three": "^0.188.0",

@@ -3,7 +3,8 @@ import type { Building, Unit } from './entities';
 import { face, orderMove } from './ai';
 import { dist } from './util';
 import { CS } from './world';
-import { tryAttack, die } from '../combat/combat';
+import { tryAttack, die, knockDown } from '../combat/combat';
+import { ANCIENT_AT, spawnAncientShrine } from './shrine';
 import * as THREE from 'three';
 import { noticeDialog } from '../ui/dialog';
 import { GUEST_KINDS, guestQueue, retireGuest, spawnGuest } from './guests';
@@ -25,7 +26,7 @@ import { _t } from '../i18n';
    выключено (save.ts): записывать посреди постановки нечего, а после загрузки сцена просто проиграется заново.
    ===================================================================== */
 
-export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant' | 'druzhinnik' | 'soldier' | 'merchant' | 'traveler' | 'traveler2' | 'fisher';
+export type CutWho = 'volkhv' | 'bandit' | 'ataman' | 'beekeeper' | 'peasant' | 'druzhinnik' | 'soldier' | 'merchant' | 'traveler' | 'traveler2' | 'fisher';
 export interface CutDlg { who: CutWho; name: string; text: string; i: number; n: number; female: boolean; live: boolean }
 interface Line { who: CutWho; text: string; live?: boolean }
 interface P2 { x: number; z: number }
@@ -620,6 +621,151 @@ export class Cutscene {
       g.speed = this.saved.speed; g.paused = false;
       const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
       g.centerOn(fire.x, fire.z);
+    } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
+    this.goals.clear(); this.speaker = null;
+    this.waiters = []; this.advanceCb = null; this.dolly = null;
+    this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
+    g.cut = null;
+    g.emit();
+  }
+
+  /* ===================================================================== сцена «Атаман» ===== */
+  /** Лагерь сожжён, земли заняты. Раненый атаман лежит среди пепелища и говорит, что это ошибка: его люди — по всем лесам. Падает замертво. */
+  async playCampFall() {
+    if (this.active) return;
+    this.active = true;
+    try { await this.scriptCamp(); } catch (e) { console.error('кат-сцена прервана ошибкой', e); } finally { this.finishCamp(); }
+  }
+  private async scriptCamp() {
+    const g = this.g, w = g.world;
+    this.begin(false);
+    await this.wait(0.15);
+    await this.fadeTo(1, 1500);
+    const cd = g.zones[7]?.def ?? { cx: 116, cz: 20 }, c0 = { x: cd.cx, z: cd.cz };
+    const th = g.townhall;
+    const toTown = th ? Math.atan2(th.z - c0.z, th.x - c0.x) : Math.PI;
+    const ok = (p: P2) => w.heightAt(p.x, p.z) > 0.3 && !g.blockedFor(p.x, p.z, false);
+    const place = (u: Unit, p0: P2, lookAt: P2) => {
+      const p = ok(p0) ? p0 : this.spot(p0);
+      u.x = p.x; u.z = p.z; u.y = Math.max(0, w.heightAt(p.x, p.z)); u.path = []; u.pi = 0; u.state = 'idle'; u.flags.hold = true; u.target = null; u.order = { type: 'none' };
+      u.rot = Math.atan2(lookAt.x - p.x, lookAt.z - p.z); u.pr = u.rr = u.rot;
+      u.group.position.set(u.x, u.y, u.z); u.group.rotation.y = u.rot;
+    };
+    // настоящих разбойников лагеря, если кто остался, убираем: в кадре — только атаман
+    for (const u of g.units) if (!u.dead && u.team === 'enemy' && ['bandit', 'banditarcher', 'ataman'].includes(u.kind) && dist(u.x, u.z, c0.x, c0.z) < 40) {
+      u.flags.retired = true; u.dead = true; u.state = 'dead'; u.hp = 0; u.path = []; u.target = null; u.order = { type: 'none' };
+      try { u.bar.visible = false; g.scene.remove(u.group); u.dispose(); } catch { /* ignore */ }
+      (u as unknown as { gone: boolean }).gone = true;
+    }
+    const ap = this.spot(dir(c0, toTown, 2.5));
+    const at = g.spawnUnit('ataman', 'enemy', ap.x, ap.z);
+    this.makeActor(at); at.name = 'Кудеяр'; at.home = { x: ap.x, z: ap.z }; at.speedMul = 1;
+    this.lead = at; this.bandits = [at];
+    const mine = g.units.filter(u => !u.dead && u.team === 'player');
+    const soldiers = mine.filter(u => u.isSoldier || u.prof === 'warrior');
+    const hero = soldiers.find(u => u.kind === 'druzhinnik') ?? soldiers[0] ?? mine.find(u => u.kind === 'villager' && !u.female) ?? mine[0] ?? null;
+    this.speaker = hero;
+    const squad = [hero, ...soldiers.filter(u => u !== hero)].filter((u): u is Unit => !!u).slice(0, 6);
+    squad.forEach((u, i) => {
+      const side = i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      place(u, dir(dir(ap, toTown, 4.6 + (i === 0 ? 0 : Math.abs(side) * 0.3)), toTown + Math.PI / 2, side * 1.7), ap);
+    });
+    const a2 = toTown + Math.PI / 2; // лежит головой к своим, лицом вверх по камере
+    at.rot = a2; at.pr = at.rr = a2; at.group.rotation.y = a2;
+    // атаман повержен: лежит на земле и не встаёт
+    knockDown(g.chost, at, hero && !hero.dead ? hero : null); at.cb.downT = 9999;
+    g.fogExtra = [{ x: c0.x, z: c0.z, r: 32 }];
+    g.updateFog(true);
+    const cp = dir(ap, toTown, 1.8);
+    g.cam.tx = cp.x; g.cam.tz = cp.z; g.cam.ty = -toTown + Math.PI / 2; g.cam.td = CAM_TD + 1; g.cam.tp = CAM_TP;
+    g.snapCamera(); g.emit();
+    await this.wait(1.4);
+    await this.fadeTo(0, 1500);
+    await this.wait(0.8);
+    this.dolly = { from: CAM_TD + 1, to: CAM_TD - 2, t: 0, dur: 40 };
+    const who: CutWho = hero?.kind === 'druzhinnik' ? 'druzhinnik' : hero && hero.kind !== 'villager' ? 'soldier' : 'peasant';
+    await this.say([
+      { who, text: _t('Кончено, Кудеяр. Стан твой сожжён дотла, шайка разбита, а эти земли отныне наши.') },
+      { who: 'ataman', text: _t('Ха… Радуйтесь, пока можете. Вы совершили ошибку, чужаки.') },
+      { who: 'ataman', text: _t('Наши люди — по всем лесам. Вы пришли на наши земли, и так просто мы вам этого не оставим…') },
+      { who: 'ataman', text: _t('Помните мои слова… Мы… ещё… вернёмся…') },
+    ]);
+    if (!at.dead) die(g.chost, at, null, false); // атаман падает замертво
+    await this.wait(this.skipped ? 0 : 2.2);
+  }
+  private finishCamp() {
+    const g = this.g;
+    try {
+      const at = this.lead; if (at && !at.dead) die(g.chost, at, null, false);
+      this.bandits = []; this.runner = null; this.lead = null;
+      g.fogExtra = [];
+      for (const u of g.units) if (u.team === 'player') u.flags.hold = false;
+      g.flags.campCut = true; g.flags.seen_bandit = true;
+      g.speed = this.saved.speed; g.paused = false;
+      const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
+      const cd = g.zones[7]?.def; if (cd) g.centerOn(cd.cx, cd.cz);
+    } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
+    this.goals.clear(); this.speaker = null;
+    this.waiters = []; this.advanceCb = null; this.dolly = null;
+    this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
+    g.cut = null;
+    g.emit();
+  }
+
+  /* ===================================================================== сцена «Древнее капище» ===== */
+  /** Капище захвачено. Наш волхв стоит посреди капища и говорит, что это место древней силы и богам нужна дань: шкуры, мёд и серебро.
+   *  В конце появляется само капище — здание, к которому свозят дары. */
+  async playShrine() {
+    if (this.active) return;
+    this.active = true;
+    try { await this.scriptShrine(); } catch (e) { console.error('кат-сцена прервана ошибкой', e); } finally { this.finishShrine(); }
+  }
+  private tempVol: Unit | null = null;
+  private async scriptShrine() {
+    const g = this.g, w = g.world, c0 = ANCIENT_AT;
+    this.begin(false);
+    await this.wait(0.15);
+    await this.fadeTo(1, 1500);
+    const th = g.townhall;
+    const toTown = th ? Math.atan2(th.z - c0.z, th.x - c0.x) : Math.PI;
+    let vol = g.units.find(u => !u.dead && u.team === 'player' && u.prof === 'volkhv' && !u.flags.cutHidden) ?? null;
+    const sp = this.spot(dir(c0, toTown, 4.8));
+    if (!vol) {
+      const kind = GUEST_KINDS.find(k => k.id === 'pilgrim') ?? GUEST_KINDS[0];
+      vol = spawnGuest(g, kind, sp.x, sp.z); vol.name = _t('Волхв'); this.tempVol = vol;
+    }
+    vol.x = sp.x; vol.z = sp.z; vol.y = Math.max(0, w.heightAt(sp.x, sp.z)); vol.path = []; vol.pi = 0; vol.state = 'idle'; vol.flags.hold = true; vol.target = null;
+    const ang = Math.atan2(c0.x - sp.x, c0.z - sp.z); vol.rot = ang; vol.pr = vol.rr = ang; vol.group.position.set(vol.x, vol.y, vol.z); vol.group.rotation.y = ang; vol.group.visible = true;
+    this.cast.volkhv = vol; this.speaker = vol;
+    g.fogExtra = [{ x: c0.x, z: c0.z, r: 30 }];
+    g.updateFog(true);
+    const cp = dir(c0, toTown, 2.6);
+    g.cam.tx = cp.x; g.cam.tz = cp.z; g.cam.ty = -toTown + Math.PI / 2; g.cam.td = CAM_TD + 5; g.cam.tp = CAM_TP;
+    g.snapCamera(); g.emit();
+    await this.wait(0.9);
+    await this.fadeTo(0, 1500);
+    await this.wait(0.8);
+    this.dolly = { from: CAM_TD + 5, to: CAM_TD + 1, t: 0, dur: 40 };
+    await this.say([
+      { who: 'volkhv', text: _t('Вот оно, место древней силы. Здесь ещё до наших дедов люди склоняли колени пред богами. Чуете, как земля гудит под ногами?') },
+      { who: 'volkhv', text: _t('Забыли мы старые обряды, а боги помнят всё. Мы пришли на их землю — и должны отдать дань древним богам.') },
+      { who: 'volkhv', text: _t('Принесите им шкуры лесных зверей, мёд пасечный да серебро. Выделите древнее капище — и свозите к нему дары. Примут боги дань — откроется нам их воля.') },
+    ]);
+  }
+  private finishShrine() {
+    const g = this.g;
+    try {
+      g.fogExtra = [];
+      for (const u of g.units) if (u.team === 'player') u.flags.hold = false;
+      if (this.tempVol) { retireGuest(g, this.tempVol); this.tempVol = null; }
+      delete this.cast.volkhv;
+      const b = spawnAncientShrine(g);
+      g.flags.shrineCut = true; g.flags.tributeQuest = true;
+      g.speed = this.saved.speed; g.paused = false;
+      const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
+      g.centerOn(ANCIENT_AT.x, ANCIENT_AT.z);
+      g.notify(_t('Новая цель: принесите дань древним богам — выделите древнее капище и свезите шкуры, мёд и серебро'), 'info', true);
+      if (b) { try { g.input.selectBuilding(b); } catch { /* ignore */ } }
     } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
     this.goals.clear(); this.speaker = null;
     this.waiters = []; this.advanceCb = null; this.dolly = null;
