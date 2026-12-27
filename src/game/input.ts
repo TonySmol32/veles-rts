@@ -8,6 +8,7 @@ import { CS, GW, GH, W, H } from './world';
 import { clamp, dist } from './util';
 import { makeBuildingModel, buildingModelReady, ensureBuildingModel } from './buildings';
 import { orderAttack, orderMove } from './ai';
+import { focusMarketSpot, marketPlacementError, marketSlotLimit, marketSnap, marketSpot, marketQuest } from './marketSpot';
 import { sfx } from './sfx';
 import { settings } from './settings';
 import { CAM_MIN_DIST, CAM_MAX_DIST } from './scale';
@@ -233,6 +234,7 @@ export class Input {
     const lim = this.g.uniqueMsg(id); if (lim) { this.g.notify(lim, 'warn'); return; } // рынок: второй строить нельзя
     if (this.g.tut) this.placeRot = 0;
     this.placing = def; this.attackMode = false; this.wallAnchor = null; this.wallPlan = null; this.wallPick = null; this.wallInfo = '';
+    if (id === 'market' && marketQuest(this.g)) { const ms = marketSpot(this.g); if (ms) { this.placeRot = ms.rot; focusMarketSpot(this.g); } } // Первый Град: рынок — только на золотой отметке, дверью к пристани; камера подъезжает к ней
     if (this.touchMode) this.centerMouse();
     if (def.wall || def.gate) { this.makeWallGhost(def); return; }
     void ensureBuildingModel(id); // на случай, если файл ещё не загружен (обычно он уже в памяти)
@@ -308,6 +310,7 @@ export class Input {
     if (g.tut) { const te = g.tut.placementError(def, cx, cz); if (te) return te; }
     if (cx < 0 || cz < 0 || cx + w > GW || cz + h > GH) return _t('За пределами карты');
     const once = g.uniqueMsg(def.id); if (once) return once;
+    const mkt = marketPlacementError(g, def, cx, cz, w, h); if (mkt) return mkt; // Первый Град: рынок — только на отмеченном месте у пристани, и никто другой это место не займёт
     let zone = -1, hmin = 99, hmax = -99;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const idx = (cz + j) * GW + cx + i;
@@ -322,7 +325,8 @@ export class Input {
     if (g.zones[zone].owner !== 1) return _t('Район не ваш — сначала захватите его');
     if (!def.wall && !def.gate) {
       const n = g.buildings.filter(b => b.zone === zone && !b.def.wall && !b.def.gate && !b.dead && b.type !== 'townhall').length + (zone === 0 ? 0 : 0);
-      if (n >= ZONES[zone].slots) return _t('В районе нет свободных мест ({0})', ZONES[zone].slots);
+      const lim = marketSlotLimit(g, def, zone, ZONES[zone].slots); // пока рынка нет, одно место побережья оставлено ему
+      if (n >= lim) return lim < ZONES[zone].slots ? _t('В районе нет свободных мест ({0}) — одно оставлено под рынок', lim) : _t('В районе нет свободных мест ({0})', ZONES[zone].slots);
     }
     const x = (cx + w / 2) * CS, z = (cz + h / 2) * CS;
     if (def.needs) {
@@ -352,7 +356,7 @@ export class Input {
     if (!p) return;
     const [fw, fh] = this.footprint(def);
     let cx = Math.round(p.x / CS - fw / 2), cz = Math.round(p.z / CS - fh / 2);
-    const sp = this.g.tut?.spots[def.id];
+    const sp = this.g.tut?.spots[def.id] ?? marketSnap(this.g, def.id);
     if (sp && Math.abs(cx - sp.cx) <= 3 && Math.abs(cz - sp.cz) <= 3) { cx = sp.cx; cz = sp.cz; } // призрак «прилипает» к светящемуся месту
     this.ghostCell = { cx, cz };
     const x = (cx + fw / 2) * CS, z = (cz + fh / 2) * CS, y = this.g.world.heightAt(x, z);

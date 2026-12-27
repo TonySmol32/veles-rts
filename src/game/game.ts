@@ -18,6 +18,7 @@ import { Input } from './input';
 import { initStory, updateStory, checkWarehouse, type GameEvent } from './story';
 import { Tutorial } from './tutorial';
 import { Cutscene } from './cutscene';
+import { MarketMark } from './marketSpot';
 import { settings, onSettings, pixelRatioFor, msaaFor } from './settings';
 import { terrainTone, toneColor } from './palette';
 import { FX, SNOW_U, TREE_U } from './fx';
@@ -83,8 +84,6 @@ export class Game {
   world!: World;
   input!: Input;
   clock = new THREE.Clock();
-  /** метка времени предыдущего кадра (мс) — из requestAnimationFrame, см. loop */
-  private lastFrameT = 0;
   raf = 0;
   disposed = false;
 
@@ -133,6 +132,8 @@ export class Game {
   tut: Tutorial | null = null;
   /** игровая кат-сцена сюжета (cutscene.ts): налёт разбойников на пасеку; null — сцены нет */
   cut: Cutscene | null = null;
+  /** золотая отметка места для рынка в Первом Граде, пока идёт квест «Постройте рынок» (marketSpot.ts) */
+  marketMark = new MarketMark(this);
   /** дополнительные «глаза» на время кат-сцен: круги, которые считаются видимыми (см. updateFog) */
   fogExtra: { x: number; z: number; r: number }[] = [];
   /** ввод игрока закрыт: идёт сценка обучения или кат-сцена */
@@ -157,8 +158,7 @@ export class Game {
   // старт: камера ниже прежней — ближе на два «щелчка» колеса (52 → ≈42, один щелчок ×1.116) и с чуть более пологим наклоном (0.95 → 0.84 рад)
   /** амплитуда дрожи камеры (0 — нет); задаётся заставками обучения */
   shake = 0;
-  /** gy — сглаженная опорная высота земли под камерой (NaN — взять заново, без плавного подъезда; см. camGround / updateCamera) */
-  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33, gy: NaN };
+  cam = { x: 40, z: 62, tx: 40, tz: 62, yaw: 0.55, ty: 0.55, pitch: 0.84, tp: 0.84, dist: 33, td: 33 };
   puffs: Puff[] = []; waves: { m: THREE.Mesh; t: number; max: number; z: number }[] = [];
   /** снег, лепестки, листопад, светлячки и летающие листья (см. air.ts) */
   sky!: Sky;
@@ -233,7 +233,7 @@ export class Game {
     if (this.tut) this.tut.initCamera(); else this.centerOn(this.townhall.x, this.townhall.z, true);
     this.applySettings(); this.offSettings = onSettings(() => this.applySettings());
     sfx.attach(this);
-    this.clock.start(); this.lastFrameT = performance.now();
+    this.clock.start();
     // Монитор производительности (F3). Карта теней: замеряем отдельно, обернув shadowMap.render (внутри renderer.render он вызывается каждый кадр, но рисует только когда sun.shadow.needsUpdate).
     perf.attach(this);
     perf.gpu.init(this.renderer); // таймер-запросы GPU нужны и адаптивному разрешению (оно смотрит на нагрузку GPU, а не на частоту rAF)
@@ -295,6 +295,7 @@ export class Game {
   dispose() {
     this.offModels?.();
     this.bldLod?.dispose();
+    this.marketMark.dispose();
     sfx.detach(); perf.detach(this);
     this.disposed = true; this.offSettings?.();
     cancelAnimationFrame(this.raf);
@@ -1384,29 +1385,13 @@ export class Game {
   /* ---------- центр камеры ---------- */
   centerOn(x: number, z: number, instant = false) {
     this.cam.tx = x; this.cam.tz = z;
-    if (instant) { this.cam.x = x; this.cam.z = z; this.cam.gy = NaN; }
+    if (instant) { this.cam.x = x; this.cam.z = z; }
   }
   /** мгновенно поставить камеру в её целевое положение (без плавного подъезда) */
-  snapCamera() { const c = this.cam; c.x = c.tx; c.z = c.tz; c.dist = c.td; c.yaw = c.ty; c.pitch = c.tp; c.gy = NaN; }
-  /** Опорная высота земли под камерой. Голый heightAt() в одной точке — билинейная сетка 1×1 с шумом (и обрезкой у воды): излом высоты
-      приходится на каждую клетку, а при прокрутке WASD камера проходит ~30 клеток в секунду. Камера, привязанная к такой высоте, повторяла
-      каждый излом и «тряслась» по вертикали (рывок кадра до 10–20 px). Поэтому берём среднее по двум кольцам точек вокруг цели —
-      шум и изломы сетки гасятся, остаётся только общий уклон местности. */
-  private camGround(x: number, z: number, dist: number) {
-    const w = this.world, r = clamp(dist * 0.14, 2.5, 10);
-    let s = Math.max(0.3, w.heightAt(x, z)) * 2, n = 2;
-    for (let i = 0; i < 8; i++) {
-      const a = i * (Math.PI / 4), ca = Math.cos(a), sa = Math.sin(a);
-      s += Math.max(0.3, w.heightAt(x + ca * r * 0.5, z + sa * r * 0.5));
-      s += Math.max(0.3, w.heightAt(x + ca * r, z + sa * r));
-      n += 2;
-    }
-    return s / n;
-  }
+  snapCamera() { const c = this.cam; c.x = c.tx; c.z = c.tz; c.dist = c.td; c.yaw = c.ty; c.pitch = c.tp; }
   updateCamera(dt: number) {
     const c = this.cam;
-    // экспоненциальное сглаживание: ход камеры не зависит от частоты кадров (линейное dt*9 при неровном dt давало неравномерный «подъезд»)
-    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 10);
+    const k = Math.min(1, dt * 9);
     c.td = clamp(c.td, CAM_MIN_DIST, CAM_MAX_DIST);
     c.x += (c.tx - c.x) * k; c.z += (c.tz - c.z) * k;
     c.dist += (c.td - c.dist) * k; c.yaw += (c.ty - c.yaw) * k; c.pitch += (c.tp - c.pitch) * k;
@@ -1417,14 +1402,7 @@ export class Game {
     if (Math.abs(c.ty - c.yaw) < 0.00012) c.yaw = c.ty;
     if (Math.abs(c.tp - c.pitch) < 0.00012) c.pitch = c.tp;
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
-    // высота камеры: усреднённая по области земля + дополнительное сглаживание по времени (мягче, чем движение по x/z)
-    const gTarget = this.camGround(c.x, c.z, c.dist);
-    if (!Number.isFinite(c.gy)) c.gy = gTarget;
-    else {
-      c.gy += (gTarget - c.gy) * (1 - Math.exp(-Math.min(dt, 0.1) * 8));
-      if (Math.abs(gTarget - c.gy) < 0.005) c.gy = gTarget; // «хвост» сглаживания не тянем — иначе камера ещё секунду считалась бы движущейся (лес, тени, отражения — см. выше)
-    }
-    const gy = c.gy;
+    const gy = Math.max(0.3, this.world.heightAt(c.x, c.z));
     this.camera.position.set(c.x + Math.sin(c.yaw) * cp * c.dist, gy + sp * c.dist, c.z + Math.cos(c.yaw) * cp * c.dist);
     // Землетрясение (заставки обучения): трясётся сама земля — весь кадр сдвигается разом (и камера, и точка обзора),
     // толчки идут сериями: плавная качка вдоль земли, резкие рывки, вертикальные подскоки и лёгкий крен.
@@ -1841,14 +1819,10 @@ export class Game {
     }
   }
   lastSeason = -1;
-  loop = (ts?: number) => {
+  loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    /* Время кадра берём из метки requestAnimationFrame, а не из performance.now() внутри колбэка (Clock.getDelta): метка привязана к началу кадра
-       браузера и идёт ровными шагами развёртки, а «сейчас» внутри колбэка плавает на миллисекунды в зависимости от загрузки потока.
-       Камера движется на скорость × dt — шум в dt в ±1 мс давал горизонтальные подёргивания до ~5 px на каждом кадре при прокрутке WASD. */
-    const now = ts ?? performance.now();
-    const real = clamp((now - this.lastFrameT) / 1000, 0, 0.1); this.lastFrameT = now;
+    const real = Math.min(0.1, this.clock.getDelta());
     // меню открыто / игра ещё не показана: сцены не видно — не считаем, не рисуем и не дёргаем интерфейс
     if (this.hideScene) { perf.idle(); return; }
     const tCpu0 = performance.now();
@@ -1859,6 +1833,7 @@ export class Game {
     if (!this.shown) { this.snapCamera(); this.input.mouse.seen = false; this.input.mouse.inside = false; }
     this.input.update(real);
     if (this.tut) this.sys('tutorial', () => this.tut!.tick(real));
+    else this.sys('marketMark', () => this.marketMark.update(real));
     if (this.cut) this.sys('cutscene', () => this.cut!.tick(real));
     if (!this.paused && !this.over) {
       const tS = perf.t();

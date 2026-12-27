@@ -6,6 +6,7 @@ import { tickConvoys } from './trade';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, STONE_GOAL, markS2Won, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { openFirstCityLands } from './s1lands';
+import { marketQuest, showMarketSpot } from './marketSpot';
 import { spawnForestBandits, spawnStoneBandits, campStanding } from './camp';
 import { tributeText } from './shrine';
 import { noticeDialog } from '../ui/dialog';
@@ -174,7 +175,7 @@ const S1_CORE = 0, S1_HELP = 1, S1_TRADE = 3;
 const S1_STAGES: Stage[] = [{
   title: _t('Цели миссии'),
   items: [
-    { id: 'market', text: _t('Постройте рынок'), when: s1m, check: g => has(g, 'market') },
+    { id: 'market', text: _t('Постройте рынок'), when: s1m, dyn: g => (marketQuest(g) ? _t('Постройте рынок на берегу — место отмечено золотым лучом') : _t('Постройте рынок')), check: g => has(g, 'market') },
     // s1Done: сохранения, где этап уже был пройден до появления этого задания, получают его выполненным
     { id: 'trader', text: _t('Наймите торговца на рынок'), when: s1m, check: g => !!g.flags.s1Done || staffed(g, 'market') },
     { id: 'prosper', text: _t('Постройте процветающий Град'), when: s1m, dyn: g => _t('Постройте процветающий Град (жителей: {0} из {1})', Math.min(S1_POP, g.stats.peakPop), S1_POP), check: g => g.stats.peakPop >= S1_POP },
@@ -474,7 +475,7 @@ export function marketIntroEvent(g: Game): GameEvent {
     options: [{
       label: _t('Принять всех, кто придёт'),
       sub: _t('Миссия: постройте рынок и наймите торговца, вырастите процветающий Град. Отдельное задание — помочь соседям справиться с разбойниками.'),
-      act: () => { g.flags.s1Mission = true; g.notify(_t('Новая миссия: «Процветающий Град»'), 'info', true); g.emit(); },
+      act: () => { g.flags.s1Mission = true; g.notify(_t('Новая миссия: «Процветающий Град»'), 'info', true); showMarketSpot(g, true); g.emit(); }, // камера подъезжает к берегу: там золотым лучом отмечено место рынка
     }],
   };
 }

@@ -13,6 +13,7 @@ import { _t } from '../i18n';
 import { HaulPanel } from './Haul';
 import { haulSpec } from '../game/haul';
 import { ancientShrine } from '../game/shrine';
+import { marketMarkAt } from '../game/marketSpot';
 import settlementArt from '../assets/hud/settlement-field.webp';
 import { CompassMark, HouseEmblem, IcFirGreen, IcHammer, IcHouse, IcLeaf, IcPeople, IcSwords } from './hudIcons';
 
@@ -107,6 +108,13 @@ export function Minimap({ g, compact }: { g: Game; compact?: boolean }) {
       const sx = MM_W / W, sy = MM_H / H;
       c.fillStyle = '#e6cf94';
       for (const b of g.buildings) { if (b.dead) continue; diamond(b.x * sx, b.z * sy, 2.6); }
+      const mk = marketMarkAt(g); // Первый Град: место рынка — пульсирующее золотое кольцо
+      if (mk) {
+        const k = 0.5 + 0.5 * Math.sin(now / 260), px = mk.x * sx, py = mk.z * sy;
+        c.save(); c.strokeStyle = `rgba(255,214,110,${0.5 + 0.45 * k})`; c.lineWidth = 1.6; c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 3;
+        c.beginPath(); c.arc(px, py, 4.4 + k * 2.4, 0, 7); c.stroke();
+        c.fillStyle = '#ffd66e'; diamond(px, py, 2.8); c.restore();
+      }
       for (const z of g.zones) { if (z.explored > 0.1 && z.owner === 0 && z.hostile > 0) { c.fillStyle = 'rgba(255,60,50,.9)'; c.beginPath(); c.arc(z.def.cx * sx, z.def.cz * sy, 3, 0, 7); c.fill(); } }
       const dot = (x: number, y: number, r: number, col: string) => { c.fillStyle = col; c.beginPath(); c.arc(x * sx, y * sy, r, 0, 7); c.fill(); };
       for (const u of g.units) {

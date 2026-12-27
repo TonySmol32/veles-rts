@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
 import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
 import { mapExitLocked, requestReturnToMap } from '../game/nav';
+import { marketQuest } from '../game/marketSpot';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
 import { CostRow, ResIcon, fmtRate, live, useGameSig, useObjOpen } from './common';
 import { Moon, SunMedium, ChevronDown, ChevronUp, RotateCw, Handshake, EyeOff, Globe2 } from 'lucide-react';
@@ -302,6 +303,7 @@ function PlacementBannerView({ g }: { g: Game }) {
         {g.input.placeMsg ? <span className="text-red-300 font-semibold">✖ {g.input.placeMsg}</span> : <span className="text-emerald-300 font-semibold">{_t('✔ Можно строить')}</span>}
         {(p.wall || p.gate) && g.input.wallInfo && <span className="text-amber-100/90">{g.input.wallInfo}</span>}
       </div>
+      {p.id === 'market' && marketQuest(g) && <div className="mt-0.5 text-[11px] font-semibold text-amber-300">{_t('✦ Рынок встанет только на золотую отметку на берегу — рядом с будущей торговой пристанью')}</div>}
       <div className="mt-0.5 flex items-center justify-center gap-2 text-[11px] text-slate-400">
         {p.wall || p.gate
           ? <span>{_t('ЛКМ по')} <b className="text-amber-200/90">{_t('золотой границе')}</b> — {p.wall ? _t('поставить звено · следующий клик до 5 звеньев от последнего достроит стену') : _t('поставить ворота (2 звена, заменят частокол)')}  {_t('· ПКМ / Esc — отмена')}</span>

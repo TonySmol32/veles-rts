@@ -123,7 +123,7 @@
   "Пасека": "Apiary",
   "Колоды с пчёлами. Мёд — ценный торговый товар. Нужны цветущие луга.": "Hives full of bees. Honey is a valuable trade good. Needs blooming meadows.",
   "Рынок": "Market",
-  "Торговцы приносят немного серебра. Здесь можно менять товары. Строится в любом месте района побережья (в песочнице — где угодно) и работает не только у воды. Только один на град.": "Traders bring in a little silver. Goods can be exchanged here. Can be built anywhere in a coastal district (anywhere in the sandbox) and works away from the water too. Only one per town.",
+  "Торговцы приносят немного серебра. Здесь можно менять товары. Строится на побережье (в Первом Граде — на золотой отметке рядом с будущей торговой пристанью, в песочнице — где угодно) и работает не только у воды. Только один на град.": "Traders bring in a little silver. Goods can be exchanged here. Can be built on the coast (in the First Town — on the golden mark next to the future trading pier; anywhere in the sandbox) and works away from the water too. Only one per town.",
   "Склад": "Warehouse",
   "+150 к вместимости запасов. Рабочие района сдают добычу сюда без потерь.": "+150 storage capacity. Workers in the district deliver their haul here without loss.",
   "Казармы": "Barracks",
@@ -1913,5 +1913,12 @@
   "Главное меню": "Main menu",
   "Начать на этой карте": "Start on this map",
   "↑↓ Выбор · Enter Открыть · Esc Назад": "↑↓ Select · Enter Open · Esc Back",
-  "Выйти на карту мира: деревня сохранится": "Go to the world map: the village will be saved"
+  "Выйти на карту мира: деревня сохранится": "Go to the world map: the village will be saved",
+  "Постройте рынок на берегу — место отмечено золотым лучом": "Build a market on the shore — the spot is marked with a golden beam",
+  "Рынок строится на золотой отметке на берегу — рядом с будущей торговой пристанью": "The market goes on the golden mark on the shore, next to the future trading pier",
+  "Здесь встанет торговая пристань — рынок стройте рядом": "The trading pier will stand here — build the market nearby",
+  "Это место отведено под рынок": "This spot is reserved for the market",
+  "В районе нет свободных мест ({0}) — одно оставлено под рынок": "No free spots in the district ({0}) — one is kept for the market",
+  "Место для рынка отмечено золотым лучом на берегу — рядом с будущей торговой пристанью": "The market's spot is marked with a golden beam on the shore, next to the future trading pier",
+  "✦ Рынок встанет только на золотую отметку на берегу — рядом с будущей торговой пристанью": "✦ The market can only go on the golden mark on the shore, next to the future trading pier"
 }

@@ -47,6 +47,14 @@ export function depositToPier(g: Game, r: Res, n: number): number {
 /* ------------------------------------------------------------ место стройки ------------------------------------------------------------ */
 /** Ищем место на берегу (район 0) у нашей ладьи: 4×5 клеток суши, западный край — у самой воды. Здание поворачивается лицом на запад (rot 3). */
 export function findPierSite(g: Game): { cx: number; cz: number; rot: number } | null {
+  // место выбирается один раз и запоминается (в сохранении): рынок Первого Града (marketSpot.ts) ставят рядом, но вне этого места
+  const saved = g.flags.pierPlan as { cx: number; cz: number; rot: number } | undefined;
+  if (saved && Number.isFinite(saved.cx) && Number.isFinite(saved.cz)) return saved;
+  const site = computePierSite(g);
+  if (site) g.flags.pierPlan = { ...site };
+  return site;
+}
+function computePierSite(g: Game): { cx: number; cz: number; rot: number } | null {
   const w = g.world, FW = 4, FH = 5;
   let best: { cx: number; cz: number } | null = null, bs = 1e9;
   const ok = (cx: number, cz: number, strictZone: boolean) => {
