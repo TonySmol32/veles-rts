@@ -1,0 +1,21 @@
+<!doctype html><body style="margin:0"><canvas id=c width=1200 height=600></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {extractKapishColumns, stoneMaterial} from '/public/_cols.js';
+const q=new URLSearchParams(location.search);const mode=q.get('m')||'stone';
+const r=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});
+const s=new THREE.Scene();s.background=new THREE.Color(0x778090);
+s.add(new THREE.HemisphereLight(0xffffff,0x555566,1.6));const d=new THREE.DirectionalLight(0xffffff,2.2);d.position.set(3,6,8);s.add(d);
+const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
+l.load('/public/models/kapish.glb',g=>{
+ const {cols,material}=extractKapishColumns(g.scene);
+ const H={value:1.2};
+ cols.forEach((c,i)=>{const m=new THREE.Mesh(c.geo,mode==='stone'?stoneMaterial(material,0xa9aea6,H):material);m.position.set((i-2)*0.7,0,0);m.rotation.y=+(q.get('ry')||0);s.add(m);});
+ window.info=cols.map(c=>[c.name,c.height,c.width,c.geo.index.count/3]);
+ const cam=new THREE.PerspectiveCamera(35,2,0.01,100);cam.position.set(0,0.7,+(q.get('z')||4.2));cam.lookAt(0,0.55,0);
+ r.render(s,cam);window.done=true;
+});
+</script></body>

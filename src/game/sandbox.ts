@@ -126,6 +126,7 @@ export function setupSandboxGrove(g: Game) {
   g.flags.shrineUnlocked = true;
   (g.world.specials.barrier as { visible: boolean }).visible = false;
   g.setShrineBlock(false);
+  g.world.shrineScene?.setOrb(true, true);
   g.flags.leshy = 'wary'; g.flags.leshyMet = true; g.flags.leshyDecided = true; g.flags.seen_leshy = true;
   g.recalcCaps();
 }

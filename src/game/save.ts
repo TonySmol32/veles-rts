@@ -291,7 +291,7 @@ export function applySave(g: Game, d: SaveData): void {
     const want = nm.get(n.id) ?? n.max; n.amt = want;
     n.group.scale.setScalar(1.2 * (0.45 + 0.55 * Math.max(0.25, want / n.max))); n.group.visible = want > 0;
   }
-  if (!MAPCFG.tutorial) { const open = !!g.flags.shrineUnlocked; (g.world.specials.barrier as any).visible = !open; g.setShrineBlock(!open); if (open) g.unsealShrine(); }
+  if (!MAPCFG.tutorial) { const open = !!g.flags.shrineUnlocked; (g.world.specials.barrier as any).visible = !open; g.setShrineBlock(!open); if (open) g.unsealShrine(); g.world.shrineScene?.setOrb(open, true); }
   if (MAPCFG.tutorial) for (const u of g.units) for (const k of ['hold', 'immortal', 'minHp', 'noKnock', 'noBar', 'engT', 'scripted']) delete u.flags[k]; // следы сценария обучения
   const ex = g.world.fog.explored; ex.fill(0);
   { let p = 0, v = 0; for (const run of d.fog) { if (v) ex.fill(1, p, p + run); p += run; v ^= 1; } }

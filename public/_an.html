@@ -1,0 +1,25 @@
+<!doctype html><body><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
+l.load('/public/models/kapish.glb',g=>{
+ let mesh;g.scene.traverse(o=>{if(o.isMesh)mesh=o});
+ mesh.updateWorldMatrix(true,false);
+ const geo=mesh.geometry, p=geo.attributes.position, idx=geo.index;
+ const v=new THREE.Vector3(); const pts=[];
+ for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);pts.push([v.x,v.y,v.z]);}
+ const N=44,x0=-1,x1=1,z0=-1,z1=1;const gr=[];for(let j=0;j<N;j++){gr.push(new Array(N).fill(-9));}
+ for(const [x,y,z] of pts){const i=Math.floor((x-x0)/(x1-x0)*N),j=Math.floor((z-z0)/(z1-z0)*N);if(i>=0&&i<N&&j>=0&&j<N&&y>gr[j][i])gr[j][i]=y;}
+ let s='';for(let j=0;j<N;j++){s+=gr[j].map(y=>y<-5?' .':(Math.round((y+0.75)*10)).toString().padStart(2,' ')).join('')+'\n';}
+ 
+ const C=0.05;const cm=new Map();for(const q of pts){const k=Math.floor(q[0]/C)+','+Math.floor(q[2]/C);let e=cm.get(k);if(!e){e={mn:9,mx:-9,x:0,z:0,n:0};cm.set(k,e);}e.mn=Math.min(e.mn,q[1]);e.mx=Math.max(e.mx,q[1]);e.x+=q[0];e.z+=q[2];e.n++;}
+ const tall=[...cm.entries()].filter(([k,e])=>e.mx>0.12&&e.mx-e.mn>0.45).map(([k,e])=>({x:e.x/e.n,z:e.z/e.n,mn:e.mn,mx:e.mx,k}));
+ // group
+ const grp=[];for(const t of tall){let f=grp.find(g=>Math.hypot(g.x-t.x,g.z-t.z)<0.13);if(!f){f={x:t.x,z:t.z,n:0,mx:-9,mn:9,sx:0,sz:0};grp.push(f);}f.n++;f.sx+=t.x;f.sz+=t.z;f.x=f.sx/f.n;f.z=f.sz/f.n;f.mx=Math.max(f.mx,t.mx);f.mn=Math.min(f.mn,t.mn);}
+ const cs=grp.map(g=>({x:+g.x.toFixed(3),z:+g.z.toFixed(3),n:g.n,mn:+g.mn.toFixed(3),mx:+g.mx.toFixed(3)}));
+ window.out={cs,s,count:p.count,tris:idx.count/3,attrs:Object.keys(geo.attributes),pn:geo.attributes.position.normalized,type:geo.attributes.position.array.constructor.name};
+ window.done=true;
+});
+</script></body>

@@ -19,6 +19,7 @@ import { Fog, fogU, installFogPatch, EAST_X1, EAST_X2, EXT_X, EXT_Z, EXT_W, OUT_
 import { setHeightField } from './look';
 import { RAIN_U } from './rain';
 import { Flora } from './flora';
+import { ShrineScene } from './shrineScene';
 import { PlantMask } from './plantmask';
 import { Trample, bendShader } from './trample';
 import { SnowTracks, TRACK_U } from './snowtracks';
@@ -147,6 +148,8 @@ export class World {
   props = new THREE.Group();
   specials: Record<string, THREE.Object3D> = {};
   anim: ((t: number) => void)[] = [];
+  /** древнее капище: тотемы, постамент и Шар духов (shrineScene.ts) */
+  shrineScene: ShrineScene | null = null;
   wisps: THREE.Mesh[] = [];
   ripples: THREE.Mesh[] = [];
   flats = MAPCFG.tutorial ? [{ x: 44, z: 56, r: 24, h: 0.75 }, { x: 88, z: 56, r: 27, h: 1.0 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 11, h: 1.1 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 7, h: 0.95 }] : [])] : [
@@ -1396,11 +1399,11 @@ export class World {
     // лагерь разбойников — целиком из public/models/razboi-camp.glb (camp.ts → spawnCamp), процедурных моделей здесь больше нет
     // капище
     { const g = new THREE.Group();
-      for (let i = 0; i < 9; i++) { const a = i * 6.28 / 9; const h = 2.4 + (i % 3) * 0.7 - (i === 4 ? 1.5 : 0); add(g, cylG(0.5, 0.58, h, 6), cm(0x8f9890), Math.cos(a) * 7, h / 2, Math.sin(a) * 7); if (i % 2) add(g, boxG(0.22, 0.6, 0.08), M.rune, Math.cos(a) * 6.45, h * 0.6, Math.sin(a) * 6.45, 0, -a + 1.57, 0); }
-      add(g, cylG(2.6, 3.0, 0.4, 9), cm(0x80898a), 0, 0.2, 0); add(g, boxG(2.2, 1.2, 1.2), cm(0x6a7476), 0, 1.0, 0); add(g, boxG(2.4, 0.2, 1.4), cm(0x8a9496), 0, 1.7, 0);
-      const orb = add(g, sphG(0.35, 1), M.rune, 0, 2.5, 0);
-      const ring = add(g, new THREE.TorusGeometry(1.2, 0.05, 4, 24), M.rune, 0, 2.5, 0, Math.PI / 2, 0, 0);
-      this.anim.push(t => { orb.position.y = 2.5 + Math.sin(t * 1.8) * 0.2; ring.rotation.z = t; });
+      // круг каменных тотемов (из модели «Капище»), ступенчатый постамент и Шар духов — см. shrineScene.ts
+      const SX = 146, SZ = 62, gy = this.heightAt(SX, SZ);
+      const sc = new ShrineScene(g, (dx, dz) => this.heightAt(SX + dx, SZ + dz) - gy);
+      sc.bindFog(this.fog, Math.floor(SZ / CS) * GW + Math.floor(SX / CS));
+      this.shrineScene = sc; this.anim.push(t => sc.update(t));
       const dome = new THREE.Mesh(new THREE.SphereGeometry(13, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
       g.add(dome); this.specials.barrier = dome;
       at(g, 146, 62); this.specials.shrine = g; }

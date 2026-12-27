@@ -3,7 +3,7 @@ import { BDEFS, DAY_LEN, MAPCFG, ZONES, type Cost } from './defs';
 import { liveOutlook } from './ecoSnapshot';
 import { neighbors, readVState, wipeStone } from './worldSim';
 import { tickConvoys } from './trade';
-import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, STONE_GOAL, readMap, settlementName, writeMap } from './mapState';
+import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, STONE_GOAL, markS2Won, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { openFirstCityLands } from './s1lands';
 import { spawnForestBandits, spawnStoneBandits, campStanding } from './camp';
@@ -143,7 +143,7 @@ const STAGES: Stage[] = [
   {
     title: _t('X. Древнее капище'),
     items: [
-      { id: 'volkhvHut', text: _t('Постройте Избу волхва'), when: g => !!g.flags.shrineTalk, check: g => has(g, 'volkhvhut') },
+      { id: 'volkhvHut', text: _t('Постройте Избу волхва и наймите волхва'), when: g => !!g.flags.shrineTalk, check: g => staffed(g, 'volkhvhut') },
       { id: 'takeShrine', text: _t('Захватите древнее капище'), when: g => !!g.flags.shrineOpen, check: g => g.zones[8]?.owner === 1 },
       { id: 'tribute', text: _t('Принесите дань древним богам: шкуры, мёд и серебро'), when: g => !!g.flags.tributeQuest, dyn: g => tributeText(g), check: g => !!g.flags.tributeDone },
     ],
@@ -1187,10 +1187,10 @@ function shrineFoundEvent(g: Game): GameEvent {
     text: _t('Слышь, люд честной, вести у меня! Разведчики наши ходили по дальним лесам, на восток от разбойничьего стана, — и нашли там древнее капище. Идолы стоят старые, мхом поросли, а на алтаре руны светятся… Место непростое, силой веет. Надобно его изучить, а без волхва тут не обойтись. Поставим Избу волхва!'),
     options: [{
       label: _t('Построим Избу волхва'),
-      sub: _t('Открыта постройка: Изба волхва. Когда она встанет — откроется путь к древнему капищу.'),
+      sub: _t('Открыта постройка: Изба волхва. Когда она встанет и в ней поселится волхв — откроется путь к древнему капищу.'),
       act: () => {
         g.flags.shrineTalk = true; unlockBuilding(g, 'volkhvhut');
-        g.notify(_t('Открыта постройка: Изба волхва'), 'good'); g.notify(_t('Новая цель: постройте Избу волхва'), 'info', true); g.emit();
+        g.notify(_t('Открыта постройка: Изба волхва'), 'good'); g.notify(_t('Новая цель: постройте Избу волхва и наймите волхва'), 'info', true); g.emit();
       },
     }],
   };
@@ -1199,20 +1199,24 @@ function shrineFoundEvent(g: Game): GameEvent {
 function shrineRoadEvent(g: Game): GameEvent {
   return {
     id: 'shrineRoad', title: _t('Путь к капищу'), icon: '✨', kind: 'mystic', who: 'volkhv',
-    text: _t('Духи откликнулись на мою избу: завеса над древним капищем спала, тропа открыта. Ступайте на восток, в самую глушь, и займите это место — пока им не завладел недобрый глаз. Войдите с почтением: земля там помнит богов.'),
+    text: _t('Духи откликнулись на мою избу: завеса над древним капищем спала, а над алтарём в глуши зажёгся Шар духов — я чувствую его свет даже отсюда. Тропа открыта. Ступайте на восток и займите это место, пока им не завладел недобрый глаз. Войдите с почтением: земля там помнит богов.'),
     options: [{
       label: _t('Идём к капищу'),
-      act: () => { g.notify(_t('Новая цель: захватите древнее капище'), 'info', true); g.centerOn(146, 62); g.emit(); },
+      act: () => {
+        g.notify(_t('Новая цель: захватите древнее капище'), 'info', true); g.centerOn(146, 62);
+        window.setTimeout(() => g.world.shrineScene?.setOrb(true), 700); // камера успевает дойти — шар загорается на глазах
+        g.emit();
+      },
     }],
   };
 }
 function tributeDoneEvent(g: Game): GameEvent {
   return {
     id: 'tributeDone', title: _t('Дань принесена'), icon: '🌟', kind: 'mystic', who: 'volkhv',
-    text: _t('Боги приняли дары! Слышите, как гудит земля под ногами? Древняя сила пробуждается… Но это лишь начало: долгая дорога ещё впереди, и вести о ней придут в свой черёд.'),
+    text: _t('Боги приняли дары! Слышите, как гудит земля под ногами? Шар засиял ярче — духи подтвердили своё слово: ответы ждут нас на Белом Хребте. На карте земель открылись новые пути, а в горах появился знак, к которому нам идти. Но дорога будет трудной, и вести о ней придут в свой черёд.'),
     options: [{
       label: _t('Слава древним богам!'), sub: _t('+30 духа.'),
-      act: () => { g.addRes('spirit', 30, undefined, undefined, 'event'); g.notify(_t('Дань древним богам принесена'), 'good', true); g.emit(); },
+      act: () => { g.addRes('spirit', 30, undefined, undefined, 'event'); g.notify(_t('Дань древним богам принесена'), 'good', true); g.notify(_t('На карте земель открылись новые пути и Белый Хребет'), 'good', true); g.emit(); },
     }],
   };
 }
@@ -1241,8 +1245,8 @@ function updateChapter3(g: Game, talking: boolean, scene: boolean): boolean {
   // 5. разведчики нашли древнее капище
   if (f.campCut && !f.shrineAsked && free) { f.shrineAsked = true; pushEvent(g, shrineFoundEvent(g)); }
   // 6. изба волхва построена: завеса спадает, путь открыт, место разведано
-  if (f.shrineTalk && !f.shrineOpen && has(g, 'volkhvhut') && !talking) {
-    f.shrineOpen = true; f.shrineUnlocked = true;
+  if (f.shrineTalk && !f.shrineOpen && staffed(g, 'volkhvhut') && !talking) { // мало построить избу — в ней должен поселиться нанятый волхв
+    f.shrineOpen = true; f.shrineUnlocked = true; f.shrineOrb = true;
     g.unsealShrine(); g.revealZone(8); openStoryZone(g, 6);
     pushEvent(g, shrineRoadEvent(g));
   }
@@ -1252,6 +1256,10 @@ function updateChapter3(g: Game, talking: boolean, scene: boolean): boolean {
     if (f._shrT >= 2) { f._shrT = 0; g.cut = new Cutscene(g); void g.cut.playShrine(); return true; }
   } else f._shrT = 0;
   // 8. дань принесена
-  if (f.tributeDone && !f.tributeTalk && free) { f.tributeTalk = true; pushEvent(g, tributeDoneEvent(g)); }
+  if (f.tributeDone && !f.tributeTalk && free) {
+    f.tributeTalk = true; pushEvent(g, tributeDoneEvent(g));
+    // дань принесена: на карте мира открываются два новых пути (с заглушками для продолжения) и Белый Хребет — цель, о которой говорили духи
+    if (g.sid === 's2') markS2Won();
+  }
   return false;
 }

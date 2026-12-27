@@ -1,0 +1,21 @@
+<!doctype html><html><body style="margin:0;background:#556"><canvas id=c width=900 height=700></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+const q=new URLSearchParams(location.search);
+const r=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});
+const s=new THREE.Scene();s.background=new THREE.Color(0x667088);
+s.add(new THREE.HemisphereLight(0xffffff,0x444455,1.5));const d=new THREE.DirectionalLight(0xffffff,2);d.position.set(5,10,7);s.add(d);
+const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
+l.load(q.get('f'),g=>{
+ s.add(g.scene);
+ const box=new THREE.Box3().setFromObject(g.scene);const sz=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3());
+ window.info={size:sz.toArray(),center:c.toArray(),min:box.min.toArray()};
+ const cam=new THREE.PerspectiveCamera(40,900/700,0.01,1000);
+ const R=Math.max(sz.x,sz.y,sz.z)*1.8;const az=+q.get('az')||0.6, el=+(q.get('el')||0.5);
+ cam.position.set(c.x+Math.sin(az)*Math.cos(el)*R,c.y+Math.sin(el)*R,c.z+Math.cos(az)*Math.cos(el)*R);cam.lookAt(c);
+ r.render(s,cam);window.done=true;
+});
+</script></body></html>
