@@ -486,7 +486,7 @@ export class Input {
     }
     const b = this.pickBuilding(sx, sy);
     if (b) {
-      if (!b.done && vill.length) {
+      if (!b.done && b.type !== 'tradepier' && vill.length) {
         vill.forEach(u => { if (u.job) { g.unassign(u); } u.order = { type: 'build', target: b }; u.path = []; if (!b.builders.includes(u)) b.builders.push(u); });
         sold.forEach(u => orderMove(g, u, b.door.x + Math.random() * 3, b.door.z + 1));
         this.pulse(b.x, b.z, 0xffd24a); sfx.onCommand(vill, 'build'); return;

@@ -125,7 +125,7 @@ function metaOf(g: Game, id: string): SaveMeta {
 export function snapshot(g: Game): SaveData {
   const units: UnitSave[] = [];
   for (const u of g.units) {
-    if (u.dead) continue;
+    if (u.dead || u.flags.guest) continue; // гости града (harbor.ts) в сохранение не идут
     units.push({
       id: u.id, kind: u.kind, team: u.team, x: u.x, z: u.z, rot: u.rot, hp: u.hp, maxHp: u.maxHp, female: u.female, name: u.name, seed: u.seed, prof: u.prof,
       job: u.job && !u.job.dead ? u.job.id : null, path: u.path.map(p => [p.x, p.z] as [number, number]), pi: u.pi,

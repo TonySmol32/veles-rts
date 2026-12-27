@@ -17,7 +17,7 @@
      5. leaveSettlement(): обозы в пути во время долгого пребывания игрока в поселении стоят на месте — двигаются только по «Концу года».
    ===================================================================== */
 import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
-import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, readMap, writeMap, yearOf, type MapState } from './mapState';
+import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, STONE_GOAL, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
 import { closeJournal } from './journal';
 import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSeg, type VillageSnap, type WorldReport } from './worldTypes';
@@ -583,6 +583,10 @@ function pickupAt(run: Run, c: Convoy, t: number): boolean {
 
 /** Что сделать после доставки груза (одинаково для карты и для игры): серебро соседнему граду — задача первого города */
 export function afterDelivery(c: Pick<Convoy, 'to'>, got: Partial<Record<Res, number>>, at: number): void {
+  if (c.to === 's1' && (got.stone ?? 0) > 0) {
+    const m1 = readMap(), st = (m1.stoneSent ?? 0) + (got.stone ?? 0);
+    writeMap(st >= STONE_GOAL && !m1.stoneDone ? { stoneSent: st, stoneDone: true } : { stoneSent: st });
+  }
   if (c.to === 's2' && (got.silver ?? 0) > 0) {
     const m0 = readMap(), sent = (m0.silverSent ?? 0) + (got.silver ?? 0);
     const done = !m0.helped && sent >= SILVER_AID;

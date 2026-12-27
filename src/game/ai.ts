@@ -12,6 +12,7 @@ import { canTorch, TORCH_RANGE } from './burn';
 import { towerArcherAI } from './camp';
 import { opt } from './perf';
 import type { Unit as UnitT } from './entities';
+import { guestAI } from './guests';
 import { _t } from '../i18n';
 
 const rnd = Math.random;
@@ -42,7 +43,7 @@ export function moveTo(g: Game, u: Unit, x: number, z: number) {
 }
 export function orderAttack(g: Game, u: Unit, t: Unit | Building) { u.order = { type: 'attack', target: t }; u.target = t; u.path = []; u.flags.building = false; void g; }
 
-function stepMove(g: Game, u: Unit, dt: number): boolean {
+export function stepMove(g: Game, u: Unit, dt: number): boolean {
   if (u.pi >= u.path.length) { u.path = []; return false; }
   const p = u.path[u.pi];
   const dx = p.x - u.x, dz = p.z - u.z, d = Math.hypot(dx, dz);
@@ -236,6 +237,7 @@ export function updateUnit(g: Game, u: Unit, dt: number) {
   if (u.flags.hold && u.team === 'player') { u.state = 'idle'; u.path = []; return; } // «замри»: заставки обучения — войска и жители стоят там, где стояли
   if (u.team === 'player') { if (u.kind === 'villager') villagerAI(g, u, dt); else soldierAI(g, u, dt); }
   else if (u.team === 'enemy') { if (u.kind === 'totem') { u.state = 'idle'; return; } if (u.flags.scripted) { if (u.path.length) { const m = stepMove(g, u, dt); u.state = m ? 'walk' : 'idle'; } else u.state = (u.flags.scriptState as string | undefined) ?? 'idle'; } else enemyAI(g, u, dt); } // scripted — «постановочные» разбойники обучения: идут по пути и никого не трогают, пока идёт заставка // тотем разбойников только стоит
+  else if (u.flags.guest) guestAI(g, u, dt);
   else wildAI(g, u, dt);
   if (u.cb.phase === 'swing' && u.state !== 'attack') cancelSwing(u); // серия прервана (цель сменилась, приказ отдан) — возвращаемся в стойку
   // расталкивание
@@ -387,7 +389,7 @@ function villagerAI(g: Game, u: Unit, dt: number) {
     if (rb) { u.order = { type: 'repair', target: rb }; return; }
     let best: Building | null = null, bd = 80 * 80;
     for (const b of g.buildings) {
-      if (b.done || b.dead || b.builders.length >= 3) continue;
+      if (b.done || b.dead || b.type === 'tradepier' || b.builders.length >= 3) continue;
       if (g.zones[b.zone].owner !== 1) continue;
       const d = (b.x - u.x) ** 2 + (b.z - u.z) ** 2; if (d < bd) { bd = d; best = b; }
     }
@@ -566,7 +568,7 @@ function finishGather(g: Game, u: Unit, b: Building) {
     }
     case 'pier': sendBack('food', Math.max(1, Math.round(5 * prodMul(g, b, 'fish')))); return;
     case 'craft': g.addRes('tools', 1, u.x, u.z, 'craft'); u.ws = 'seek'; return;
-    case 'market': g.addRes('silver', Math.max(1, Math.round(0.9 * prodMul(g, b, 'other'))), u.x, u.z, 'market'); u.ws = 'seek'; return; // было 3, потом 2 (1.5), теперь 1 серебро за сделку: рынок приносил слишком много
+    case 'market': g.addRes('silver', Math.max(1, Math.round(0.9 * prodMul(g, b, 'other') * (g.flags.pierBuilt ? 3 : 1))), u.x, u.z, 'market'); u.ws = 'seek'; return; // было 3, потом 2 (1.5), теперь 1 серебро за сделку: рынок приносил слишком много
     case 'idol': case 'shrine': case 'volkhvhut': {
       const base = b.type === 'shrine' ? 2.4 : b.type === 'idol' ? 1.2 : 1.6;
       g.addRes('spirit', Math.max(1, Math.round(base * prodMul(g, b, 'other') * ZONES[b.zone].magic * (g.techs.has('respect') ? 1.4 : 1))), u.x, u.z, b.type);

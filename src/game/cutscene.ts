@@ -4,6 +4,10 @@ import { face, orderMove } from './ai';
 import { dist } from './util';
 import { CS } from './world';
 import { tryAttack, die } from '../combat/combat';
+import * as THREE from 'three';
+import { noticeDialog } from '../ui/dialog';
+import { GUEST_KINDS, guestQueue, retireGuest, spawnGuest } from './guests';
+import { findPierSite, makeShip, pierBuilding, poseShip, sailPose, shipToWorld, startPierSite, SHIP_DECK_Y, type Demolished } from './harbor';
 import { _t } from '../i18n';
 
 /* =====================================================================
@@ -21,7 +25,7 @@ import { _t } from '../i18n';
    выключено (save.ts): записывать посреди постановки нечего, а после загрузки сцена просто проиграется заново.
    ===================================================================== */
 
-export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant' | 'druzhinnik' | 'soldier';
+export type CutWho = 'bandit' | 'ataman' | 'beekeeper' | 'peasant' | 'druzhinnik' | 'soldier' | 'merchant' | 'traveler' | 'traveler2' | 'fisher';
 export interface CutDlg { who: CutWho; name: string; text: string; i: number; n: number; female: boolean; live: boolean }
 interface Line { who: CutWho; text: string; live?: boolean }
 interface P2 { x: number; z: number }
@@ -70,6 +74,14 @@ export class Cutscene {
   private throws: { u: Unit; t: number; threw: boolean }[] = [];
   private dolly: { from: number; to: number; t: number; dur: number } | null = null;
   private saved = { speed: 1, td: 30, tp: 0.78, ty: 0.55 };
+  /** сцена «Ладья с гостями»: кто говорит (торговец, путники, рыбак), ладья, гости, за кем едет камера */
+  private cast: Partial<Record<CutWho, Unit>> = {};
+  private shipV: THREE.Group | null = null;
+  private plankC: THREE.Mesh | null = null;
+  private guestsC: Unit[] = [];
+  private shipAnim: { from: P2; to: P2; yaw: number; t: number; dur: number } | null = null;
+  private shipAt: { x: number; z: number; yaw: number } | null = null;
+  private follow: Unit | null = null;
 
   constructor(g: Game) { this.g = g; }
 
@@ -171,7 +183,7 @@ export class Cutscene {
   private async say(lines: Line[]) {
     const g = this.g;
     for (let i = 0; i < lines.length && !this.skipped; i++) {
-      const l = lines[i], k = l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' || l.who === 'druzhinnik' || l.who === 'soldier' ? this.speaker : l.who === 'ataman' ? this.lead : l.who === 'bandit' && this.runner ? this.runner : null;
+      const l = lines[i], k = this.cast[l.who] ?? (l.who === 'beekeeper' ? this.keeper : l.who === 'peasant' || l.who === 'druzhinnik' || l.who === 'soldier' ? this.speaker : l.who === 'ataman' ? this.lead : l.who === 'bandit' && this.runner ? this.runner : null);
       this.dlg = { who: l.who, name: k?.name ?? '', text: l.text, i, n: lines.length, female: !!k?.female, live: !!l.live };
       if (l.live) { g.paused = false; this.liveEnd = this.clock + 3.8; } else { g.paused = true; this.liveEnd = 0; }
       g.emit();
@@ -201,6 +213,7 @@ export class Cutscene {
       if (t.t >= 0.65 && !t.threw) { t.threw = true; if (!ap.burning) g.burn.throwTorch(t.u, ap); }
       if (t.t >= 1.3) { t.u.flags.scriptAlt = null; t.u.flags.scriptState = null; }
     }
+    this.tickTrade(real);
     this.watchGoals(real);
     // сцена «Дань»: атаман бьёт крестьянина (боевая система: настоящий замах и отлёт)
     const sp = this.speaker;
@@ -268,6 +281,171 @@ export class Cutscene {
     this.bandits.forEach(u => { u.flags.scriptAlt = null; u.flags.scriptState = null; u.flags.bld = false; this.goTo(u, pl.spawn); });
     await this.say([{ who: 'bandit', text: _t('Мы ещё воротимся…'), live: true }]);
     await this.until(() => this.bandits.every(u => dist(u.x, u.z, ap.x, ap.z) > 15), 9);
+  }
+
+  /* ===================================================================== сцена «Ладья с гостями» ===== */
+  private tickTrade(real: number) {
+    const g = this.g;
+    if (this.shipV) {
+      const a = this.shipAnim;
+      if (a) {
+        a.t += real / a.dur; const p = sailPose(a.from, a.to, a.yaw, Math.min(1, a.t));
+        poseShip(this.shipV, p.x, p.z, p.yaw, this.clock); this.shipAt = p;
+        if (a.t >= 1) this.shipAnim = null;
+      } else if (this.shipAt) poseShip(this.shipV, this.shipAt.x, this.shipAt.z, this.shipAt.yaw, this.clock, true);
+    }
+    const f = this.follow;
+    if (f && !f.dead && !f.flags.cutHidden) { const k = Math.min(1, real * 2.2); g.cam.tx += (f.x - g.cam.tx) * k; g.cam.tz += (f.z - g.cam.tz) * k; }
+  }
+
+  async playTradeShip() {
+    if (this.active) return;
+    this.active = true;
+    try { await this.scriptTrade(); } catch (e) { console.error('кат-сцена прервана ошибкой', e); } finally { this.finishTrade(); }
+  }
+
+  private async scriptTrade() {
+    const g = this.g, w = g.world;
+    const market = g.buildings.find(b => b.type === 'market' && b.done && !b.dead) ?? null;
+    this.begin();
+    await this.wait(0.15);
+    await this.fadeTo(1, 1800);
+    // ---- место: берег напротив будущей стройки (рядом с нашей ладьёй) ----
+    const site = findPierSite(g);
+    const rowZ = site ? (site.cz + 2.5) * CS : (market?.z ?? 58);
+    let shoreX = 26; for (let x = 2; x < 90; x += 0.5) if (w.heightAt(x, rowZ) > 0.3) { shoreX = x; break; }
+    let deepX = shoreX - 4; for (let x = shoreX; x > 3; x -= 0.5) if (w.heightAt(x, rowZ) < -0.45) { deepX = x; break; }
+    const dockX = Math.max(4, deepX - 1.2), yaw = -Math.PI / 2;
+    const dock = { x: dockX, z: rowZ };
+    const ship = this.shipV = makeShip(0);
+    const from = { x: Math.max(-8, dockX - 22), z: rowZ - 26 };
+    const p0 = sailPose(from, dock, yaw, 0); poseShip(ship, p0.x, p0.z, p0.yaw, 0); this.shipAt = p0;
+    g.scene.add(ship);
+    // сходни на берег
+    const pa = shipToWorld(dockX, rowZ, yaw, 0, -1.25), land = { x: shoreX + 0.9, z: rowZ };
+    const ly = Math.max(0.3, w.heightAt(land.x, land.z));
+    {
+      const dx = land.x - pa.x, dz = land.z - pa.z, d = Math.hypot(dx, dz);
+      const pl = this.plankC = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, d), new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.9 }));
+      pl.position.set((pa.x + land.x) / 2, (SHIP_DECK_Y + ly) / 2 - 0.02, (pa.z + land.z) / 2); pl.rotation.y = Math.atan2(dx, dz); pl.rotation.x = -Math.atan2(ly - SHIP_DECK_Y, d) * 0.9; pl.castShadow = true; pl.visible = false;
+      g.scene.add(pl);
+    }
+    g.fogExtra = [{ x: shoreX, z: rowZ, r: 34 }, ...(market ? [{ x: market.x, z: market.z, r: 24 }] : [])];
+    g.updateFog(true);
+    g.cam.tx = shoreX - 2; g.cam.tz = rowZ - 3; g.cam.ty = this.saved.ty; g.cam.td = 26; g.cam.tp = 0.62; g.snapCamera(); g.emit();
+    await this.wait(0.8);
+    await this.fadeTo(0, 1600);
+    await this.wait(0.6);
+    // ---- ладья причаливает ----
+    this.shipAnim = { from, to: dock, yaw, t: 0, dur: 10 };
+    await this.until(() => !this.shipAnim, 16);
+    this.shipAnim = null; this.shipAt = { x: dockX, z: rowZ, yaw };
+    if (this.plankC) this.plankC.visible = true;
+    await this.wait(this.skipped ? 0 : 0.8);
+    // ---- гости сходят на берег ----
+    const kinds = [GUEST_KINDS[0], ...GUEST_KINDS.slice(1).sort(() => Math.random() - 0.5).slice(0, 3)];
+    const door = market ? market.door : { x: shoreX + 14, z: rowZ };
+    kinds.forEach((k, i) => {
+      const lp = shipToWorld(dockX, rowZ, yaw, -2.6 + i * 1.7, 0.1);
+      const u = spawnGuest(g, k, lp.x, lp.z, SHIP_DECK_Y); this.guestsC.push(u);
+      const q = guestQueue(u), edge = shipToWorld(dockX, rowZ, yaw, 0, -1.25);
+      q.push({ k: 'wait', t: i * 1.5 + 0.3 }, { k: 'free', x: edge.x, z: edge.z, y: SHIP_DECK_Y }, { k: 'free', x: land.x, z: land.z + (i - 1.5) * 0.7, y: ly },
+        { k: 'go', x: door.x + (i - 1.5) * 1.6, z: door.z + 1.5 + (i % 2) * 0.9 });
+    });
+    this.cast.merchant = this.guestsC[0]; this.cast.traveler = this.guestsC[1]; this.cast.traveler2 = this.guestsC[2];
+    this.follow = this.guestsC[0];
+    g.cam.td = 22;
+    // идут от ладьи к рынку (камера едет за торговцем); если дорога долгая — переносим
+    await this.until(() => this.guestsC.every(u => guestQueue(u).length <= 1) && Math.hypot(this.guestsC[0].x - door.x, this.guestsC[0].z - door.z) < 9, 22);
+    await this.fadeTo(1, 900);
+    this.follow = null;
+    // ---- кадр у рынка: торговец нахваливает товар ----
+    const ring = [{ a: 0.0, r: 1.8 }, { a: -0.9, r: 3.0 }, { a: 0.9, r: 3.0 }, { a: 2.2, r: 3.4 }];
+    this.guestsC.forEach((u, i) => {
+      const gq = guestQueue(u); gq.length = 0; u.flags.gS = false; u.flags.cutHidden = false; u.group.visible = true;
+      const p = this.spot(dir(door, 1.57 + ring[i].a, ring[i].r + 1.2));
+      this.put(u, p); u.state = 'idle'; u.flags.hold = true;
+    });
+    const mer = this.guestsC[0];
+    for (const u of this.guestsC.slice(1)) { const a = Math.atan2(mer.x - u.x, mer.z - u.z); u.rot = a; u.pr = u.rr = a; }
+    { const a = Math.atan2(this.guestsC[1].x - mer.x, this.guestsC[1].z - mer.z); mer.rot = a; mer.pr = mer.rr = a; }
+    if (this.plankC) this.plankC.visible = false;
+    g.scene.remove(ship); this.shipV = null; this.shipAt = null;
+    g.fogExtra = [{ x: door.x, z: door.z, r: 26 }]; g.updateFog(true);
+    g.cam.tx = door.x; g.cam.tz = door.z + 1; g.cam.td = 17; g.cam.tp = 0.58; g.snapCamera(); g.emit();
+    await this.wait(0.6);
+    await this.fadeTo(0, 1200);
+    await this.wait(0.5);
+    this.dolly = { from: 17, to: 14.5, t: 0, dur: 50 };
+    await this.say([
+      { who: 'merchant', text: _t('Эй, честной народ! Подходи, не робей! Меха соболиные, ткани узорные, соль да пряности заморские, янтарь, что солнышко, бусы цветные — всё для вас, всё по доброй цене!') },
+      { who: 'merchant', text: _t('Вот так рынок — загляденье! Берите, пока не разобрали: такого товара в Велесе днём с огнём не сыщешь!') },
+      { who: 'traveler', text: _t('Ох, и намучились мы, пока до вас добрались! Берег у вас мелкий да каменистый — ладью едва к песку пристроили, чуть днище не пропороли.') },
+      { who: 'traveler2', text: _t('И не говори. Мешки на руках таскали, по шатким сходням бегали. Подплыть сюда — одно мучение: ни причала, ни пристани!') },
+      { who: 'traveler', text: _t('Град у вас славный, торговый, а добраться до него трудно. Попомните: кто построит пристань — к тому весь Велес поплывёт.') },
+      { who: 'merchant', text: _t('Правду люди говорят! Будь у вас настоящая торговая пристань — я бы сюда каждую седмицу ладьи гнал со всем заморским товаром.') },
+      { who: 'merchant', text: _t('Слушай, хозяин града: построй торговую пристань! Дело не дешёвое: двести железа, шестьсот дерева да триста камня. Зато купцы со всего моря потянутся, серебро рекой польётся, а казна вместит куда больше.') },
+    ]);
+    // ---- стройка на берегу: снос старого, жалоба рыбака ----
+    await this.fadeTo(1, 1100);
+    for (const u of this.guestsC.slice(1)) retireGuest(g, u);
+    this.guestsC = [mer];
+    const res = startPierSite(g);
+    const b = res.b;
+    let fisher: Unit | null = null; const lost: Demolished | undefined = res.removed.find(r => r.type === 'pier') ?? res.removed[0];
+    if (b) {
+      const front = dir({ x: b.x, z: b.z }, 0, b.w * CS / 2 + 2.2);
+      const p = this.spot(front); this.put(mer, p); mer.state = 'idle';
+      if (lost) {
+        fisher = lost.worker && !lost.worker.dead ? lost.worker : g.units.find(u => !u.dead && u.team === 'player' && u.kind === 'villager' && !u.female) ?? null;
+        if (fisher) { const q = this.spot(dir(p, 2.4, 2.0)); this.put(fisher, q); fisher.state = 'idle'; fisher.flags.hold = true; fisher.flags.fleeing = false; fisher.fleeT = 0; this.cast.fisher = fisher; const a = Math.atan2(mer.x - fisher.x, mer.z - fisher.z); fisher.rot = a; fisher.pr = fisher.rr = a; const a2 = Math.atan2(fisher.x - mer.x, fisher.z - mer.z); mer.rot = a2; mer.pr = mer.rr = a2; }
+      }
+      g.fogExtra = [{ x: b.x, z: b.z, r: 30 }]; g.updateFog(true);
+      g.cam.tx = b.x + 1; g.cam.tz = b.z; g.cam.td = 24; g.cam.tp = 0.6; g.snapCamera();
+    }
+    g.emit();
+    await this.wait(0.7);
+    await this.fadeTo(0, 1400);
+    await this.wait(0.6);
+    this.dolly = { from: 24, to: 21, t: 0, dur: 40 };
+    const lines: Line[] = [];
+    if (fisher && lost) {
+      lines.push({ who: 'fisher', text: _t('Постой, постой! Что же это деется? Избу мою рыбацкую снесли! Всю жизнь тут сети чинил, кормился с моря — а теперь без угла и без дела остался!') });
+      lines.push({ who: 'merchant', text: _t('Не горюй, добрый человек. Дело это нужное: пристань всему граду богатство принесёт, а там и для тебя работа найдётся — не одна лодка у причала будет.') });
+    }
+    lines.push({ who: 'merchant', text: _t('Видишь, хозяин, уже и место расчистили. Свозите на стройку железо, дерево и камень — и вырастет здесь пристань на загляденье. Дело за вами!') });
+    await this.say(lines);
+  }
+
+  /** итог сцены «Ладья с гостями»: стройка стоит, гости и ладьи нет, открыт квест «Торговая пристань», управление у игрока */
+  private finishTrade() {
+    const g = this.g;
+    let site: Building | null = null;
+    try {
+      for (const u of this.guestsC) retireGuest(g, u);
+      this.guestsC = []; this.cast = {};
+      if (this.shipV) { g.scene.remove(this.shipV); this.shipV = null; }
+      if (this.plankC) { g.scene.remove(this.plankC); this.plankC.geometry.dispose(); this.plankC = null; }
+      this.shipAnim = null; this.shipAt = null; this.follow = null;
+      g.fogExtra = [];
+      site = pierBuilding(g) ?? startPierSite(g).b;
+      g.flags.pierQuest = true; g.flags.tradeCut = true;
+      this.showArmy();
+      for (const u of g.units) if (u.team === 'player') u.flags.hold = false;
+      g.speed = this.saved.speed; g.paused = false;
+      const c = g.cam; c.td = this.saved.td; c.tp = this.saved.tp; c.ty = this.saved.ty;
+      if (site) g.centerOn(site.x, site.z);
+      g.notify(_t('Новый квест: «Торговая пристань»'), 'info', true);
+    } catch (e) { console.error('кат-сцена: сбой при завершении', e); }
+    this.waiters = []; this.advanceCb = null; this.dolly = null;
+    this.cine = false; this.active = false; this.dlg = null; this.fade = 0; this.fadeMs = 400;
+    g.cut = null;
+    g.emit();
+    const was = g.paused; g.paused = true; g.emit();
+    void noticeDialog(
+      _t('Торговая пристань'),
+      _t('На берегу, у вашей ладьи, расчищена большая стройка. Торговая пристань — уникальное здание, и строится оно не обычными строителями: ресурсы на неё нужно свозить самим. Нужно: 200 железа, 600 дерева и 300 камня. Щёлкните по стройке — в её окне нажимайте «Довезти»: ресурсы спишутся с вашего склада. Не хватает — добывайте, покупайте на рынке или просите у соседних градов обозом (вкладка «Дипломатия»). Как только привезёте всё, пристань будет готова: рынок станет приносить втрое больше серебра, казна вместит больше, а к пирсу начнут причаливать ладьи с гостями.'),
+    ).then(() => { if (!g.events.some(e => e.who)) g.paused = was; g.emit(); });
   }
 
   /* ===================================================================== сцена «Дань» ===== */

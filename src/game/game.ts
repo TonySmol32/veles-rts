@@ -45,6 +45,7 @@ import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
 import { perf, S, opt } from './perf';
 import { SpatialHash } from './spatial';
 import { reportGameError } from './errors';
+import { siteTick, updateHarbor } from './harbor';
 import { _t } from '../i18n';
 
 /** Фиксированный шаг симуляции: 30 Гц (в игровых секундах). Отрисовка идёт с частотой монитора, положения юнитов интерполируются между шагами. */
@@ -713,7 +714,7 @@ export class Game {
     this.cap.food = base; this.cap.wood = base; this.cap.stone = base; this.cap.iron = base;
     this.cap.honey = 60 + base * 0.2; this.cap.fur = 60 + base * 0.2; this.cap.tools = 40 + base * 0.1;
     this.cap.spirit = 40 + spirit + (this.techs.has('ancestors') ? 40 : 0);
-    this.cap.silver = 999;
+    this.cap.silver = 999 + (this.flags.pierBuilt ? 2500 : 0); // Торговая пристань: казна вмещает больше
     this.housing = housing + (this.tut ? 12 : 0); // в обучении жилья хватает (избы не нужны)
   }
   floatText(x: number, z: number, text: string, color: string, res?: string) {
@@ -1053,6 +1054,7 @@ export class Game {
     if (b.dead) return;
     b.animScaffold(dt);
     if (b.builders.length) b.builders = b.builders.filter(u => !u.dead && u.order.target === b); // пустой список не пересоздаём на каждом шаге
+    if (!b.done && b.type === 'tradepier') { siteTick(this, b); b.bar.visible = true; setBar(b.bar, b.progress, 'prog'); return; } // стройка вручную: прогресс — доля привезённых ресурсов
     if (!b.done) {
       const active = b.builders.filter(u => u.flags.building).length;
       if (active > 0) {
@@ -1620,6 +1622,7 @@ export class Game {
     this.fogT -= dt;
     if (this.fogT <= 0) { this.fogT = 0.35; this.sys('fog', () => this.updateFog()); }
     this.sys('story', () => updateStory(this, dt));
+    this.sys('harbor', () => updateHarbor(this, dt)); // Торговая пристань: стройка и гости (harbor.ts)
     this.sys('warehouse', () => checkWarehouse(this)); // идёт и в «Первом Граде» (там updateStory не работает: сценария нет)
     this.invT -= dt; if (this.invT <= 0) { this.invT = 0.4; this.sys('alarm', () => this.updateInvaders()); }
     perf.add(S.World, tW);

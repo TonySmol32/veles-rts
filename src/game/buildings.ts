@@ -458,6 +458,7 @@ const GLB_FILE: Record<string, string> = {
   // ограда на границах районов (public/models/chastokol.glb, vorota.glb)
   palisade: 'chastokol', gate: 'vorota',
   // лагерь разбойников: один GLB, разрезанный на узлы (см. campPiece)
+  tradepier: 'rinok',
   campTowerL: 'razboi-camp', campTowerR: 'razboi-camp', campTentA: 'razboi-camp', campTentB: 'razboi-camp', campFire: 'razboi-camp', campTable: 'razboi-camp', campCrates: 'razboi-camp', campProps: 'razboi-camp',
 };
 const CAMP_NODE: Record<string, string> = { campTowerL: 'towerL', campTowerR: 'towerR', campTentA: 'tentA', campTentB: 'tentB', campFire: 'fire', campTable: 'table', campCrates: 'crates', campProps: 'props' };
@@ -657,7 +658,80 @@ function addShadowTwins(root: THREE.Object3D) {
   }
 }
 
+
+/* ---------- Торговая пристань (сюжет «Торговый Град») ----------
+   Уникальное здание, собранное из готовых моделей: Рынок (rinok.glb), Усадьба (usad.glb) и две палатки из лагеря разбойников (razboi-camp.glb);
+   к ним дорисованы пристань, уходящая в воду, причальные тумбы, ящики, бочки, кран и фонари.
+   Система координат: «лицо» (+Z) смотрит в море, пристань идёт от берега по +Z. Здание ставится с поворотом 3 — лицом на запад (в море). */
+function gltfFit(file: string, maxDim: number, node?: string): G | null {
+  const gl = gltfOf(file); if (!gl) return null;
+  const root0 = node ? gl.scene.getObjectByName(node) : gl.scene; if (!root0) return null;
+  const src = root0.clone(true); src.position.set(0, 0, 0);
+  const box = new THREE.Box3().setFromObject(src);
+  const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+  const k = maxDim / Math.max(size.x, size.z, 0.001);
+  const inner = new THREE.Group(); inner.add(src); src.position.set(-ctr.x, -box.min.y, -ctr.z); inner.scale.setScalar(k);
+  const out = new THREE.Group(); out.add(inner);
+  out.traverse(o => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    const m0 = me.material as THREE.MeshStandardMaterial;
+    if (m0.name === 'WindowGlass') { me.visible = false; return; }
+    const mat = m0.clone(); mat.emissiveMap = null; mat.emissiveIntensity = 0; patchGlbMaterial(mat, false);
+    me.material = mat; me.castShadow = true; me.receiveShadow = true;
+  });
+  out.userData.size = size.clone().multiplyScalar(k);
+  return out;
+}
+function makeTradePier(): G {
+  const g = new THREE.Group();
+  const mk = gltfFit('rinok', 5.6), mn = gltfFit('usad', 5.4), ta = gltfFit('razboi-camp', 3.4, 'tentA'), tb = gltfFit('razboi-camp', 3.2, 'tentB');
+  if (!mk || !mn || !ta || !tb) { g.userData.standin = true; }
+  // каменная площадка под постройками
+  add(g, boxG(10, 0.3, 8.2), M.stoneDk, 0, 0.1, 0);
+  add(g, boxG(9.6, 0.1, 7.8), M.plank, 0, 0.27, 0);
+  const place = (o: G | null, x: number, z: number, ry: number) => { if (!o) return; o.position.set(x, 0.3, z); o.rotation.y = ry; g.add(o); };
+  place(mk, -2.7, -1.5, 0); place(mn, 2.6, -1.7, 0);
+  place(ta, -3.9, 2.3, 0.5); place(tb, 3.8, 2.2, -0.45);
+  // пристань: настил, свайные опоры, поручни
+  const L0 = 3.6, L1 = 19.0, W = 3.4, cz = (L0 + L1) / 2, len = L1 - L0, DY = 0.5;
+  add(g, boxG(W, 0.16, len), M.plank, 0, DY, cz);
+  for (let i = 0; i < len / 0.9; i++) add(g, boxG(W + 0.1, 0.03, 0.05), M.dark, 0, DY + 0.1, L0 + 0.45 + i * 0.9);
+  for (const sx of [-1, 1]) add(g, boxG(0.22, 0.2, len), M.wood, sx * (W / 2 + 0.02), DY - 0.14, cz);
+  for (let z = L0 + 0.8; z < L1; z += 2.7) for (const sx of [-1, 1]) {
+    add(g, cylG(0.17, 0.2, 3.4, 7), M.dark, sx * (W / 2 - 0.05), DY - 1.2, z);
+    add(g, boxG(W + 0.3, 0.12, 0.26), M.wood, 0, DY - 0.1, z);
+  }
+  // поручни у берега и причальные тумбы по краям
+  for (const sx of [-1, 1]) {
+    for (let z = L0 + 0.4; z < 9; z += 1.6) add(g, cylG(0.07, 0.07, 0.95, 5), M.wood, sx * (W / 2 - 0.1), DY + 0.55, z);
+    add(g, boxG(0.07, 0.07, 5.2), M.wood, sx * (W / 2 - 0.1), DY + 0.95, 6.1);
+    for (let z = 10; z < L1; z += 3.2) { add(g, cylG(0.2, 0.24, 0.55, 7), M.dark, sx * (W / 2 - 0.1), DY + 0.35, z); add(g, cylG(0.24, 0.24, 0.07, 7), M.iron, sx * (W / 2 - 0.1), DY + 0.65, z); }
+  }
+  // конец пристани: широкая площадка, кран, фонарь, флаг
+  add(g, boxG(W + 2.2, 0.16, 3.0), M.plank, 0, DY, L1 + 1.0);
+  for (const sx of [-1, 1]) for (const dz of [-0.6, 2.5]) add(g, cylG(0.19, 0.22, 3.4, 7), M.dark, sx * (W / 2 + 0.9), DY - 1.2, L1 + dz);
+  add(g, cylG(0.12, 0.14, 3.2, 6), M.dark, 1.9, DY + 1.6, L1 + 1.4);
+  const arm = add(g, boxG(0.16, 0.16, 3.2), M.wood, 1.9, DY + 3.1, L1 + 0.1); void arm;
+  add(g, boxG(0.05, 1.6, 0.05), M.iron, 1.9, DY + 2.3, L1 - 1.3); add(g, boxG(0.5, 0.45, 0.5), M.plank, 1.9, DY + 1.4, L1 - 1.3);
+  add(g, cylG(0.06, 0.08, 3.2, 5), M.dark, -1.9, DY + 1.6, L1 + 1.9);
+  const flag = add(g, boxG(0.05, 0.7, 1.1), cm(0xb8302a, 0.8), -1.9, DY + 2.9, L1 + 2.5); void flag;
+  add(g, sphG(0.16, 1), M.gold, -1.9, DY + 3.3, L1 + 1.9);
+  // тюки, ящики, бочки на пристани и у палаток
+  for (const [x, z, s] of [[-1.0, 6.5, 0.7], [-0.4, 6.6, 0.55], [1.0, 12.2, 0.65], [-1.1, 14.6, 0.6]] as number[][]) crate(g, x, DY + 0.08, z, s, x * 2);
+  barrel(g, 1.1, 7.4); barrel(g, 1.2, 8.2, 0.9); barrel(g, -1.2, 11.0);
+  for (const [x, z] of [[-1.0, 9.6], [1.1, 9.8]]) { add(g, sphG(0.4, 1), cm(0xcdb98a, 0.95), x, DY + 0.38, z); }
+  barrel(g, 0.0, 3.6 - 1.2 + 0.4, 1); crate(g, 4.4, 0.3, 0.1, 0.7, 0.3); crate(g, -4.5, 0.3, 0.6, 0.65, 0.2);
+  // навес с весами у входа на пристань
+  for (const sx of [-1, 1]) add(g, cylG(0.1, 0.12, 2.2, 6), M.wood, sx * 1.0, 1.4, 3.2);
+  add(g, boxG(2.6, 0.12, 1.3), M.thatch, 0, 2.55, 3.2); add(g, boxG(0.9, 0.06, 0.05), M.iron, 0, 2.2, 3.2);
+  // фонари вдоль настила
+  for (const z of [6.5, 12.5, 18.2]) for (const sx of [-1, 1]) { add(g, cylG(0.06, 0.07, 1.6, 5), M.dark, sx * (W / 2 + 0.05), DY + 0.9, z); add(g, boxG(0.22, 0.28, 0.22), cm(0xffc860, 0.5), sx * (W / 2 + 0.05), DY + 1.8, z); }
+  g.userData.size = new THREE.Vector3(10, 4, 8);
+  return g;
+}
+
 export function makeBuildingModel(id: string): G {
+  if (id === 'tradepier') { const t = makeTradePier(); t.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; const mm = m.material as THREE.MeshStandardMaterial; if (mm.isMeshStandardMaterial && !mm.map && mm !== M.win) m.material = snowy(mm); } }); return t; }
   if (CAMP_NODE[id]) { const c = campPiece(id); if (c) return c; const s = new THREE.Group(); s.userData.standin = true; return s; }
   const glb = glbBuilding(id);
   if (glb) {

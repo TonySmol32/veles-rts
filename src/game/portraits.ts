@@ -19,6 +19,7 @@ import bear from '../assets/bear.webp';
 import bandit from '../assets/bandit.webp';
 import ataman from '../assets/ataman.webp';
 import militia from '../assets/militia.jpg';
+import merchant from '../assets/merchant.jpg';
 
 export const PORTRAITS = {
   woman,
@@ -33,4 +34,5 @@ export const PORTRAITS = {
   bandit,
   ataman,
   militia,
+  merchant,
 };
