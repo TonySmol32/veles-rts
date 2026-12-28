@@ -7,7 +7,7 @@ const imgUrl = (p: string) => { try { return new URL(p, document.baseURI).href; 
 export function SandboxPicker({ onClose, onPick }: { onClose: () => void; onPick: (m: SbMap) => void }) {
   return (
     <div className="vm-modal-bg" onClick={onClose}>
-      <div className="vm-modal" style={{ width: 'min(860px, 100%)' }} onClick={e => e.stopPropagation()}>
+      <div className="vm-modal" style={{ width: 'min(1120px, 100%)' }} onClick={e => e.stopPropagation()}>
         <div className="vm-modal-head"><h2>{_t('Песочница')}</h2><button className="vm-x" onClick={onClose} aria-label={_t('Закрыть')}>✕</button></div>
         <div className="vm-modal-body">
           <p className="sb-lead">{_t('Игра без сюжета: все постройки открыты, любой район можно захватить, а рынок ставится где угодно. Выберите карту и выполняйте задачи — выполнены все, и уровень пройден.')}</p>

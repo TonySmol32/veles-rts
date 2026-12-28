@@ -4,7 +4,7 @@
    · «grove» — участок с рощей (Новая земля, 9 районов): лагерь разбойников (район 7) и Хозяин Рощи (район 6). */
 import type { Game } from './game';
 import { spawnCamp, spawnCampGuards } from './camp';
-import { MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, type Res } from './defs';
+import { MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, SB_ROCKS, type Res } from './defs';
 import { rng } from './util';
 import { sfx } from './sfx';
 import { _t } from '../i18n';
@@ -59,7 +59,27 @@ const GROVE: Stage[] = [
   ] },
 ];
 
-const stagesOf = (): Stage[] => (MAPCFG.sandbox === 'grad' ? GRAD : GROVE);
+/** волки района (включая пещеры у горы): живые, враждебные */
+const wolvesIn = (g: Game, zone: number) => g.units.filter(u => !u.dead && u.kind === 'wolf' && u.team === 'enemy' && u.zone === zone).length;
+
+const ROCKS: Stage[] = [
+  { title: _t('I. Стоянка у озера'), items: [
+    { id: 'pop', text: _t('Население достигло 12 человек'), check: g => g.stats.peakPop >= 12 },
+    { id: 'farm', text: _t('Постройте ферму'), check: g => built(g, 'farm') },
+    { id: 'pier', text: _t('Постройте рыбацкую пристань у озера'), check: g => built(g, 'pier') },
+  ] },
+  { title: _t('II. Волчий лес'), items: [
+    { id: 'wwolves', text: _t('Перебейте волков в лесу'), check: g => wolvesIn(g, 3) === 0 },
+    { id: 'wood', text: _t('Займите Волчий лес'), check: g => owned(g, 3) },
+  ] },
+  { title: _t('III. Тёмная Гора'), items: [
+    { id: 'army', text: _t('Соберите дружину (6 воинов)'), check: g => g.military >= 6 },
+    { id: 'mwolves', text: _t('Перебейте всех волков у Тёмной Горы (4 пещеры)'), check: g => wolvesIn(g, 4) === 0 },
+    { id: 'mine', text: _t('Захватите шахту: займите Тёмную Гору'), check: g => owned(g, 4) },
+  ] },
+];
+
+const stagesOf = (): Stage[] => (MAPCFG.sandbox === 'grad' ? GRAD : MAPCFG.sandbox === 'rocks' ? ROCKS : GROVE);
 
 /** список задач для HUD (вызывается из initStory) */
 export function sandboxObjectives(): Game['objectives'] {
@@ -72,6 +92,7 @@ export function updateSandbox(g: Game, dt: number) {
   f._sbT = (f._sbT ?? 0) - dt;
   if (f._sbT > 0) return;
   f._sbT = 0.5;
+  if (MAPCFG.sandbox === 'rocks' && !g.world.mineWood && g.buildings.some(b => b.type === 'mine' && b.done && !b.dead && b.zone === 4)) g.world.setMineWood(true);
   const stages = stagesOf();
   let cur = -1;
   g.objectives.forEach((st, i) => {
@@ -128,5 +149,25 @@ export function setupSandboxGrove(g: Game) {
   g.setShrineBlock(false);
   g.world.shrineScene?.setOrb(true, true);
   g.flags.leshy = 'wary'; g.flags.leshyMet = true; g.flags.leshyDecided = true; g.flags.seen_leshy = true;
+  g.recalcCaps();
+}
+
+/** карта «Тёмные Скалы»: поселение у озера, волки в лесу и по четыре стаи у Тёмной Горы, дичь в лесу */
+export function spawnSandboxRocks(g: Game) {
+  const r = rng(515);
+  Object.assign(g.res, SB_RES);
+  const T = SB_ROCKS.town;
+  const th = g.spawnBuilding('townhall', Math.round(T.x / 2 - 4), Math.round(T.z / 2 - 4), true);
+  g.townhall = th;
+  for (let i = 0; i < 5; i++) { const u = g.spawnUnit('villager', 'player', th.x - 4 + i * 2, th.z + 7 + (i % 2), i % 2 === 1); u.flags.born = true; }
+  for (let i = 0; i < 2; i++) { const u = g.spawnUnit('militia', 'player', th.x + 1 + i * 2, th.z + 9); u.prof = 'warrior'; }
+  const d = g.spawnUnit('druzhinnik', 'player', th.x + 2, th.z + 8, false); d.prof = 'warrior';
+  // волчья пещера в лесу (район 3) и четыре пещеры у горы (район 4)
+  const W = SB_ROCKS.wolfwood;
+  scatter(g, 'wolf', 'enemy', 4, W.x + 1, W.z + 3, 6, 3, r);
+  const counts = [3, 3, 3, 3];
+  SB_ROCKS.caves.forEach((c, i) => scatter(g, 'wolf', 'enemy', counts[i], c.x, c.z + 3, 5.5, 4, r));
+  // дичь в лесу — она восполняется сама (Game.respawnPlan)
+  scatter(g, 'deer', 'wild', 5, 28, 52, 14, 3, r); scatter(g, 'boar', 'wild', 3, 20, 48, 12, 3, r);
   g.recalcCaps();
 }

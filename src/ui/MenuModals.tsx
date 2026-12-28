@@ -253,9 +253,9 @@ const imgUrl = (p: string) => { try { return new URL(p, document.baseURI).href; 
 
 export function SandboxModal({ onClose, onPick }: { onClose: () => void; onPick: (m: SbMap) => void }) {
   return (
-    <Modal title={_t('Песочница')} onClose={onClose} width={900}>
+    <Modal title={_t('Песочница')} onClose={onClose} width={1180}>
       <p className="mm-lead">{_t('Игра без сюжета: все постройки открыты, любой район можно захватить, а рынок ставится где угодно. Выберите карту и выполняйте задачи — выполнены все, и уровень пройден.')}</p>
-      <div className="mm-grid">
+      <div className="mm-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
         {SB_MAPS.map(m => (
           <button type="button" key={m.id} className="mm-card" onClick={() => onPick(m.id)}>
             <span className="img" style={{ backgroundImage: `url(${imgUrl(m.img)})` }} />

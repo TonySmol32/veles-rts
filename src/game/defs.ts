@@ -211,7 +211,7 @@ export function unitTitle(kind: string, prof: ProfId, female: boolean) {
    Мир один и тот же (160×110), но «обучающий» режим подменяет список районов на месте (ZONES — общий массив, его читают все модули)
    и включает MAPCFG.tutorial: берег моря на западе, поле с редкими деревьями в центре и сплошной лес вокруг. */
 /** tutorial — карта обучения (берег + поляна); free — та же карта, но без сценария обучения: «Первый Град», в котором можно играть дальше */
-export const MAPCFG: { tutorial: boolean; free: boolean; sandbox: null | 'grad' | 'grove' } = { tutorial: false, free: false, sandbox: null };
+export const MAPCFG: { tutorial: boolean; free: boolean; sandbox: null | 'grad' | 'grove' | 'rocks' } = { tutorial: false, free: false, sandbox: null };
 const tz = (id: number, key: string, name: string, cx: number, cz: number, weight: number, color: [number, number, number], o: Partial<ZoneDef> = {}): ZoneDef => ({
   id, key, name, cx, cz, weight, color, treeDensity: 0.62, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 0, cost: 0, needsClear: false, magic: 1,
   desc: _t('Дремучий лес. Пройти здесь пока нельзя.'), threat: _t('Неизвестно'), features: [_t('Лес')], treeClear: 0, ...o,
@@ -262,11 +262,36 @@ export const SB_GRAD_ZONES: ZoneDef[] = [
   tz(7, 'forestNW', _t('Прибрежная чаща (север)'), 34, 12, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed', treeDensity: 0.3, slots: 5, cost: 30, game: true, desc: _t('Лес у северного берега: дерево и звери.'), threat: _t('Тихо'), features: [_t('Дерево'), _t('Дичь')] }),
   tz(8, 'forestSW', _t('Прибрежная чаща (юг)'), 34, 100, 1.0, [0.2, 0.42, 0.24], { treeKind: 'mixed', treeDensity: 0.3, slots: 5, cost: 30, desc: _t('Лес у южного берега с галечными отмелями.'), threat: _t('Тихо'), features: [_t('Дерево'), _t('Камень')] }),
 ];
+/* ---------- Песочница: «Тёмные Скалы» ----------
+   Карта 3×3 районов (160×110). Слева вверху — стоянка у озера (земля, ферма, пристань), под ней — волчий лес с восполняемой дичью,
+   в центре — Тёмная Гора с рудником (вокруг неё 4 волчьи пещеры). Остальные районы — камень и железо.
+   Север и северо-восток карты закрыты гигантской скалой-стеной, запад, юг и восток (ниже скалы) — бескрайний лес. */
+export const SB_ROCKS = {
+  town: { x: 20, z: 25 },                 // градница
+  lake: { x: 42, z: 10, r: 6.6 },         // озеро стоянки
+  mountain: { x: 80, z: 51, k: 11 },      // центр горы и масштаб модели (рудник → только скала, без дерева)
+  wolfwood: { x: 24, z: 62 },             // пещера волков в лесу
+  caves: [{ x: 62, z: 42 }, { x: 99, z: 41 }, { x: 61, z: 69 }, { x: 100, z: 70 }], // 4 пещеры у горы
+};
+/** районы-«скалы»: камень и железо, без леса */
+export const ROCKS_STONY = [1, 2, 4, 5, 6, 7, 8];
+export const SB_ROCKS_ZONES: ZoneDef[] = [
+  tz(0, 'camp', _t('Стоянка у озера'), 27, 19, 1.0, [0.43, 0.62, 0.24], { treeDensity: 0.1, treeKind: 'mixed', fertility: 1.1, slots: 14, treeClear: 7, desc: _t('Зелёный уступ над тёмным озером: хорошая земля под пашню, место для пристани и для целого посёлка. С севера нависает чёрная скала, с запада — вековой лес.'), threat: _t('Тихо'), features: [_t('Плодородная земля'), _t('Озеро и рыба'), _t('Место для фермы')] }),
+  tz(1, 'cliffN', _t('Чёрный утёс'), 80, 18, 1.0, [0.46, 0.44, 0.43], { treeDensity: 0.015, treeKind: 'dead', slots: 6, cost: 40, desc: _t('Голый каменный склон под северной стеной. Камень и железная руда.'), threat: _t('Тихо'), features: [_t('Камень'), _t('Железная руда')] }),
+  tz(2, 'ridgeNE', _t('Грозовой кряж'), 133, 18, 1.0, [0.43, 0.41, 0.41], { treeDensity: 0.015, treeKind: 'dead', slots: 6, cost: 50, desc: _t('Острые гряды у самой скалы-стены. Много железа.'), threat: _t('Тихо'), features: [_t('Железная руда'), _t('Камень')] }),
+  tz(3, 'wolfwood', _t('Волчий лес'), 27, 55, 1.0, [0.14, 0.36, 0.2], { treeDensity: 0.55, treeKind: 'pine', game: true, slots: 6, cost: 40, needsClear: true, desc: _t('Тёмный бор у подножия скал. В лесу полно дичи — олени и кабаны возвращаются сюда сами, — но в глубине слышен волчий вой: там пещера стаи.'), threat: _t('Волчья пещера'), features: [_t('Много дерева'), _t('Дичь восстанавливается'), _t('Волчья пещера')] }),
+  tz(4, 'mountain', _t('Тёмная Гора'), 80, 55, 1.2, [0.47, 0.45, 0.43], { treeDensity: 0.012, treeKind: 'dead', slots: 8, cost: 80, needsClear: true, treeClear: 0, desc: _t('Огромная гора с пещерой, а в ней — богатейшие рудные жилы. Здесь будет шахта. Вокруг горы четыре волчьи пещеры: пока стаи живы, эти земли не занять.'), threat: _t('Четыре волчьи стаи'), features: [_t('Гора с пещерой'), _t('Место для шахты'), _t('Четыре волчьи пещеры')] }),
+  tz(5, 'ironRidge', _t('Железная гряда'), 133, 55, 1.0, [0.45, 0.42, 0.4], { treeDensity: 0.015, treeKind: 'dead', slots: 6, cost: 60, desc: _t('Рыжие от ржавчины уступы: железо лежит прямо на поверхности.'), threat: _t('Тихо'), features: [_t('Железная руда'), _t('Камень')] }),
+  tz(6, 'scree', _t('Каменная осыпь'), 27, 91, 1.0, [0.5, 0.48, 0.45], { treeDensity: 0.02, treeKind: 'dead', slots: 6, cost: 50, desc: _t('Россыпи валунов и серый щебень. Камня — на сто лет вперёд.'), threat: _t('Тихо'), features: [_t('Камень'), _t('Железная руда')] }),
+  tz(7, 'gorge', _t('Рудный овраг'), 80, 91, 1.0, [0.44, 0.42, 0.42], { treeDensity: 0.015, treeKind: 'dead', slots: 6, cost: 60, desc: _t('Глубокий овраг, вымытый ручьями: по склонам видны рудные жилы.'), threat: _t('Тихо'), features: [_t('Железная руда'), _t('Камень')] }),
+  tz(8, 'spurs', _t('Тёмные отроги'), 133, 91, 1.0, [0.42, 0.4, 0.4], { treeDensity: 0.015, treeKind: 'dead', slots: 6, cost: 70, desc: _t('Отроги тёмных скал, уходящие в южные леса.'), threat: _t('Тихо'), features: [_t('Камень'), _t('Железная руда')] }),
+];
 /** район лагеря разбойников и пещеры волков / Хозяина Рощи: на большой карте — 7 и 6, на карте Первого Града в песочнице — 5 и 6 */
-export const banditZoneId = () => (MAPCFG.sandbox === 'grad' ? 5 : 7);
+export const banditZoneId = () => (MAPCFG.sandbox === 'grad' ? 5 : MAPCFG.sandbox === 'rocks' ? -1 : 7);
 export const leshyZoneId = () => (MAPCFG.tutorial ? -1 : 6);
-export function enableSandbox(map: 'grad' | 'grove') {
-  if (map === 'grad') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...SB_GRAD_ZONES); }
+export function enableSandbox(map: 'grad' | 'grove' | 'rocks') {
+  if (map === 'rocks') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...SB_ROCKS_ZONES); }
+  else if (map === 'grad') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...SB_GRAD_ZONES); }
   else { MAPCFG.tutorial = false; MAPCFG.free = false; ZONES.splice(0, ZONES.length, ...BASE_ZONES); }
   MAPCFG.sandbox = map;
 }

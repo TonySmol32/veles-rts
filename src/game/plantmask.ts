@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAPCFG } from './defs';
+import { MAPCFG, SB_ROCKS } from './defs';
 import { smooth } from './util';
 
 /* =====================================================================
@@ -45,6 +45,10 @@ export class PlantMask {
     for (const d of host.deco) this.disc(d.position.x, d.position.z, 0.75, STATIC);
     // стволы деревьев
     for (const t of host.trees) if (!t.scn && t.amt > 0) this.disc(t.x, t.z, 0.42 * Math.sqrt(t.s) + 0.12, TRUNK);
+    if (MAPCFG.sandbox === 'rocks') { // Тёмные Скалы: гора и волчьи пещеры
+      this.disc(SB_ROCKS.mountain.x, SB_ROCKS.mountain.z, 13, STATIC);
+      for (const c of [...SB_ROCKS.caves, SB_ROCKS.wolfwood]) this.disc(c.x, c.z, 4.5, STATIC);
+    }
     if (!MAPCFG.tutorial) {
       this.disc(92, 86, 5, STATIC); // логово волков
       this.disc(94, 16, 5, STATIC); // пещера медведя

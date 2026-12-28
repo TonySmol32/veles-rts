@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, S1_DEN, S1_BEAR } from './defs';
+import { ZONES, MAPCFG, SB_GRAD_BANDITS, SB_GRAD_DEN, S1_DEN, S1_BEAR, SB_ROCKS, ROCKS_STONY } from './defs';
+import { buildMountain } from './mountain';
 import { clamp, dist, fbm, lerp, rng, smooth } from './util';
 import { add, boxG, cylG, sphG, coneG, M, cm } from './models';
 import {
@@ -35,6 +36,10 @@ const FOREST_K = 1.05;
 const s1Forests = () => MAPCFG.free && !MAPCFG.sandbox;
 /** обучение и Первый Град: номер района 3 здесь — южный лес, а не Железные горы, поэтому «горного» грунта нет */
 const noMountains = () => MAPCFG.tutorial && !MAPCFG.sandbox;
+/** песочница «Тёмные Скалы»: 9 участков под гигантской скалой-стеной (см. defs.SB_ROCKS) */
+const rocks = () => MAPCFG.sandbox === 'rocks';
+/** «каменистый» район: камень, редкие сухие травы, гальки много, зелёных пучков почти нет */
+const stony = (zn: number) => (rocks() ? ROCKS_STONY.includes(zn) : (zn === 3 || zn === 4) && !s1Forests());
 
 const PINE_WOOD_TREES = 5000;
 /** Дальности смены уровня детализации деревьев (ед. от камеры): ближний LOD0 → LOD1 → LOD2.
@@ -152,11 +157,11 @@ export class World {
   shrineScene: ShrineScene | null = null;
   wisps: THREE.Mesh[] = [];
   ripples: THREE.Mesh[] = [];
-  flats = MAPCFG.tutorial ? [{ x: 44, z: 56, r: 24, h: 0.75 }, { x: 88, z: 56, r: 27, h: 1.0 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 11, h: 1.1 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 7, h: 0.95 }] : [])] : [
+  flats = rocks() ? [{ x: 26, z: 23, r: 25, h: 1.0 }, { x: SB_ROCKS.mountain.x, z: SB_ROCKS.mountain.z, r: 21, h: 1.1 }, { x: 24, z: 56, r: 14, h: 1.0 }, ...SB_ROCKS.caves.map(c => ({ x: c.x, z: c.z, r: 6, h: 1.1 }))] : MAPCFG.tutorial ? [{ x: 44, z: 56, r: 24, h: 0.75 }, { x: 88, z: 56, r: 27, h: 1.0 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 11, h: 1.1 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 7, h: 0.95 }] : [])] : [
     { x: 40, z: 62, r: 22, h: 1.0 }, { x: 116, z: 20, r: 11, h: 1.2 }, { x: 114, z: 56, r: 9, h: 1.0 }, { x: 146, z: 62, r: 10, h: 1.7 },
     { x: 92, z: 86, r: 7, h: 0.9 }, { x: 94, z: 16, r: 6, h: 1.4 }, { x: 38, z: 24, r: 10, h: 0.9 },
   ];
-  ponds = MAPCFG.tutorial ? [] as { x: number; z: number; r: number }[] : [{ x: 114, z: 99, r: 4.5 }, { x: 129, z: 86, r: 3.6 }, { x: 28, z: 32, r: 4.6 }];
+  ponds = rocks() ? [SB_ROCKS.lake] : MAPCFG.tutorial ? [] as { x: number; z: number; r: number }[] : [{ x: 114, z: 99, r: 4.5 }, { x: 129, z: 86, r: 3.6 }, { x: 28, z: 32, r: 4.6 }];
   hSeed = 3;
   /** маски посадки: где можно расти растениям (вода, пляж, вытоптанное, постройки, ресурсы — нельзя) */
   plant!: PlantMask;
@@ -207,6 +212,15 @@ export class World {
   /** «Картинная» суша востока: на игровую карту (hv) не влияет, только на вид. За восточным краем остров продолжается материком
    *  (лес — но лишь узкой полосой: дальше край мира скрыт дымкой, см. OUT_A / OUT_B в fog.ts), а берег в северо-восточном и юго-восточном углах плавно уходит в сушу. */
   landMetric(x: number, z: number, vis = false) {
+    if (rocks()) { // прямоугольная карта: суша везде; игровой край — узкая «кромка» (юниты не выйдут), а за ней картинный лес и скала
+      let L = 60;
+      if (!vis) {
+        const d = Math.min(x - 3, W - 3 - x, z - 3, H - 3 - z) + (fbm(x * 0.15, z * 0.15, 11) - 0.5) * 2.2;
+        L = d * 1.6;
+      }
+      if (x >= 0 && x <= W && z >= 0 && z <= H) for (const p of this.ponds) L = Math.min(L, dist(x, z, p.x, p.z) - p.r + (fbm(x * 0.2, z * 0.2, 4) - 0.5) * 1.5);
+      return L;
+    }
     const ex = (x - 80) / 82, ez = (z - 55) / 57;
     const r = Math.sqrt(ex * ex + ez * ez) + (fbm(x * 0.05, z * 0.05, 11) - 0.5) * 0.2;
     let L = (1 - r) * 55 + (vis ? 170 * smooth(EAST_X1, EAST_X2, x) : 0);
@@ -228,10 +242,20 @@ export class World {
     return (1 - r) * 100;
   }
   /** на большой карте картинный мир окружает остров со всех сторон (EXT_W на запад, EXT_Z на север и юг, EXT_X на восток) */
-  mainland = !MAPCFG.tutorial;
-  extW = MAPCFG.tutorial ? 0 : EXT_W;
+  mainland = !MAPCFG.tutorial || rocks();
+  extW = MAPCFG.tutorial && !rocks() ? 0 : EXT_W;
   rawHeight(x: number, z: number, vis = false) {
     const far = x < 0 || x > W || z < 0 || z > H; // за краем карты горы, поляны и холмы зон не нужны — только общий рельеф
+    if (rocks()) {
+      let h = 1.2 + (fbm(x * 0.035, z * 0.035, this.hSeed) - 0.5) * 1.5 + (fbm(x * 0.12, z * 0.12, 8) - 0.5) * 0.4;
+      if (!far) {
+        const rk = Math.max(smooth(46, 58, x), smooth(68, 78, z)); // каменные районы — неровный рельеф с валами; стоянка и лес — ровнее
+        h += rk * (fbm(x * 0.06 + 9, z * 0.06 + 4, 29) - 0.5) * 2.0 + rk * (fbm(x * 0.2, z * 0.2, 33) - 0.5) * 0.5;
+        for (const f of this.flats) { const t = smooth(f.r, f.r * 0.45, dist(x, z, f.x, f.z)); h = lerp(h, f.h + (fbm(x * 0.2, z * 0.2, 2) - 0.5) * 0.12, t); }
+      }
+      if (vis) h += this.cliffAt(x, z);
+      return lerp(-1.5, h, smooth(0, 6, this.landMetric(x, z, vis)));
+    }
     let h = 0.6 + fbm(x * 0.035, z * 0.035, this.hSeed) * 2.4 + fbm(x * 0.12, z * 0.12, 8) * 0.5;
     if (!far && !MAPCFG.tutorial) {
       // горы в железной зоне
@@ -246,9 +270,19 @@ export class World {
     return lerp(-1.5, h, t);
   }
 
+  /** Гигантская скала-стена (только картинка): закрывает весь север карты и уходит по востоку вниз до середины, где сменяется лесом. */
+  cliffAt(x: number, z: number) {
+    const nw = smooth(3.5, -5, z);
+    const ew = smooth(W - 4, W + 4, x) * (1 - smooth(30, 50, z));
+    const w = Math.max(nw, ew);
+    if (w <= 0) return 0;
+    const jag = 0.78 + 0.5 * fbm(x * 0.07 + 3, z * 0.07 + 8, 61) + (fbm(x * 0.22, z * 0.22, 63) - 0.5) * 0.35;
+    return w * 17 * jag + w * (fbm(x * 0.5, z * 0.5, 65) - 0.5) * 1.6;
+  }
+
   /* ---------- «материк» за восточным краем (только картинка) ---------- */
   /** сетка картинных высот: узел = 1 ед.; x от egX0 до W + EXT_X, z от −EXT_Z до H + EXT_Z */
-  eg!: Float32Array; egX0 = MAPCFG.tutorial ? 96 : -EXT_W; egNX = 0; egNZ = 0;
+  eg!: Float32Array; egX0 = MAPCFG.tutorial && !rocks() ? 96 : -EXT_W; egNX = 0; egNZ = 0;
   genExt() {
     const x0 = this.egX0, nx = W + EXT_X - x0 + 1, nz = H + 2 * EXT_Z + 1;
     this.egNX = nx; this.egNZ = nz; this.eg = new Float32Array(nx * nz);
@@ -298,7 +332,7 @@ export class World {
         const v = 1 + (fbm(x * 0.25, z * 0.25, 6) - 0.5) * 0.35 + (fbm(x * 0.8, z * 0.8, 9) - 0.5) * 0.18;
         r *= v; gg *= v; b *= v;
         const sand = smooth(0.7, 0.1, h); r = lerp(r, 0.78, sand * 0.8); gg = lerp(gg, 0.7, sand * 0.8); b = lerp(b, 0.5, sand * 0.8);
-        const sl = smooth(2.2, 3.8, h); r = lerp(r, 0.52, sl * 0.6); gg = lerp(gg, 0.5, sl * 0.6); b = lerp(b, 0.48, sl * 0.6);
+        const sl = smooth(2.2, 3.8, h); { const sk = rocks() ? Math.min(1, sl * 0.6 + smooth(4, 8, h) * 0.4) : sl * 0.6; r = lerp(r, rocks() && h > 4 ? 0.36 : 0.52, sk); gg = lerp(gg, rocks() && h > 4 ? 0.35 : 0.5, sk); b = lerp(b, rocks() && h > 4 ? 0.35 : 0.48, sk); }
         [r, gg, b] = terrainTone(r, gg, b);
         const f = h > 0.3 ? Math.min(0.82, this.groveAt(x, z) * 0.95) : 0;
         col[k * 3] = r * (1 - f * 0.5); col[k * 3 + 1] = gg * (1 - f * 0.34); col[k * 3 + 2] = b * (1 - f * 0.55);
@@ -388,7 +422,7 @@ export class World {
       r = lerp(r, 0.78, sand * 0.8); gg = lerp(gg, 0.7, sand * 0.8); b = lerp(b, 0.5, sand * 0.8);
       // скалы на склонах
       const sl = smooth(2.2, 3.8, h);
-      r = lerp(r, 0.52, sl * 0.6); gg = lerp(gg, 0.5, sl * 0.6); b = lerp(b, 0.48, sl * 0.6);
+      { const sk = rocks() ? Math.min(1, sl * 0.6 + smooth(4, 8, h) * 0.4) : sl * 0.6; r = lerp(r, rocks() && h > 4 ? 0.36 : 0.52, sk); gg = lerp(gg, rocks() && h > 4 ? 0.35 : 0.5, sk); b = lerp(b, rocks() && h > 4 ? 0.35 : 0.48, sk); }
       // приводим к общему тону моделей: темнее, теплее, землистее (см. palette.ts)
       [r, gg, b] = terrainTone(r, gg, b);
       this.baseColors[k * 3] = r; this.baseColors[k * 3 + 1] = gg; this.baseColors[k * 3 + 2] = b;
@@ -409,7 +443,7 @@ export class World {
         const coast = smooth(4.2, 1.2, L) * smooth(0.05, 0.4, h);
         // Железные горы: земля там каменная целиком — сплошной скальный грунт с редкими заплатками травы и мха
         this.zoneMetric(x, z, zm); let zmn = 1e9; for (const q of zm) zmn = Math.min(zmn, q);
-        let zs = 0, zi = 0; for (let q = 0; q < zm.length; q++) { const w = Math.exp(-(zm[q] - zmn) / 3.2); zs += w; if (q === 3) zi = w; }
+        let zs = 0, zi = 0; for (let q = 0; q < zm.length; q++) { const w = Math.exp(-(zm[q] - zmn) / 3.2); zs += w; if (rocks() ? ROCKS_STONY.includes(q) : q === 3) zi += w; }
         const ironW = noMountains() ? 0 : zi / zs;
         const rock = Math.max(smooth(0.93, 0.8, ny), smooth(2.6, 4.2, h) * 0.85, coast * 0.55, smooth(0.55, 0.95, ironW) * 0.14); // горный грунт и переход от травы рисует блок «ГОРНАЯ МЕСТНОСТЬ» в шейдере; здесь — лишь редкие пятна скалы в глубине
         const moss = Math.max(smooth(8, 2.5, L) * 0.75, smooth(0.9, 0.82, ny) * 0.6);
@@ -676,6 +710,7 @@ export class World {
   private _zm: number[] = [];
   /** 0…1 — насколько точка принадлежит Железным горам (та же формула, что у сплат-весов земли) */
   mountW(x: number, z: number) {
+    if (rocks()) { const zm = this._zm; this.zoneMetric(x, z, zm); let zmn = 1e9; for (const q of zm) zmn = Math.min(zmn, q); let zs = 0, zi = 0; for (let q = 0; q < zm.length; q++) { const w = Math.exp(-(zm[q] - zmn) / 9); zs += w; if (ROCKS_STONY.includes(q)) zi += w; } return smooth(0.1, 0.8, zi / zs); }
     if (noMountains()) return 0; // обучение и Первый Град: «Железных гор» нет — район 3 там просто южный лес
     const zm = this._zm; this.zoneMetric(x, z, zm);
     let zmn = 1e9; for (const q of zm) zmn = Math.min(zmn, q);
@@ -812,7 +847,7 @@ export class World {
   genTrees() {
     const r = rng(1234);
     const tut = MAPCFG.tutorial;
-    const avoid = tut ? [{ x: 44, z: 56, r: 11 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 10 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 5 }] : [])] : [{ x: 40, z: 62, r: 13 }, { x: 114, z: 56, r: 10.5 }, { x: 116, z: 20, r: 8 }, { x: 146, z: 62, r: 9 }, { x: 92, z: 86, r: 4 }, { x: 94, z: 16, r: 4 }, { x: 38, z: 24, r: 3 }];
+    const avoid = rocks() ? [{ x: SB_ROCKS.town.x, z: SB_ROCKS.town.z, r: 11 }, { x: SB_ROCKS.mountain.x, z: SB_ROCKS.mountain.z + 2, r: 17 }, { x: SB_ROCKS.wolfwood.x, z: SB_ROCKS.wolfwood.z, r: 5.5 }, ...SB_ROCKS.caves.map(c => ({ x: c.x, z: c.z, r: 5 }))] : tut ? [{ x: 44, z: 56, r: 11 }, ...(MAPCFG.sandbox === 'grad' ? [{ x: SB_GRAD_BANDITS.x, z: SB_GRAD_BANDITS.z, r: 10 }, { x: SB_GRAD_DEN.x, z: SB_GRAD_DEN.z, r: 5 }] : [])] : [{ x: 40, z: 62, r: 13 }, { x: 114, z: 56, r: 10.5 }, { x: 116, z: 20, r: 8 }, { x: 146, z: 62, r: 9 }, { x: 92, z: 86, r: 4 }, { x: 94, z: 16, r: 4 }, { x: 38, z: 24, r: 3 }];
     const extra: { x: number; z: number; r: number; d: number; kind: string }[] = tut ? [] : [{ x: 22, z: 56, r: 9, d: 0.8, kind: 'mixed' }, { x: 58, z: 76, r: 8, d: 0.7, kind: 'pine' }, { x: 26, z: 76, r: 6, d: 0.5, kind: 'pine' }];
     /** минимальная дистанция между стволами: чаща плотная, но деревья не слипаются в кашу */
     const MIN_D: Record<Species, number> = { elka: 1.9, bereza: 1.25, dub: 2.5, dead: 2.6 };
@@ -917,6 +952,7 @@ export class World {
         if (out > OUT_B + 2) continue; // дальше за краем всё скрыто сплошной дымкой (fog.ts) — деревья там никто не увидит
         const h = this.visHeightAt(x, z);
         if (h < 0.5) continue;
+        if (rocks() && h > 3.4) continue; // на скале-стене деревьев нет
         const g = this.groveAt(x, z);
         const p = 0.85 * FOREST_K * (0.1 + 2.4 * g * g) * k2;
         if (rs() > p) continue;
@@ -1232,6 +1268,13 @@ export class World {
       this.nodes.push({ id: id++, kind, x, z, amt, max: amt, zone, group: grp, r: 2.2 });
       this.markBlock(x, z, 2.2);
     };
+    if (rocks()) { // камень и железо — во всех районах, кроме стоянки и Волчьего леса; у Тёмной Горы — жилы для шахты
+      const S: [number, number][] = [[70, 14], [88, 24], [60, 30], [124, 12], [142, 26], [112, 28], [112, 50], [146, 46], [128, 66], [46, 78], [20, 96], [36, 102], [64, 84], [90, 98], [74, 104], [120, 84], [146, 98], [128, 102], [70, 60], [92, 64], [66, 52]];
+      const F: [number, number][] = [[78, 28], [100, 16], [134, 22], [140, 40], [120, 58], [144, 62], [34, 84], [14, 80], [76, 86], [100, 92], [132, 88], [150, 82], [90, 62], [68, 60], [94, 46]];
+      S.forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('stone', x, z); });
+      F.forEach(([x, z]) => { if (this.heightAt(x, z) > 0.4) place('iron', x, z); });
+      return;
+    }
     if (MAPCFG.tutorial) {
       [[102, 66], [107, 62], [100, 71], [106, 70]].forEach(([x, z]) => place('stone', x, z));
       if (MAPCFG.sandbox === 'grad') { // песочница: руда и камень есть и в лесах — их можно занять и разрабатывать
@@ -1251,6 +1294,16 @@ export class World {
     [[70, 20], [90, 20], [84, 38], [74, 34], [93.5, 31]].forEach(([x, z]) => place('iron', x, z));
     [[66, 28], [88, 30]].forEach(([x, z]) => place('stone', x, z));
     place('stone', 44, 20); place('stone', 70, 80);
+  }
+  /** Деревянные части горы (портал, кран, навес) — показываются, когда достроена шахта */
+  setMineWood(on: boolean) { const o = this.specials.rocksWood; if (o) o.visible = on; this.mineWood = on; }
+  mineWood = false;
+  /** непроходимый эллипс (подножие горы) */
+  markEllipse(cx: number, cz: number, rx: number, rz: number) {
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const dx = ((i + 0.5) * CS - cx) / rx, dz = ((j + 0.5) * CS - cz) / rz;
+      if (dx * dx + dz * dz < 1) this.block[j * GW + i] = 1;
+    }
   }
   markBlock(x: number, z: number, r: number) {
     for (let cz = 0; cz < GH; cz++) for (let cx = 0; cx < GW; cx++) {
@@ -1274,14 +1327,15 @@ export class World {
       const x = r() * W, z = r() * H; const h = this.heightAt(x, z);
       if (h < 0.15) continue;
       const zn = this.zoneAt(x, z);
-      const want = (zn === 3 || zn === 4) && !s1Forests() ? 0.7 : 0.18; // в лесах Первого Града (районы 3 и 4) каменистой пустоши нет
+      const want = stony(zn) ? 0.7 : 0.18; // в лесах Первого Града (районы 3 и 4) каменистой пустоши нет
       if (r() > want) continue;
-      if (dist(x, z, 40, 62) < 9) continue;
+      if (dist(x, z, rocks() ? SB_ROCKS.town.x : 40, rocks() ? SB_ROCKS.town.z : 62) < 9) continue;
+      if (rocks() && dist(x, z, SB_ROCKS.mountain.x, SB_ROCKS.mountain.z + 2) < 15) continue;
       const m = rockMeshes[Math.floor(r() * RV)]; if (m.count >= cap) continue;
-      const s = (0.2 + r() * (zn === 3 && !s1Forests() ? 0.9 : 0.5)) * 0.8;
+      const s = (0.2 + r() * ((rocks() ? stony(zn) : zn === 3 && !s1Forests()) ? 0.9 : 0.5)) * 0.8;
       d.position.set(x, h + s * 0.1, z); d.rotation.set((r() - 0.5) * 0.4, r() * 6.28, (r() - 0.5) * 0.4); d.scale.set(s, s * (0.8 + r() * 0.5), s); d.updateMatrix();
       const rc = new THREE.Color(rockCols[Math.floor(r() * rockCols.length)]).multiplyScalar(0.85 + r() * 0.3);
-      if (zn === 3 && !s1Forests()) rc.multiply(new THREE.Color().setRGB(0.95, 0.8, 0.72)); // в горах камни землистее и без яркого мха
+      if (rocks() ? stony(zn) : zn === 3 && !s1Forests()) rc.multiply(new THREE.Color().setRGB(0.95, 0.8, 0.72)); // в горах камни землистее и без яркого мха
       m.setMatrixAt(m.count, d.matrix); m.setColorAt(m.count, rc);
       this.rocks.push({ m, mat: d.matrix.toArray(), col: rc, x, y: h, z, r: 3.4 * s * Math.max(1, d.scale.y / s) });
       m.count++; n++;
@@ -1301,10 +1355,10 @@ export class World {
     }
     for (let i = 0; i < 40; i++) {
       const x = r() * W, z = r() * H; if (this.heightAt(x, z) < 0.3 || r() > 0.4) continue;
-      const zn = this.zoneAt(x, z); if (zn === 3 || zn === 4 || zn === 7) continue;
+      const zn = this.zoneAt(x, z); if (rocks() ? stony(zn) : (zn === 3 || zn === 4 || zn === 7)) continue;
       if (dist(x, z, 40, 62) < 10) continue;
       const sc = 0.8 + r() * 0.5;
-      if (MAPCFG.tutorial && zn <= 1) continue; // обучение: кустов на побережье и на поляне нет (сквозь них проходят герои в заставках)
+      if (MAPCFG.tutorial && !rocks() && zn <= 1) continue; // обучение: кустов на побережье и на поляне нет (сквозь них проходят герои в заставках)
       this.shrubs.add({ x, y: this.heightAt(x, z) - 0.04, z, s: sc, rot: hsh(x, z, 4) * 6.28, v: Math.floor(hsh(x, z, 1) * 3), hue: hsh(x, z, 2) * 2 - 1, val: hsh(x, z, 3) * 2 - 1 });
     }
     this.shrubs.build(); this.props.add(this.shrubs.group);
@@ -1407,12 +1461,28 @@ export class World {
       const dome = new THREE.Mesh(new THREE.SphereGeometry(13, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
       g.add(dome); this.specials.barrier = dome;
       at(g, 146, 62); this.specials.shrine = g; }
+    // «Тёмные Скалы»: гора с пещерой (модель рудника без деревянных деталей), четыре волчьих пещеры у горы и пещера в лесу
+    if (rocks()) {
+      const wolfCave = (x: number, z: number, seed: number) => {
+        const g = new THREE.Group();
+        for (let i = 0; i < 8; i++) { const a = i * 0.8 + seed; add(g, rockGeo(i + seed), cm(0x6a6a70), Math.cos(a) * 2.7, 0.6, Math.sin(a) * 2.4 + 0.6, i, i, 0).scale.set(1.35, 1.2, 1.35); }
+        add(g, boxG(2.6, 1.7, 1.5), cm(0x120e0c), 0, 0.85, 0);
+        for (let i = 0; i < 5; i++) add(g, boxG(0.5, 0.08, 0.08), M.white, (i - 2) * 0.5, 0.1, 2.8 + (i % 2), 0, i, 0);
+        add(g, sphG(0.25, 0), M.white, 1.2, 0.2, 3);
+        g.position.set(x, this.heightAt(x, z), z); g.rotation.y = 0.2 * seed; P.add(g); return g;
+      };
+      this.specials.wolfCaveWood = wolfCave(SB_ROCKS.wolfwood.x, SB_ROCKS.wolfwood.z, 1);
+      SB_ROCKS.caves.forEach((c, i) => { this.specials['wolfCave' + i] = wolfCave(c.x, c.z, 2 + i); });
+      const m = SB_ROCKS.mountain;
+      buildMountain(this, m.x, m.z, m.k);
+      this.markEllipse(m.x, m.z - 0.8, 10.2, 6.2);
+    }
     // болотные огоньки и лужи
     for (let i = 0; i < 6; i++) { const x = 108 + i * 6, z = 88 + (i % 3) * 5; if (this.zoneAt(x, z) !== 5 || this.heightAt(x, z) < 0.1) continue; const w = new THREE.Mesh(sphG(0.18, 1), new THREE.MeshBasicMaterial({ color: 0x7affd8 })); w.position.set(x, 1.2, z); P.add(w); this.wisps.push(w); }
     for (let i = 0; i < 14; i++) { const x = 104 + (i * 7.3) % 36, z = 80 + (i * 5.1) % 24; if (this.zoneAt(x, z) !== 5 || this.heightAt(x, z) < 0.2) continue; const p = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.4, 9).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.2, transparent: true, opacity: 0.85 })); p.position.set(x, this.heightAt(x, z) + 0.03, z); P.add(p); }
     // рябь на воде (рыба) — тонкие мелкие кольца, бледные и прозрачные. Кольцо растёт максимум до ≈3.7 своих радиусов, и на всей этой площади
     // дно должно быть заметно глубже уреза (с запасом на накат волны): рябь остаётся на воде и не заходит на берег.
-    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = sbg && (k === 'wolfDen'); // (в Первом Граде логово и берлога появляются, когда открываются окрестные земли — game/s1lands.ts) // логова, роща, лагерь и капище основной карты в обучении не нужны
+    if (MAPCFG.tutorial) for (const [k, o] of Object.entries(this.specials)) o.visible = (sbg && k === 'wolfDen') || (rocks() && (k.startsWith('wolfCave') || k === 'rocksHill')); // (в Первом Граде логово и берлога появляются, когда открываются окрестные земли — game/s1lands.ts) // логова, роща, лагерь и капище основной карты в обучении не нужны
     let rn = 0;
     for (let i = 0; i < 2500 && rn < 14; i++) {
       const x = 4 + Math.random() * 60, z = 70 + Math.random() * 38;
@@ -1517,8 +1587,8 @@ export class World {
       const hz = hostile[a] || hostile[b];
       const bothOwned = oa > 0.5 && ob > 0.5; // оба района принадлежат игроку — внутренняя граница
       // цвета зон: Хозяин Рощи (zone 6) — жёлто-зелёный, Разбойники (zone 7) — жёлтый
-      const isLeshy = (a === 6 || b === 6) && !bothOwned;
-      const isBandit = (a === 7 || b === 7) && !bothOwned;
+      const isLeshy = !rocks() && (a === 6 || b === 6) && !bothOwned;
+      const isBandit = !rocks() && (a === 7 || b === 7) && !bothOwned;
       let r: number, g: number, bl: number;
       if (isLeshy && o < 0.5) {
         r = 160; g = 190; bl = 50; // жёлто-зелёный
@@ -1605,8 +1675,8 @@ export class World {
       const dens = 0.05 + 0.95 * micro * (0.3 + 0.7 * macro);
       if (r() > dens) continue;
       const h = this.heightAt(x, z), zn = this.zoneAt(x, z);
-      if (zn === 3 && r() > 0.08 && !noMountains()) continue; // в горах зелёных пучков почти нет: там свои сухие травы (flora.ts)
-      if (zn === 4 && r() > 0.45 && !s1Forests()) continue;
+      if ((rocks() ? stony(zn) : zn === 3) && r() > 0.08 && !noMountains()) continue; // в горах зелёных пучков почти нет: там свои сухие травы (flora.ts)
+      if (zn === 4 && !rocks() && r() > 0.45 && !s1Forests()) continue;
       const fit = this.plant.fit(x, z); // вода, пляж, вытоптанное, постройки, ресурсы, стволы — маски посадки
       if (fit <= 0 || r() > fit) continue;
       const gv = this.groundVar(x, z);
@@ -1973,14 +2043,14 @@ export class World {
       const zn = this.zoneAt(x, z), g = this.groveAt(x, z), dS = dist(x, z, 40, 62), L = this.landMetric(x, z), q = r();
       const v = Math.floor(r() * 3);
       // папоротники — в подлеске и на опушках
-      if (q < 0.5 && ferns.length < 1900 && dS > 9 && (r() < 0.13 + g * g * 0.87) && zn !== 3 && zn !== 4 && r() < 0.12 + 0.88 * smooth(0.42, 0.6, fbm(x * 0.28 + 2, z * 0.28 + 6, 509, 2)) && r() < this.plant.fit(x, z)) { // папоротники — семейками
+      if (q < 0.5 && ferns.length < 1900 && dS > 9 && (r() < 0.13 + g * g * 0.87) && !(rocks() ? stony(zn) : (zn === 3 || zn === 4)) && r() < 0.12 + 0.88 * smooth(0.42, 0.6, fbm(x * 0.28 + 2, z * 0.28 + 6, 509, 2)) && r() < this.plant.fit(x, z)) { // папоротники — семейками
         // цвет пучка — от тона земли в точке (раньше константа лаймового [0.42, 0.62, 0.24] была ≈ в 2,3 раза ярче земли и «кричала» на лугу):
         // к кончикам чуть светлее и теплее земли, основание темнее; в лесу и на разных землях пучок сам подстраивается
         const k = 0.88 + r() * 0.24, gc = this.groundColor(x, z); ferns.push({ x, y: h - 0.02, z, s: 0.55 + r() * 0.55, rot: r() * 6.28, c: [gc[0] * 1.2 * k, gc[1] * 1.15 * k, gc[2] * 1.3 * k], v });
       } else if (false as boolean && q < 0.75 && dS > 11 && g > 0.08 && g < 0.75 && zn !== 3) { // круглые кустики-«комочки» на земле убраны
         const t = r(), c: [number, number, number] = t < 0.7 ? [0.85, 1.0, 0.7] : t < 0.9 ? [1.05, 0.9, 0.55] : [0.8, 0.7, 0.75]; // зелёные / охристые / сизые
         const k = (0.75 + r() * 0.5) * 0.66; shrubs.push({ x, y: h - 0.04, z, s: 0.7 + r() * 0.9, rot: r() * 6.28, c: [c[0] * k, c[1] * k, c[2] * k], v });
-      } else if (pebbles.length < 400 && ((L < 4.5 && r() < 0.55) || ((zn === 3 || zn === 4) && !s1Forests() && r() < 0.5)) && dS > 5 && this.plant.free(x, z)) { // галька — только по берегам и в горах (раньше сыпалась и по лугам вокруг стоянки)
+      } else if (pebbles.length < 400 && ((L < 4.5 && r() < 0.55) || (stony(zn) && r() < 0.5)) && dS > 5 && this.plant.free(x, z)) { // галька — только по берегам и в горах (раньше сыпалась и по лугам вокруг стоянки)
         const k = 0.3 + r() * 0.24; pebbles.push({ x, y: h - 0.01, z, s: 0.55 + r() * 1.1, rot: r() * 6.28, c: [k, k * 0.96, k * 0.9], v });
       }
     }

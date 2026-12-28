@@ -150,7 +150,7 @@ function SandboxObjectives({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
   return (
     <div className={`vm-obj pointer-events-auto ${open ? '' : 'closed'}`}>
       <button className="vm-obj-head" onClick={toggleOpen}>
-        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Песочница:')} {MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')}</span>
+        <IcFir size={24} className="oh-ico" /><span className="flex-1 text-left">{_t('Песочница:')} {MAPCFG.sandbox === 'grad' ? _t('Первый Град') : MAPCFG.sandbox === 'rocks' ? _t('Тёмные Скалы') : _t('Участок с рощей')}</span>
         <span className="oh-cnt tabular-nums"><IcPin size={15} />{done}/{total}</span>{open ? <ChevronUp size={13} className="shrink-0 opacity-60" /> : <ChevronDown size={13} className="shrink-0 opacity-60" />}
       </button>
       {open && (

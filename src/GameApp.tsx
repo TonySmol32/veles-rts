@@ -14,6 +14,7 @@ import { AttackAlert, EndScreen, EventCard, EventDialog, MapExitButton, Notices,
 import { MainMenu } from './ui/MainMenu';
 import { loadModels, CORE_MODELS } from './game/assets';
 import { allBuildingFiles, IDOL_FILE } from './game/buildings';
+import { SCENERY_FILES } from './game/mountain';
 import { applySave, autosave, autosaveGuard, crashSave, LOAD_KEY, readSave, writeSave, AUTO_ID, type SaveData } from './game/save';
 import { crashHooks } from './game/errors';
 import { Boundary } from './ui/Boundary';
@@ -208,7 +209,7 @@ export default function GameApp() {
   // до создания игры грузим ВСЕ модели (крестьяне и все здания) — тогда призрак здания появляется мгновенно, а стройка никогда не ждёт сеть (assets.ts)
   // вместе с моделями и стилизацией иконок ждём картинки интерфейса (портреты, иконки, фон меню):
   // их загрузка началась ещё при старте приложения (imageWarmup.ts), так что к первому кадру поселения они уже готовы
-  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e)), warmupImages()]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; Promise.all([loadModels([...CORE_MODELS, ...allBuildingFiles(), IDOL_FILE, ...(boot.sandbox === 'rocks' ? SCENERY_FILES : [])], (d, t) => on && setProg(d / t)).catch(e => console.warn(e)), stylizeBuildingIcons().catch(e => console.warn(e)), warmupImages()]).finally(() => on && setReady(true)); return () => { on = false; }; }, []);
   useEffect(() => {
     if (!ready) return;
     if (tutorial) preloadIntroVideo(); // ролик катсцены качается, пока строится мир

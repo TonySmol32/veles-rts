@@ -2,6 +2,7 @@ import { WOOD_FRAG } from './woodTint';
 import * as THREE from 'three';
 import { add, boxG, cylG, sphG, coneG, prismG, M, cm } from './models';
 import { gltfOf, loadModel, isModelLoaded, isModelFailed } from './assets';
+import { setSceneryFactory } from './mountain';
 import { makeGlass, windowNight } from './windows';
 import { BDEFS } from './defs';
 import { CS } from './world';
@@ -477,6 +478,18 @@ function campPiece(id: string): G | null {
   addShadowTwins(g);
   return g;
 }
+/** Часть декорации карты «Тёмные Скалы» (гора рудника без дерева / её деревянные детали) — масштаб k, пивот в центре по x/z и посередине по высоте (см. mountain.ts) */
+setSceneryFactory((file, k) => {
+  const gl = gltfOf(file); if (!gl) return null;
+  const g = new THREE.Group(), m = gl.scene.clone(true); m.scale.multiplyScalar(k); g.add(m);
+  g.traverse(o => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    const mat = (me.material as THREE.MeshStandardMaterial).clone(); mat.emissiveMap = null; mat.emissiveIntensity = 0; patchGlbMaterial(mat, false);
+    me.material = mat; me.castShadow = true; me.receiveShadow = true;
+  });
+  addShadowTwins(g);
+  return g;
+});
 /** Растяжение модели по высоте относительно «родных» пропорций файла (1 — без растяжения).
  *  Ограда стала заметно ниже прежней процедурной (частокол был ≈ 2.9 ед., ворота ≈ 4.1): теперь частокол ≈ 1.5, ворота ≈ 2.3 ед.
  *  (крестьянин ≈ 1.05). Хотите ещё ниже / выше — меняйте эти числа. */

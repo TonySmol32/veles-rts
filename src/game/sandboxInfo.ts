@@ -1,10 +1,10 @@
 import { _t } from '../i18n';
 /* Песочница — лёгкая часть (без three.js): ключ запуска и описания карт для окна выбора в меню. Сама логика — game/sandbox.ts. */
-export type SbMap = 'grad' | 'grove';
+export type SbMap = 'grad' | 'grove' | 'rocks';
 /** sessionStorage: какую карту песочницы запускать в новой партии */
 export const SB_KEY = 'veles-sandbox';
 
-export const isSbMap = (v: unknown): v is SbMap => v === 'grad' || v === 'grove';
+export const isSbMap = (v: unknown): v is SbMap => v === 'grad' || v === 'grove' || v === 'rocks';
 
 export interface SbMapInfo {
   id: SbMap; title: string; sub: string; desc: string; tasks: string[]; img: string;
@@ -21,5 +21,11 @@ export const SB_MAPS: SbMapInfo[] = [
     desc: _t('Большая карта с девятью районами: Железные горы, болото, священная роща и лагерь разбойников. Все земли открыты для захвата.'),
     tasks: [_t('Занять ближние земли'), _t('Разбить лагерь разбойников'), _t('Решить судьбу Хозяина Рощи'), _t('Занять древнее капище')],
     img: 'sandbox/grove.jpg',
+  },
+  {
+    id: 'rocks', title: _t('Тёмные Скалы'), sub: _t('Девять участков камня и железа'),
+    desc: _t('Карта из девяти участков под гигантской скалой-стеной. Вы начинаете на зелёном уступе у озера, а в самом центре высится Тёмная Гора — там будет шахта. Но вокруг горы засели четыре волчьи стаи.'),
+    tasks: [_t('Развить поселение у озера'), _t('Очистить Волчий лес'), _t('Перебить волков у Тёмной Горы'), _t('Захватить шахту')],
+    img: 'sandbox/rocks.jpg',
   },
 ];

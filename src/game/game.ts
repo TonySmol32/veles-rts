@@ -42,7 +42,7 @@ import { snowCover } from './snow';
 import { sfx } from './sfx';
 import { applyDamage, hittable, type CombatHost } from '../combat/combat';
 import { makeBeacon, updateBeacon } from './beacon';
-import { setupSandboxGrove, spawnSandboxGrad } from './sandbox';
+import { setupSandboxGrove, spawnSandboxGrad, spawnSandboxRocks } from './sandbox';
 import { perf, S, opt } from './perf';
 import { SpatialHash } from './spatial';
 import { reportGameError } from './errors';
@@ -623,6 +623,7 @@ export class Game {
   buildingById(id: number) { return this.buildings.find(b => b.id === id) ?? this.enemyBuildings.find(b => b.id === id); }
   spawnWorld() {
     if (this.tut) { this.tut.spawnWorld(); return; }
+    if (MAPCFG.sandbox === 'rocks') { spawnSandboxRocks(this); return; } // песочница «Тёмные Скалы»
     if (MAPCFG.sandbox === 'grad') { new Tutorial(this).spawnFreeWorld(true); spawnSandboxGrad(this); return; } // песочница: Первый Град с лагерем разбойников и волчьей пещерой
     if (MAPCFG.tutorial) { new Tutorial(this).spawnFreeWorld(); return; } // «Первый Град»: карта обучения без сценария
     const th = this.spawnBuilding('townhall', 18, 29, true);
@@ -1051,6 +1052,7 @@ export class Game {
     if (this.flags.hl?.[b.type]) delete this.flags.hl[b.type]; // построили — подсвечивать больше не нужно
     if (b.zone !== 0 && b.def.cat === 'economy') this.stats.builtRemote++;
     if (b.type === 'pier') b.spot = this.findFishSpot(b); // место лова нужно только пристани: рынок работает где угодно
+    if (b.type === 'mine' && MAPCFG.sandbox === 'rocks' && b.zone === 4) this.world.setMineWood(true); // шахта достроена — на Тёмной Горе встают деревянные части
     this.recalcCaps();
     if (!silent) { this.notify(_t('{0} построено', b.def.name), 'good'); this.puff(b.x, 1.5, b.z, 'dust', 10); sfx.onBuilt(b); }
   }
@@ -1142,6 +1144,7 @@ export class Game {
   /* ---------- какие постройки открыты: сначала шесть основных, остальные открывает сюжет (story.ts → unlockBuilding); закрытые видны в меню серыми ---------- */
   /** районы, где дичь восстанавливается сама: [район, сколько зверей держится, раз в сколько секунд появляется новый] */
   respawnPlan(): [number, number, number][] {
+    if (MAPCFG.sandbox === 'rocks') return [[3, 6, 70]]; // Волчий лес: дичь возвращается сама
     if (this.tut || MAPCFG.sandbox) return [];
     if (MAPCFG.tutorial) return this.flags.s1Open ? [[2, 3, 100], [3, 3, 100], [4, 3, 100], [7, 3, 100], [8, 3, 100]] : [];
     return [[0, 3, 60], [2, 6, 90], [6, 3, 90]];
@@ -1510,9 +1513,9 @@ export class Game {
     // дичь восстанавливается — МЕДЛЕННО: по одному зверю в несколько минут на район, пока их меньше нормы. Сосновый бор (район 2 «Новой земли») — раз в 90 секунд,
     // леса Первого Града (после открытия окрестных земель) — раз в 100 секунд. Зверь появляется вдали от глаз; если весь район на виду — на краю обзора, но не рядом с нашими.
     this.respawnT += 1;
-    if (!this.tut && !MAPCFG.sandbox) {
+    if (!this.tut && (!MAPCFG.sandbox || MAPCFG.sandbox === 'rocks')) {
       const first = MAPCFG.tutorial;
-      if (!first || this.flags.s1Open) {
+      if (!first || this.flags.s1Open || MAPCFG.sandbox === 'rocks') {
         const plan = this.respawnPlan();
         for (const [zi, want, every] of plan) {
           if (this.respawnT % every !== 0) continue;

@@ -262,8 +262,8 @@
 
 /* ---------- Песочница: выбор карты ---------- */
 .sb-lead { margin: 0 0 14px; color: #cdbf9a; font-size: 14px; line-height: 1.45; }
-.sb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-@media (max-width: 720px) { .sb-grid { grid-template-columns: 1fr; } }
+.sb-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 980px) { .sb-grid { grid-template-columns: 1fr; } }
 .sb-card { display: flex; flex-direction: column; text-align: left; padding: 0; overflow: hidden; cursor: pointer; border-radius: 12px; color: #eadfc0;
   background: linear-gradient(180deg, rgba(58, 22, 20, .75), rgba(20, 10, 10, .92)); border: 1px solid rgba(226, 184, 100, .35); transition: transform .15s, border-color .15s, box-shadow .15s; }
 .sb-card:hover, .sb-card:focus-visible { transform: translateY(-2px); border-color: rgba(246, 212, 130, .9); box-shadow: 0 8px 28px rgba(0, 0, 0, .55), 0 0 18px rgba(170, 60, 40, .35); outline: none; }

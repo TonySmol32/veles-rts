@@ -56,7 +56,7 @@ export interface SaveData {
   /** поселение (карта мира) и тип карты: main — основная, grad1 — обучающая карта без сценария («Первый Град») */
   sid?: Sid | null; map?: 'main' | 'grad1';
   /** песочница: какая карта (без сюжета, все постройки открыты) */
-  sandbox?: 'grad' | 'grove' | null;
+  sandbox?: 'grad' | 'grove' | 'rocks' | null;
   time: number; speed: number; res: Record<string, number>; techs: string[];
   nums: Record<string, number>;
   stats: any; flags: any; story: any; objectives: boolean[][]; events: { id: string; arg?: number; expire?: number }[];
@@ -106,10 +106,11 @@ function dec(v: any, m: Maps): any {
 }
 
 /* ---------- снимок игры ---------- */
+const sbTitle = () => (MAPCFG.sandbox === 'grad' ? _t('Первый Град') : MAPCFG.sandbox === 'rocks' ? _t('Тёмные Скалы') : _t('Участок с рощей'));
 const bag = (src: Record<string, number>, digits: number) => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(digits) : 0]));
 function metaOf(g: Game, id: string): SaveMeta {
   return {
-    id, sid: g.sid, label: MAPCFG.sandbox ? _t('Песочница: {0}', MAPCFG.sandbox === 'grad' ? _t('Первый Град') : _t('Участок с рощей')) : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: MAPCFG.sandbox ?? undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
+    id, sid: g.sid, label: MAPCFG.sandbox ? _t('Песочница: {0}', sbTitle()) : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: MAPCFG.sandbox ?? undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
     pop: g.units.filter(u => !u.dead && u.team === 'player').length,
     buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
     zones: g.zonesOwned(),
