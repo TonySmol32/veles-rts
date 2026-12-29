@@ -6,7 +6,7 @@ import {
   giftLeshySpirit, leshyKnown, princeTier, requestRetinue, retinueBlock, retinuePrice, talkLeshy, truceLeft,
 } from '../game/diplomacy';
 import { Handshake } from 'lucide-react';
-import { MAPCFG, RES_LIST, type Res } from '../game/defs';
+import { RES_LIST, type Res, isSandbox } from '../game/defs';
 import { writeMap, type Sid } from '../game/mapState';
 import { convoysOf, dispatchWagon, fmtLeft, loadText, nowClock, resLabel, tradePartners, tradeView, wagonLeft } from '../game/trade';
 import { villageName } from '../game/worldSim';
@@ -174,7 +174,7 @@ function Neighbor({ g, sid, bump }: { g: Game; sid: Sid; bump: () => void }) {
 export function DiplomacyModal({ g, onClose }: { g: Game; onClose: () => void }) {
   const [, setTick] = useState(0);
   const bump = () => { setTick(x => x + 1); g.emit(); };
-  const sandbox = !!MAPCFG.sandbox;
+  const sandbox = isSandbox();
   // игрок открыл вкладку — подсветка на кнопке гаснет
   useEffect(() => { if (g.dipNew) { writeMap({ dipSeen: true }); g.dipNew = false; g.emit(); } }, [g]);
   const les = leshyKnown(g), ban = banditsKnown(g), partners = sandbox ? [] : tradePartners(g);

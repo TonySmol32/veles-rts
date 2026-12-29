@@ -3,7 +3,7 @@
    а для старых сохранений без неё — из самого сохранения. */
 import { RES_LIST, type Res } from './defs';
 import { readMeta, readSave } from './saveStore';
-import type { Sid } from './mapState';
+import { GLOBAL_UNLOCKS, readMap, writeMap, type Sid } from './mapState';
 
 export type ResBag = Record<Res, number>;
 const zero = (): ResBag => Object.fromEntries(RES_LIST.map(r => [r.id, 0])) as ResBag;
@@ -24,7 +24,7 @@ export interface WorldStats {
 
 export function readWorldStats(): WorldStats {
   const cities: CityStat[] = [];
-  for (const sid of ['s1', 's2'] as Sid[]) {
+  for (const sid of ['s1', 's2', 's3'] as Sid[]) {
     const m = readMeta(sid); if (!m) continue;
     let res = pick(m.res);
     if (!res) { const d = readSave<{ res: Record<string, number> }>(sid); res = pick(d?.res); }
@@ -43,4 +43,19 @@ export function readWorldStats(): WorldStats {
     total.pop += c.pop; total.buildings += c.buildings; total.zones += c.zones; total.army += c.army ?? 0;
   }
   return { cities, total };
+}
+
+/** Старые партии: постройки, открытые в сохранённом граде (например дом ремесленника во втором), не попали на карту мира —
+ *  читаем их прямо из сохранений s1/s2/s3 и делаем общими. Возвращает true, если карта изменилась. */
+export function mergeUnlocksFromSaves(): boolean {
+  const m = readMap(), un = { ...(m.unlocked ?? {}) };
+  let changed = false;
+  for (const sid of ['s1', 's2', 's3'] as Sid[]) {
+    if (!readMeta(sid)) continue;
+    const u = readSave<{ flags?: { unlock?: Record<string, boolean> } }>(sid)?.flags?.unlock;
+    if (!u) continue;
+    for (const id of GLOBAL_UNLOCKS) if (u[id] && !un[id]) { un[id] = true; changed = true; }
+  }
+  if (changed) writeMap({ unlocked: un });
+  return changed;
 }

@@ -211,7 +211,9 @@ export function unitTitle(kind: string, prof: ProfId, female: boolean) {
    Мир один и тот же (160×110), но «обучающий» режим подменяет список районов на месте (ZONES — общий массив, его читают все модули)
    и включает MAPCFG.tutorial: берег моря на западе, поле с редкими деревьями в центре и сплошной лес вокруг. */
 /** tutorial — карта обучения (берег + поляна); free — та же карта, но без сценария обучения: «Первый Град», в котором можно играть дальше */
-export const MAPCFG: { tutorial: boolean; free: boolean; sandbox: null | 'grad' | 'grove' | 'rocks' } = { tutorial: false, free: false, sandbox: null };
+export const MAPCFG: { tutorial: boolean; free: boolean; sandbox: null | 'grad' | 'grove' | 'rocks'; cliffs: boolean } = { tutorial: false, free: false, sandbox: null, cliffs: false };
+/** настоящая песочница (без сюжета). «Скальный Град» (третий град кампании) играется на той же карте, что песочница «Тёмные Скалы» (MAPCFG.sandbox === 'rocks'), но с сюжетом — у него MAPCFG.cliffs */
+export const isSandbox = () => !!MAPCFG.sandbox && !MAPCFG.cliffs;
 const tz = (id: number, key: string, name: string, cx: number, cz: number, weight: number, color: [number, number, number], o: Partial<ZoneDef> = {}): ZoneDef => ({
   id, key, name, cx, cz, weight, color, treeDensity: 0.62, treeKind: 'pine', fertility: 0, game: false, flowers: false, slots: 0, cost: 0, needsClear: false, magic: 1,
   desc: _t('Дремучий лес. Пройти здесь пока нельзя.'), threat: _t('Неизвестно'), features: [_t('Лес')], treeClear: 0, ...o,
@@ -289,15 +291,20 @@ export const SB_ROCKS_ZONES: ZoneDef[] = [
 /** район лагеря разбойников и пещеры волков / Хозяина Рощи: на большой карте — 7 и 6, на карте Первого Града в песочнице — 5 и 6 */
 export const banditZoneId = () => (MAPCFG.sandbox === 'grad' ? 5 : MAPCFG.sandbox === 'rocks' ? -1 : 7);
 export const leshyZoneId = () => (MAPCFG.tutorial ? -1 : 6);
-export function enableSandbox(map: 'grad' | 'grove' | 'rocks') {
-  if (map === 'rocks') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...SB_ROCKS_ZONES); }
+/** Скальный Град: те же скалы, но у озера почти нет плодородной земли — зерном здесь сыт не будешь, нужны склады и помощь соседей */
+export const CLIFFS_ZONES: ZoneDef[] = SB_ROCKS_ZONES.map(z => z.id === 0
+  ? { ...z, fertility: 0.3, desc: _t('Зелёный уступ над тёмным озером. Плодородной земли почти нет — тонкий слой почвы над камнем: поле даёт совсем мало. Зато здесь есть вода, камень рядом и место для складов.') }
+  : z);
+export function enableSandbox(map: 'grad' | 'grove' | 'rocks', cliffs = false) {
+  MAPCFG.cliffs = map === 'rocks' && cliffs;
+  if (map === 'rocks') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...(cliffs ? CLIFFS_ZONES : SB_ROCKS_ZONES)); }
   else if (map === 'grad') { MAPCFG.tutorial = true; MAPCFG.free = true; ZONES.splice(0, ZONES.length, ...SB_GRAD_ZONES); }
   else { MAPCFG.tutorial = false; MAPCFG.free = false; ZONES.splice(0, ZONES.length, ...BASE_ZONES); }
   MAPCFG.sandbox = map;
 }
 
 /** подменить районы обучающими (вызывать до создания Game) */
-export function enableTutorialMap(free = false) { MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...(free ? S1_ZONES : TUT_ZONES)); }
+export function enableTutorialMap(free = false) { MAPCFG.cliffs = false; MAPCFG.sandbox = null; MAPCFG.tutorial = true; MAPCFG.free = free; ZONES.splice(0, ZONES.length, ...(free ? S1_ZONES : TUT_ZONES)); }
 
 /** Снимок большого мира, каким он был при загрузке модуля. Обстановка обучения подменяет ZONES
  *  НА МЕСТЕ, поэтому, когда в том же окне потом играют обычное поселение (вход с карты земель
@@ -317,6 +324,6 @@ export const STORY_LOCKED_ZONES = [3, 5, 6, 7];
 
 /** Обычный большой мир: снимаем настройки обучающего лагеря. */
 export function resetMapConfig() {
-  MAPCFG.tutorial = false; MAPCFG.free = false; MAPCFG.sandbox = null;
+  MAPCFG.tutorial = false; MAPCFG.free = false; MAPCFG.sandbox = null; MAPCFG.cliffs = false;
   ZONES.splice(0, ZONES.length, ...CAMPAIGN_ZONES);
 }

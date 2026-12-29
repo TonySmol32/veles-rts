@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { Game } from '../game/game';
-import { RES_LIST, SEASONS, MAPCFG, type Res } from '../game/defs';
+import { RES_LIST, SEASONS, MAPCFG, type Res, isSandbox } from '../game/defs';
 import { mapExitLocked, requestReturnToMap } from '../game/nav';
 import { marketQuest } from '../game/marketSpot';
 import { resolveEvent, VICTORY, type GameEvent } from '../game/story';
@@ -133,7 +133,7 @@ export const MapExitButton = memo(function MapExitButton({ g }: { g: Game }) {
 
 /** В Первом Граде (карта обучения без сценария) целей миссии нет — только короткая подсказка */
 function ObjectivesView({ g, forceOpen }: { g: Game; forceOpen?: boolean }) {
-  if (MAPCFG.sandbox) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
+  if (isSandbox()) return <SandboxObjectives g={g} forceOpen={forceOpen} />;
   if (MAPCFG.tutorial && g.flags.s1Mission) return <MissionObjectives g={g} forceOpen={forceOpen} parallel title={g.flags.s1Grown ? _t('Миссия: «Главный град Велеса»') : _t('Миссия: «Процветающий Град»')} />;
   if (MAPCFG.tutorial) return (
     <div className="vm-obj pointer-events-auto" style={{ maxWidth: 300 }}>

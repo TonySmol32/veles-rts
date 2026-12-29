@@ -22,7 +22,7 @@ import { Loading } from './ui/Loading';
 import { MobileHud, useIsMobile } from './ui/Mobile';
 import { stylizeBuildingIcons } from './game/icons';
 import { FpsCounter } from './ui/FpsCounter';
-import { MAPCFG, enableSandbox, enableTutorialMap, resetMapConfig } from './game/defs';
+import { MAPCFG, enableSandbox, enableTutorialMap, isSandbox, resetMapConfig } from './game/defs';
 import { SKIP_TUT_KEY } from './game/tutorial';
 import { mapExitLocked, requestReturnToMap } from './game/nav';
 import { ReturnToMapDialog } from './ui/ReturnToMap';
@@ -76,7 +76,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
   useEffect(() => { if (g.sid === 's1' && !g.tut) showFirstCityIntro(g); }, [g]); // Первый Град: после совета деревень крестьянин говорит о людях с побережья и о рынке (один раз)
   useLayoutEffect(() => { g.hideScene = menu; }, [g, menu]); // до первой отрисовки — без «мелькающей» карты
   const toggle = (p: NonNullable<Panel>) => setPanel(cur => (cur && cur.k === p.k && (p.k !== 'res' || (cur as any).r === p.r) ? null : p));
-  const parties = (MAPCFG.sandbox ? 1 : 0) + tradePartners(g).length + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
+  const parties = (isSandbox() ? 1 : 0) + tradePartners(g).length + (leshyKnown(g) ? 1 : 0) + (banditsKnown(g) ? 1 : 0);
   const ev = g.events[0];
   const talkEv = g.events.find(e => e.who); // диалог людей: встаёт внизу на место информационной панели
   const cardEv = g.events.find(e => !e.who);  // обычное событие: карточка сверху по центру
@@ -92,7 +92,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
   // перезапуск страницы с новой партией / загруженным сохранением: автосохранение старой партии не пишем (игрок сам решил её оставить)
   const restart = (loadId?: string) => {
     autosaveGuard.off = true;
-    const sb = MAPCFG.sandbox; // песочница перезапускается на той же карте и не трогает прогресс сюжета
+    const sb = isSandbox() ? MAPCFG.sandbox : null; // песочница перезапускается на той же карте и не трогает прогресс сюжета
     if (!loadId && !sb) resetWorldProgress(); // новая игра начинается с обучения, карта мира и оба града — с нуля
     try { if (loadId) { sessionStorage.setItem(LOAD_KEY, loadId); sessionStorage.removeItem(NEW_KEY); } else { sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.removeItem(LOAD_KEY); if (sb) { sessionStorage.setItem(SB_KEY, sb); sessionStorage.setItem(SKIP_TUT_KEY, '1'); } } } catch { /* ignore */ }
     // страница сейчас перезагрузится — показываем ту же заставку, что и на входе, чтобы не было пустого экрана
@@ -169,7 +169,7 @@ function Hud({ g, resume, intro }: { g: Game; resume: boolean; intro: boolean })
       {g.over && <Boundary name="EndScreen" variant="screen" {...bp}><EndScreen g={g} /></Boundary>}
       {menu && <div className="pointer-events-auto"><Boundary name="Menu" variant="screen" {...bp}><MainMenu started={g.started} onContinue={onContinue} onNew={onNew} onLoad={id => restart(id)}
         onMap={g.sid && g.started && !mapExitLocked(g) ? () => requestReturnToMap(g) : undefined}
-        onHome={MAPCFG.sandbox && g.started ? () => { void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); }); } : undefined}
+        onHome={isSandbox() && g.started ? () => { void autosave(g).catch(() => undefined).finally(() => { autosaveGuard.off = true; bootHold(_t('Возвращаемся в меню…')); location.reload(); }); } : undefined}
         onSave={g.started && !g.over && !g.tut ? id => writeSave(g, id, true) : undefined} onQuit={() => autosave(g)} onWipe={() => restart()} /></Boundary></div>}
       {g.mapPrompt && g.sid && <Boundary name="ReturnToMap" variant="screen" {...bp}><ReturnToMapDialog g={g} /></Boundary>}
     </div>
@@ -188,13 +188,15 @@ export default function GameApp() {
     try { loadId = sessionStorage.getItem(LOAD_KEY); } catch { /* ignore */ }
     if (loadId) {
       data = readSave<SaveData>(loadId);
-      sid = data?.sid ?? (loadId === 's1' || loadId === 's2' ? loadId : null);
-    } else { try { const s = sessionStorage.getItem(SID_KEY); sid = s === 's1' || s === 's2' ? s : null; } catch { /* ignore */ } }
+      sid = data?.sid ?? (loadId === 's1' || loadId === 's2' || loadId === 's3' ? loadId : null);
+    } else { try { const s = sessionStorage.getItem(SID_KEY); sid = s === 's1' || s === 's2' || s === 's3' ? s : null; } catch { /* ignore */ } }
     if (data) sandbox = isSbMap(data.sandbox) ? data.sandbox : null;
     else if (!loadId) { try { const v = sessionStorage.getItem(SB_KEY); sandbox = isSbMap(v) ? v : null; } catch { /* ignore */ } }
-    if (sandbox) sid = null;
+    const cliffs = sid === 's3'; // Скальный Град — сюжетный град на карте «Тёмные Скалы»
+    if (cliffs) sandbox = 'rocks';
+    else if (sandbox) sid = null;
     const free = data ? data.map === 'grad1' : sid === 's1';
-    return { loadId, sid, data, free, sandbox };
+    return { loadId, sid, data, free, sandbox, cliffs };
   });
   const { loadId } = boot;
   const [resumed, setResumed] = useState(false);
@@ -218,7 +220,7 @@ export default function GameApp() {
     try {
       // пришли на карту без перезагрузки: снимаем прошлые настройки мира (см. defs.resetMapConfig)
       autosaveGuard.off = false;
-      if (boot.sandbox) enableSandbox(boot.sandbox); // песочница: своя карта, все постройки открыты, без сюжета
+      if (boot.sandbox) enableSandbox(boot.sandbox, boot.cliffs); // песочница: своя карта, все постройки открыты, без сюжета
       else if (tutorial) { enableTutorialMap(); autosaveGuard.off = true; } // обучение: своя карта и без автосохранений
       else if (boot.free) enableTutorialMap(true); // Первый Град: та же карта, но без сценария — играем дальше
       else resetMapConfig(); // обычный большой мир: снимаем обстановку обучения, если в этом окне её уже играли

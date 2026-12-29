@@ -153,9 +153,11 @@ export function setupSandboxGrove(g: Game) {
 }
 
 /** карта «Тёмные Скалы»: поселение у озера, волки в лесу и по четыре стаи у Тёмной Горы, дичь в лесу */
+/** стартовые запасы Скального Града: скромные, еды в обрез — зиму без складов и помощи соседей не пережить */
+const CLIFFS_RES: Partial<Record<Res, number>> = { food: 120, wood: 180, stone: 40, iron: 0, silver: 30, honey: 0, fur: 0, tools: 4 };
 export function spawnSandboxRocks(g: Game) {
   const r = rng(515);
-  Object.assign(g.res, SB_RES);
+  Object.assign(g.res, MAPCFG.cliffs ? CLIFFS_RES : SB_RES);
   const T = SB_ROCKS.town;
   const th = g.spawnBuilding('townhall', Math.round(T.x / 2 - 4), Math.round(T.z / 2 - 4), true);
   g.townhall = th;

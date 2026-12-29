@@ -3,6 +3,7 @@ import { MainMenu } from './ui/MainMenu';
 import { WorldMap } from './ui/WorldMap';
 import { Loading } from './ui/Loading';
 import { LOAD_KEY, latestSaveId, readMeta } from './game/saveStore';
+import type { Sid } from './game/worldTypes';
 import { SB_KEY, type SbMap } from './game/sandboxInfo';
 import { hasMapProgress, SID_KEY, VIEW_KEY } from './game/mapState';
 import { NEW_KEY, SKIP_TUT, prepareEnter, resetWorldProgress } from './game/enter';
@@ -17,7 +18,7 @@ import { _t } from './i18n';
 /* Три экрана: главное меню → карта земель Велеса → игра (поселение).
    Меню и карта — лёгкие оболочки: пока они открыты, грузятся только React, меню, карта и её картинка.
    Код игры (three.js, мир, интерфейс), портреты, иконки и GLB-модели подтягиваются при входе в поселение или в обучение. */
-/* МНОГО-ДЕРЕВЕНЬ: enter(sid) принимает только 's1' | 's2' — расширить вместе с Sid */
+/* МНОГО-ДЕРЕВЕНЬ: enter(sid) принимает любой Sid (s1, s2, s3 — Скальный Град) */
 const GameApp = lazy(() => import('./GameApp'));
 type View = 'menu' | 'map' | 'game';
 
@@ -80,7 +81,7 @@ export default function App() {
     // игровое окно вместо системного window.confirm
     void confirmDialog({
       title: _t('Новая игра'), danger: true, yes: _t('Начать заново'),
-      text: _t('Карта земель и оба града (Первый Град и град у рощи) будут стёрты. Ручные сохранения останутся.'),
+      text: _t('Карта земель и все грады (Первый Град, град у рощи и Скальный Град) будут стёрты. Ручные сохранения останутся.'),
     }).then(ok => { if (ok) doNew(); });
   };
   const launchLoad = (id: string) => { try { sessionStorage.setItem(LOAD_KEY, id); } catch { /* ignore */ } startGameMusic(); setView('game'); };
@@ -89,7 +90,7 @@ export default function App() {
     try { sessionStorage.removeItem(LOAD_KEY); sessionStorage.removeItem(SKIP_TUT); sessionStorage.removeItem(SID_KEY); sessionStorage.setItem(NEW_KEY, '1'); sessionStorage.setItem(SKIP_TUT, '1'); sessionStorage.setItem(SB_KEY, map); } catch { /* ignore */ }
     startGameMusic(); setView('game');
   };
-  const enter = (sid: 's1' | 's2') => { prepareEnter(sid); startGameMusic(); setView('game'); };
+  const enter = (sid: Sid) => { prepareEnter(sid); startGameMusic(); setView('game'); };
   // «Продолжить»: если игрок уже дошёл до карты — открываем её с последним прогрессом; иначе, как раньше, последнее сохранение
   const onContinue = () => {
     const last = latestSaveId();

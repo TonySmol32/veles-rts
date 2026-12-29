@@ -29,7 +29,7 @@ const fmtRate = (n: number) => { const v = Math.round(n * 10) / 10; return `${v 
 export function Treasury({ stats, names, hide }: { stats: WorldStats; names: Record<Sid, string | null>; hide?: boolean }) {
   const [open, setOpen] = useState(false);
   const { cities, total } = stats;
-  const nameOf = (sid: Sid) => names[sid] ?? (sid === 's1' ? _t('Первый Град') : _t('Град у рощи'));
+  const nameOf = (sid: Sid) => names[sid] ?? (sid === 's1' ? _t('Первый Град') : sid === 's3' ? _t('Скальный Град') : _t('Град у рощи'));
   const none = cities.length === 0;
   return (
     <div data-ui className={`wm-ui wm-tre ${open ? 'open' : ''} ${hide ? 'hide' : ''}`}>

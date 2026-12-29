@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mountain, Waves } from 'lucide-react';
-import { IDLE_LIMIT, availableReveals, groveVisitedIn, readMap, writeMap, yearOf, type MapState, type Reveal, type Sid } from '../game/mapState';
+import { CLIFFS_NAME, IDLE_LIMIT, availableReveals, groveVisitedIn, readMap, writeMap, yearOf, type MapState, type Reveal, type Sid } from '../game/mapState';
 import { hasSettlementSave } from '../game/enter';
 import { activeVillages, cancelConvoy, endYear, neighbors } from '../game/worldSim';
 import type { WorldReport } from '../game/worldTypes';
@@ -367,13 +367,15 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
   const metaLine = (sid: Sid) => { const m = readMeta(sid); return m ? describeMeta(m).stats : undefined; };
   const places = useMemo<Record<PlaceId, Place>>(() => {
-    const has2 = hasSettlementSave('s2');
+    const has2 = hasSettlementSave('s2'), has3 = hasSettlementSave('s3');
     return {
       p1: { id: 'p1', kind: 'city', state: 'settled', name: map.s1Name ?? _t('Первый Град'), sub: _t('Первый град'), labeled: settled1, kicker: _t('Первый град на землях Велеса'), text: TEXT.p1, sid: 's1', action: _t('Продолжить развитие града'), hint: metaLine('s1') },
       p2: settled2
         ? { id: 'p2', kind: 'city', state: 'settled', name: map.s2Name!, sub: _t('Град у рощи'), labeled: true, kicker: _t('Град у рощи'), text: TEXT.p2Done, sid: 's2', action: _t('Вернуться в град'), hint: metaLine('s2') }
         : { id: 'p2', kind: 'city', state: 'open', name: _t('Участок с рощей'), sub: _t('Земли для освоения'), labeled: true, kicker: _t('Земли для освоения'), text: TEXT.p2Open, sid: 's2', action: has2 ? _t('Вернуться в град') : _t('Основать град'), hint: has2 ? metaLine('s2') : _t('Побывайте здесь — когда вы выйдете на карту, месту можно будет дать имя и сделать его градом. Дальше: договориться с Хозяином Рощи, разбить разбойников, посетить древнее капище.') },
-      p3: { id: 'p3', kind: 'city', state: 'locked', name: _t('Тёмные скалы'), sub: _t('Путь к скалам'), labeled: true, kicker: _t('Тропа к скалам'), text: TEXT.p3, hint: _t('Заглушка: земли ещё не готовы к заселению — продолжение следует.') },
+      p3: has3
+        ? { id: 'p3', kind: 'city', state: 'settled', name: CLIFFS_NAME(), sub: _t('Град в скалах'), labeled: true, kicker: _t('Град в скалах'), text: TEXT.p3Done, sid: 's3', action: _t('Вернуться в град'), hint: metaLine('s3') }
+        : { id: 'p3', kind: 'city', state: 'open', name: _t('Тёмные скалы'), sub: _t('Земли для освоения'), labeled: true, kicker: _t('Земли для освоения'), text: TEXT.p3, sid: 's3', action: _t('Основать град'), hint: _t('Скудная земля, камень и железо. Без помощи соседей и запасов на зиму здесь не прожить.') },
       p4: { id: 'p4', kind: 'city', state: 'locked', name: _t('Широкие поля'), sub: _t('Путь к полям'), labeled: true, kicker: _t('Тропа к полям'), text: TEXT.p4, hint: _t('Заглушка: земли ещё не готовы к заселению — продолжение следует.') },
       mt: { id: 'mt', kind: 'landmark', state: 'known', name: _t('Белый Хребет'), sub: _t('Весть от богов'), labeled: true, kicker: _t('Открыто на древнем капище'), text: TEXT.mt, hint: _t('Путь в горы закрыт — продолжение следует.') },
       wf: { id: 'wf', kind: 'landmark', state: 'known', name: _t('Гремучий Порог'), sub: _t('Водопад'), labeled: true, kicker: _t('Достопримечательность'), text: TEXT.wf, hint: _t('За водопадом лежат земли, куда ещё не ступала нога поселенца.'), leftSide: true },
@@ -1080,9 +1082,9 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       {/* интерфейс */}
       <button data-ui className="wm-ui wm-btn wm-back" onClick={onBack}><kbd>Esc</kbd>  {_t('Назад')}</button>
 
-      <Journal entries={map.journal ?? []} names={{ s1: map.s1Name ?? _t('Первый Град'), s2: map.s2Name ?? _t('Град у рощи') }} hide={!!card} />
+      <Journal entries={map.journal ?? []} names={{ s1: map.s1Name ?? _t('Первый Град'), s2: map.s2Name ?? _t('Град у рощи'), s3: CLIFFS_NAME() }} hide={!!card} />
 
-      <Treasury stats={stats} names={{ s1: map.s1Name, s2: map.s2Name }} hide={!!card && window.innerWidth <= 760} />
+      <Treasury stats={stats} names={{ s1: map.s1Name, s2: map.s2Name, s3: CLIFFS_NAME() }} hide={!!card && window.innerWidth <= 760} />
 
       <div data-ui className={`wm-ui wm-zoom ${card ? 'hide' : ''}`}>
         <button className="wm-btn" title={_t('Приблизить (+)')} onClick={() => api.current?.zoomBy(1.4)}>+</button>

@@ -3,6 +3,7 @@
    Модуль лёгкий (без three.js): им пользуются и карта, и игра. */
 
 import { YEAR_LEN } from './defs';
+import { _t } from '../i18n';
 import type { Arrival, Convoy, Sid, WorldReport } from './worldTypes';
 import type { JournalEntry } from './journal';
 export type { Sid };
@@ -41,6 +42,8 @@ export interface MapState {
   s2Built?: boolean;
   /** игрок уже побывал на участке с рощей (вошёл в него с карты). До этого карта молчит про рынок, а после выхода из рощи просит дать граду имя */
   s2Visited?: boolean;
+  /** игрок уже входил в Тёмные Скалы (третий град) */
+  s3Visited?: boolean;
   /** постройки, открытые сюжетом в одном граде, но доступные во ВСЕХ градах (пристань рыбака, склад) — см. story.syncGlobalUnlocks */
   unlocked?: Record<string, boolean>;
   /** разговоры, которые уже прозвучали в каком-то граде и не должны повторяться в других (shoreTalk, warehouseTalk) */
@@ -92,10 +95,10 @@ export const STONE_GOAL = 200;
 export const IDLE_LIMIT = 5;
 
 /** МНОГО-ДЕРЕВЕНЬ: список деревень, которые участвуют в подсчёте лет. Добавили деревню — допишите сюда. */
-export const SETTLEMENTS: Sid[] = ['s1', 's2'];
+export const SETTLEMENTS: Sid[] = ['s1', 's2', 's3'];
 /** МНОГО-ДЕРЕВЕНЬ: тропы между деревнями (пунктирные линии на карте). Обоз идёт только по ним, по одному отрезку за год.
  *  Совпадает с ROADS в ui/worldmap/data.ts (r12 = s1–s2). Новую тропу — сюда и в ROADS. */
-export const LINKS: [Sid, Sid][] = [['s1', 's2']];
+export const LINKS: [Sid, Sid][] = [['s1', 's2'], ['s2', 's3']];
 
 /* Календарь после обучения идёт со второго года: первый год — обучение (годы одинаковы на всех картах) */
 export const FIRST_CLOCK = YEAR_LEN;
@@ -124,7 +127,8 @@ export function clearMap(): void { try { localStorage.removeItem(MAP_KEY); } cat
 export const hasMapProgress = () => readMap().tutorialDone;
 
 /** Постройки, которые, однажды открывшись в любом граде, открыты сразу везде */
-export const GLOBAL_UNLOCKS = ['pier', 'warehouse', 'manor', 'barracks', 'tower', 'lodge'] as const;
+/** Любая постройка, которую открыл сюжет (кроме рынка — он строится только в Первом Граде), становится доступна во всех градах. Список полный: см. story.unlockBuilding. */
+export const GLOBAL_UNLOCKS = ['pier', 'apiary', 'lodge', 'warehouse', 'manor', 'craft', 'mine', 'barracks', 'armory', 'tower', 'volkhvhut'] as const;
 /** Разговоры, которые звучат один раз на весь мир (в каком граде случится первым — там и скажут) */
 export const GLOBAL_TALKS = ['shoreTalk', 'warehouseTalk'] as const;
 
@@ -136,10 +140,12 @@ export function groveVisitedIn(m: MapState, hasSave: boolean): boolean {
 /** Победа в Граде с Рощей: на карте можно дать имя городу и открывается третья точка */
 export function markS2Won(): void { writeMap({ s2Won: true }); }
 
+/** третий град (Тёмные Скалы) имени от игрока не просит: у него есть собственное */
+export const CLIFFS_NAME = () => _t('Скальный Град');
 export const settlementName = (sid: Sid | null | undefined): string | null => {
   if (!sid) return null;
   const m = readMap();
-  return sid === 's1' ? m.s1Name : m.s2Name;
+  return sid === 's1' ? m.s1Name : sid === 's3' ? CLIFFS_NAME() : m.s2Name;
 };
 
 /** Какие этапы раскрытия уже доступны по прогрессу (в порядке появления) */
@@ -151,6 +157,7 @@ export function availableReveals(m: MapState): Reveal[] {
   // (ещё до того, как дадим имя новому граду), поэтому он стоит в очереди раньше троп.
   if (m.s2Won) out.push('mt');
   // Роща пройдена и град назван — открываются сразу два пути: к скалам (p3) и к полям (p4). Пока это заглушки.
-  if (m.s2Won && m.s2Name) out.push('r23', 'p3', 'r24', 'p4', 'wf');
+  // (имя града не требуется: пути открывает сам рассказ волхва на капище)
+  if (m.s2Won) out.push('r23', 'p3', 'r24', 'p4', 'wf');
   return out;
 }

@@ -17,7 +17,7 @@
      5. leaveSettlement(): обозы в пути во время долгого пребывания игрока в поселении стоят на месте — двигаются только по «Концу года».
    ===================================================================== */
 import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, UDEFS, seasonMulOf, type Res } from './defs';
-import { IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, STONE_GOAL, readMap, writeMap, yearOf, type MapState } from './mapState';
+import { CLIFFS_NAME, IDLE_LIMIT, LINKS, SETTLEMENTS, SILVER_AID, STONE_GOAL, readMap, writeMap, yearOf, type MapState } from './mapState';
 import { commitSave, readMeta, readSave, type SaveMeta } from './saveStore';
 import { closeJournal } from './journal';
 import { KINDS, NAT_RES, type Arrival, type Convoy, type Forecast, type Kind, type MoveRep, type NatRes, type ResBag, type Sid, type VState, type VillageDelta, type VillageSeg, type VillageSnap, type WorldReport } from './worldTypes';
@@ -322,7 +322,7 @@ export const isExtinct = (v: { pop: number }) => v.pop <= 0;
    ===================================================================== */
 export function villageName(sid: Sid): string {
   const m = readMap();
-  return (sid === 's1' ? m.s1Name ?? _t('Первый Град') : m.s2Name ?? _t('Град у рощи'));
+  return (sid === 's1' ? m.s1Name ?? _t('Первый Град') : sid === 's3' ? CLIFFS_NAME() : m.s2Name ?? _t('Град у рощи'));
 }
 export const neighbors = (sid: Sid): Sid[] => LINKS.flatMap(([a, b]) => (a === sid ? [b] : b === sid ? [a] : []));
 /** МНОГО-ДЕРЕВЕНЬ: кратчайший путь по тропам (поиск в ширину); null — дороги нет */

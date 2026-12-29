@@ -1,6 +1,6 @@
 import type { Game } from './game';
 import { Unit, Building, setUid, getUid, type WallSeg } from './entities';
-import { DAY_LEN, START_RES, MAPCFG, banditZoneId, leshyZoneId, type Res } from './defs';
+import { DAY_LEN, START_RES, MAPCFG, banditZoneId, leshyZoneId, type Res, isSandbox } from './defs';
 import { settlementName, type Sid } from './mapState';
 import { restoreEvent } from './story';
 import { spawnCamp, clearCamp, spawnWoodFire } from './camp';
@@ -110,7 +110,7 @@ const sbTitle = () => (MAPCFG.sandbox === 'grad' ? _t('Первый Град') :
 const bag = (src: Record<string, number>, digits: number) => Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Number.isFinite(v) ? +v.toFixed(digits) : 0]));
 function metaOf(g: Game, id: string): SaveMeta {
   return {
-    id, sid: g.sid, label: MAPCFG.sandbox ? _t('Песочница: {0}', sbTitle()) : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: MAPCFG.sandbox ?? undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
+    id, sid: g.sid, label: isSandbox() ? _t('Песочница: {0}', sbTitle()) : settlementName(g.sid) ? `«${settlementName(g.sid)}»` : undefined, sb: isSandbox() ? MAPCFG.sandbox ?? undefined : undefined, ts: Date.now(), time: g.time, day: Math.floor(g.time / DAY_LEN) + 1, season: g.season, year: g.year,
     pop: g.units.filter(u => !u.dead && u.team === 'player').length,
     buildings: g.buildings.filter(b => !b.dead && !b.def.wall && !b.def.gate).length,
     zones: g.zonesOwned(),

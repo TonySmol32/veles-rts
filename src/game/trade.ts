@@ -9,7 +9,7 @@
        а сам приём происходит в расчёте мира при выходе на карту (там же появится запись в отчёте «пока вас не было»).
    ===================================================================== */
 import type { Game } from './game';
-import { DAY_LEN, MAPCFG, RES_LIST, SEASON_LEN, YEAR_LEN, type Res } from './defs';
+import { DAY_LEN, RES_LIST, SEASON_LEN, YEAR_LEN, type Res, isSandbox } from './defs';
 import { readMap, writeMap, yearOf, type Sid } from './mapState';
 import { afterDelivery, depositTo, findPath, hopsOf, neighbors, pendingFor, projectVillage, villageName, withdrawFrom, zeroBag } from './worldSim';
 import { readMeta } from './saveStore';
@@ -20,7 +20,7 @@ import { _t, plural } from '../i18n';
 export const nowClock = (g: Game): number => g.time + g.calOff;
 /** соседние грады, с которыми можно торговать обозом */
 export function tradePartners(g: Game): Sid[] {
-  if (!g.sid || g.tut || MAPCFG.sandbox) return [];
+  if (!g.sid || g.tut || isSandbox()) return [];
   return neighbors(g.sid).filter(n => !!readMeta(n));
 }
 /** сколько секунд обоз этого града ещё занят (0 — свободен) */
@@ -108,7 +108,7 @@ export function convoysOf(g: Game): Convoy[] {
 
 /** Раз в секунду: груз, который едет к нам, принимаем в момент прибытия; о доехавшем до соседа сообщаем (сама доставка — в расчёте мира при выходе на карту) */
 export function tickConvoys(g: Game): void {
-  const sid = g.sid; if (!sid || !g.started || g.tut || MAPCFG.sandbox) return;
+  const sid = g.sid; if (!sid || !g.started || g.tut || isSandbox()) return;
   const map = readMap(); if (!map.convoys.length) return;
   const now = nowClock(g); let changed = false; const keep: Convoy[] = [];
   for (const c of map.convoys) {
@@ -127,6 +127,7 @@ function receive(g: Game, c: Convoy): void {
     if (take > 0) { g.addRes(r.id, take, undefined, undefined, 'trade'); got[r.id] = take; }
     if (take < n) left[r.id] = n - take;
   }
+  if (Object.keys(got).length) g.flags.convoyGot = true; // для сюжета Скального Града: помощь соседей дошла
   if (Object.keys(got).length) g.notify(_t('Прибыл обоз из «{0}»: {1}.', villageName(c.from), loadText(got)), 'good', true);
   if (Object.keys(left).length) { depositTo(c.from, left); g.notify(_t('На складе не хватило места: {0} вернулось в «{1}».', loadText(left), villageName(c.from)), 'warn'); }
   afterDelivery(c, got, c.eta ?? nowClock(g));

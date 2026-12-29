@@ -1,11 +1,10 @@
 import { nextGameFrame } from './matfreeze';
-import { markS2Won, SETTLEMENTS } from './mapState';
+import { markS2Won, SETTLEMENTS, type Sid } from './mapState';
 import { readMeta } from './saveStore';
 import * as THREE from 'three';
 import {
   BASE_BUILDINGS, BDEFS, STORY_LOCKED_ZONES, DAY_LEN, MAPCFG, banditZoneId, leshyZoneId, seasonMulOf, type SeasonKind, PROFS, RES_LIST, SEASON_LEN, START_HOUR, START_RES, TECHS, UDEFS, ZONES,
-  type Cost, type ProfId, type Res, type ZoneDef,
-} from './defs';
+  type Cost, type ProfId, type Res, type ZoneDef, isSandbox } from './defs';
 import { W, H, CS, GW, GH, World, installFogPatch, fogU } from './world';
 import { Building, Unit, setBar, type Team, type WallSeg } from './entities';
 import { WallGrid, slotKey } from './walls';
@@ -139,7 +138,7 @@ export class Game {
   /** ввод игрока закрыт: идёт сценка обучения или кат-сцена */
   get inputLocked() { return !!(this.tut?.locked || this.cut?.locked); }
   /** какое поселение сейчас играется: 's1' — Первый Град, 's2' — Град с Рощей (null — старая партия без карты мира) */
-  sid: 's1' | 's2' | null = null;
+  sid: Sid | null = null;
   /** границы районов, поделённые на звенья для частокола / ворот, и занятые звенья */
   walls!: WallGrid; wallSlots = new Map<string, Building>(); offModels?: () => void;
   econT = 0; fogT = 0; uiT = 0; seasonKey = -1; respawnT = 0; regenT = 0;
@@ -1150,7 +1149,7 @@ export class Game {
     return [[0, 3, 60], [2, 6, 90], [6, 3, 90]];
   }
   isUnlocked(id: string): boolean {
-    return !!MAPCFG.sandbox || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market') || ((id === 'barracks' || id === 'tower') && (this.stats.built[id] ?? 0) > 0); // песочница: открыто всё
+    return isSandbox() || BASE_BUILDINGS.includes(id) || !!this.flags.unlock?.[id] || (this.sid === 's1' && id === 'market') || ((id === 'barracks' || id === 'tower') && (this.stats.built[id] ?? 0) > 0); // песочница: открыто всё
   }
   /** Постройки «только одна на град» (рынок): если уже есть (или строится) — текст отказа, иначе null */
   uniqueMsg(id: string): string | null {
@@ -1450,7 +1449,7 @@ export class Game {
   }
   /** Нет ни одного юнита — вся деревня сгинула (голод, набеги, холод). Игра встаёт на паузу, показывается окно: восстановить деревню можно только крестьянами из соседних деревень (карта земель → «Отправить людей»). */
   checkExtinct() {
-    if (this.tut || MAPCFG.sandbox || !this.started || this.over || this.cut?.active || this.disposed) return;
+    if (this.tut || isSandbox() || !this.started || this.over || this.cut?.active || this.disposed) return;
     const alive = this.units.some(u => !u.dead && u.team === 'player');
     if (alive) { if (this.extinct) { this.extinct = false; this.emit(); } return; }
     if (this.extinct) return;

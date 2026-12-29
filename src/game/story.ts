@@ -1,8 +1,9 @@
 import type { Game } from './game';
-import { BDEFS, DAY_LEN, MAPCFG, ZONES, type Cost } from './defs';
+import { BDEFS, DAY_LEN, MAPCFG, ZONES, type Cost, isSandbox } from './defs';
 import { liveOutlook } from './ecoSnapshot';
 import { neighbors, readVState, wipeStone } from './worldSim';
 import { tickConvoys } from './trade';
+import { mergeUnlocksFromSaves } from './worldStats';
 import { GLOBAL_TALKS, GLOBAL_UNLOCKS, SILVER_AID, STONE_GOAL, markS2Won, readMap, settlementName, writeMap } from './mapState';
 import { Cutscene } from './cutscene';
 import { openFirstCityLands } from './s1lands';
@@ -229,7 +230,12 @@ export interface StoryState { v?: number; t: number; chk: number; nextEvent: num
 export function initStory(g: Game) {
   const s1 = !!(MAPCFG.tutorial && MAPCFG.free); // Первый Град — своя миссия
   (g as any).story = { v: s1 ? S1_STORY_VER : STORY_VER, t: 0, chk: 0, nextEvent: EVENT_FIRST, lastEv: '', raidAt: -1, season: -1, smallAt: -1, councilAt: -1, pending: [], cool: {} } as StoryState;
-  if (MAPCFG.sandbox) { g.objectives = sandboxObjectives(); return; } // песочница: свои задачи, без сюжета
+  if (isSandbox()) { g.objectives = sandboxObjectives(); return; } // песочница: свои задачи, без сюжета
+  if (MAPCFG.cliffs) { // Скальный Град: своя короткая глава
+    (g as any).story.v = CLIFFS_STORY_VER;
+    g.objectives = CLIFFS_STAGES.map((st, i) => ({ stage: i, title: st.title, items: st.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
+    return;
+  }
   const stages = s1 ? S1_STAGES : STAGES;
   g.objectives = stages.map((st, i) => ({ stage: i, title: st.title, items: st.items.map(it => ({ id: it.id, text: it.text, done: false, vis: !it.when, gated: !!it.when })) }));
 }
@@ -273,8 +279,10 @@ export function unlockBuilding(g: Game, id: string) {
 /** Общие для всех градов открытия. Пристань рыбака и склад, открытые в одном граде, открыты везде; их разговоры звучат один раз на весь мир.
  *  Работает в обе стороны: что открыто здесь — уходит в карту мира (MapState.unlocked / told), что открыто в других градах — приходит сюда без подсветки и без диалога.
  *  Вызывается при входе в град, раз в полсекунды из updateStory и при выходе на карту (nav.returnToMap). Старые сохранения подтягиваются тем же путём. */
+let savesMerged = false;
 export function syncGlobalUnlocks(g: Game) {
-  if (g.tut || MAPCFG.sandbox) return; // настоящее обучение идёт по своему сценарию; песочница не связана с картой земель
+  if (g.tut || isSandbox()) return; // настоящее обучение идёт по своему сценарию; песочница не связана с картой земель
+  if (!savesMerged) { savesMerged = true; try { mergeUnlocksFromSaves(); } catch { /* ignore */ } } // один раз за сеанс: подтянуть открытия из сохранений других градов
   const m = readMap(), un = { ...(m.unlocked ?? {}) }, told = { ...(m.told ?? {}) };
   let changed = false;
   for (const id of GLOBAL_UNLOCKS) {
@@ -614,6 +622,11 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
     case 'shrineFound': return shrineFoundEvent(g);
     case 'shrineRoad': return shrineRoadEvent(g);
     case 'tributeDone': return tributeDoneEvent(g);
+    case 'tributeDone2': return tributeDone2Event(g);
+    case 'cliffsTalk': return cliffsTalkEvent(g);
+    case 'cliffsAutumn': return cliffsAutumnEvent(g);
+    case 'cliffsSurvived': return cliffsSurvivedEvent(g);
+    case 'tributeDone3': return tributeDone3Event(g);
     case 'warehouseTalk': return revertUnansweredWarehouse(g); // новые сохранения этот диалог не хранят (soft); он лежит только в старых
     default: return eventPool(g).find(e => e.id === id)?.make() ?? null;
   }
@@ -622,7 +635,8 @@ export function restoreEvent(g: Game, id: string, arg?: number): GameEvent | nul
 /* ---------- основной цикл сюжета ---------- */
 export function updateStory(g: Game, dt: number) {
   syncDipFlags(g, dt);
-  if (MAPCFG.sandbox) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
+  if (isSandbox()) { updateSandbox(g, dt); return; } // песочница: только задачи, без диалогов и событий
+  if (MAPCFG.cliffs) { updateCliffs(g, dt); return; } // Скальный Град: своя глава
   // дневник: построили то, что просили люди, — запись уходит в архив (работает и в Первом Граде, где сюжет выключен)
   if (g.sid && g.started && !g.tut) { const f = g.flags; f._jt = (f._jt ?? 0) + dt; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
   checkFamine(g, dt); // «нам не выжить без еды» — во всех поселениях, кроме обучения и песочницы
@@ -882,7 +896,7 @@ function syncDipFlags(g: Game, dt: number) {
   const f = g.flags; f._dyT = (f._dyT ?? 0) + dt;
   if (f._dyT < 1) return;
   f._dyT = 0;
-  const m = readMap(), open = !!MAPCFG.sandbox || (!g.tut && !!m.dipOpen), isNew = open && !MAPCFG.sandbox && !m.dipSeen;
+  const m = readMap(), open = isSandbox() || (!g.tut && !!m.dipOpen), isNew = open && !isSandbox() && !m.dipSeen;
   if (g.dipOpen !== open || g.dipNew !== isNew) { g.dipOpen = open; g.dipNew = isNew; g.emit(); }
   tickConvoys(g);
 }
@@ -1059,7 +1073,7 @@ function depletedEvent(g: Game, r: Depl): GameEvent {
 }
 /** Раз в несколько секунд: на наших землях не осталось ни деревьев, ни камня, ни руды, а добывающая постройка уже стоит — крестьянин говорит об этом (один раз, пока ресурс снова не появится). */
 function checkDepletion(g: Game, dt: number) {
-  if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
+  if (g.tut || isSandbox() || !g.sid || !g.started || g.over) return;
   const f = g.flags; f._dpT = (f._dpT ?? 0) + dt;
   if (f._dpT < 5) return;
   f._dpT = 0;
@@ -1109,7 +1123,7 @@ function neighborHasFood(g: Game): boolean {
  *  (расчёт тот же, что на карте земель), крестьянин бьёт тревогу. Осенью и зимой (и когда еды уже в обрез) — просит помощи соседей; весной и летом —
  *  говорит, что зиму не пережить, и зовёт строить фермы. Каждая речь звучит один раз за беду: снова — только когда беда минует и вернётся. */
 function checkFamine(g: Game, dt: number) {
-  if (g.tut || MAPCFG.sandbox || !g.sid || !g.started || g.over) return;
+  if (g.tut || isSandbox() || !g.sid || !g.started || g.over) return;
   const f = g.flags; f._fmT = (f._fmT ?? 0) + dt;
   if (f._fmT < 4) return;
   f._fmT = 0;
@@ -1211,13 +1225,31 @@ function shrineRoadEvent(g: Game): GameEvent {
     }],
   };
 }
+/* Дань принесена: монолог волхва в три реплики (каждая — отдельное окно диалога, следующая появляется после ответа). Пути на карте открываются после последней. */
 function tributeDoneEvent(g: Game): GameEvent {
   return {
     id: 'tributeDone', title: _t('Дань принесена'), icon: '🌟', kind: 'mystic', who: 'volkhv',
-    text: _t('Боги приняли дары! Слышите, как гудит земля под ногами? Шар засиял ярче — духи подтвердили своё слово: ответы ждут нас на Белом Хребте. На карте земель открылись новые пути, а в горах появился знак, к которому нам идти. Но дорога будет трудной, и вести о ней придут в свой черёд.'),
+    text: _t('Боги приняли дары! Слышите, как гудит земля под ногами? Шар засиял ярче — духи подтвердили своё слово: ответы ждут нас на Белом Хребте.'),
     options: [{
       label: _t('Слава древним богам!'), sub: _t('+30 духа.'),
-      act: () => { g.addRes('spirit', 30, undefined, undefined, 'event'); g.notify(_t('Дань древним богам принесена'), 'good', true); g.notify(_t('На карте земель открылись новые пути и Белый Хребет'), 'good', true); g.emit(); },
+      act: () => { g.addRes('spirit', 30, undefined, undefined, 'event'); g.notify(_t('Дань древним богам принесена'), 'good', true); pushEvent(g, tributeDone2Event(g)); g.emit(); },
+    }],
+  };
+}
+function tributeDone2Event(g: Game): GameEvent {
+  return {
+    id: 'tributeDone2', title: _t('Воля богов'), icon: '🏔️', kind: 'mystic', who: 'volkhv',
+    text: _t('Боги направляют нас к Белому Хребту, но путь туда полон трудностей. Горы суровы, зимы долги, а силы нам понадобятся немалые: нужны нам поля плодородные, чтобы вдоволь кормить людей, и шахты — камень да железо, без которых в горах не выстоять.'),
+    options: [{ label: _t('Слушаем, волхв'), act: () => { pushEvent(g, tributeDone3Event(g)); g.emit(); } }],
+  };
+}
+function tributeDone3Event(g: Game): GameEvent {
+  return {
+    id: 'tributeDone3', title: _t('Пути открыты'), icon: '🗺️', kind: 'mystic', who: 'volkhv',
+    text: _t('Боги открыли мне пути, что помогут нам сделать Велес процветающим. Один ведёт к Тёмным скалам — там камень и железо, но земля скудна. Другой — к Широким полям, где чернозём да простор. Идите на карту земель, и пусть путь ваш будет лёгок!'),
+    options: [{
+      label: _t('Идём на карту земель'),
+      act: () => { g.flags.tributeEnd = true; if (g.sid === 's2') markS2Won(); g.notify(_t('На карте земель открылись новые пути: Тёмные скалы и Широкие поля'), 'good', true); g.emit(); },
     }],
   };
 }
@@ -1259,8 +1291,98 @@ function updateChapter3(g: Game, talking: boolean, scene: boolean): boolean {
   // 8. дань принесена
   if (f.tributeDone && !f.tributeTalk && free) {
     f.tributeTalk = true; pushEvent(g, tributeDoneEvent(g));
-    // дань принесена: на карте мира открываются два новых пути (с заглушками для продолжения) и Белый Хребет — цель, о которой говорили духи
-    if (g.sid === 's2') markS2Won();
+    // монолог волхва закончится словами о путях — тогда (tributeEnd) на карте мира открываются Белый Хребет и два новых пути: Тёмные скалы и Широкие поля
   }
+  if (f.tributeEnd && g.sid === 's2' && !readMap().s2Won) markS2Won(); // страховка: сохранение сделано между последней репликой и записью на карту
   return false;
+}
+
+
+/* =====================================================================
+   Скальный Град (Тёмные Скалы, третий град: открывается рассказом волхва на древнем капище)
+   Земля здесь скудная: зерном сыт не будешь. Главное — склады, запасливость и помощь соседних градов (обозы с карты земель).
+   ===================================================================== */
+const CLIFFS_STORY_VER = 1;
+/** сколько еды нужно собрать до зимы и сколько складов построить */
+const CLIFFS_FOOD = 300, CLIFFS_WH = 2;
+const whCount = (g: Game) => g.buildings.filter(b => b.type === 'warehouse' && b.done && !b.dead).length;
+const CLIFFS_STAGES: Stage[] = [{
+  title: _t('I. Суровая зима в скалах'),
+  items: [
+    { id: 'cfwh', text: _t('Постройте склады'), when: g => !!g.flags.cfTalk, dyn: g => _t('Постройте склады (построено: {0} из {1})', Math.min(whCount(g), CLIFFS_WH), CLIFFS_WH), check: g => whCount(g) >= CLIFFS_WH },
+    { id: 'cfhelp', text: _t('Попросите помощи у соседних градов: обоз с едой'), when: g => !!g.flags.cfTalk, check: g => !!g.flags.convoyGot },
+    { id: 'cffood', text: _t('Запаситесь едой на зиму'), when: g => !!g.flags.cfTalk, dyn: g => _t('Запаситесь едой на зиму (еды: {0} из {1})', Math.min(CLIFFS_FOOD, Math.floor(g.res.food)), CLIFFS_FOOD), check: g => !!g.flags.cfFood || g.res.food >= CLIFFS_FOOD },
+    { id: 'cfwinter', text: _t('Переживите первую зиму'), when: g => !!g.flags.cfTalk, check: g => !!g.flags.cfSurvived },
+  ],
+}];
+function cliffsTalkEvent(g: Game): GameEvent {
+  return {
+    id: 'cliffsTalk', title: _t('Скалы'), icon: '⛰️', kind: 'neutral', who: 'peasant',
+    text: _t('Ну и край, староста… Камень да скалы кругом, а земли плодородной тут почти нет — тонкий слой над камнем, хлеб здесь родит скудно. Сами мы тут не прокормимся. Нужна нам будет помощь соседних градов — пусть шлют обозы с едой, а мы им — камень да железо. И запасливость: зима в скалах суровая, длинная. Надобно ставить склады, чтобы мы могли прокормиться всю зиму!'),
+    options: [{
+      label: _t('Построим склады'), sub: _t('Открыта постройка: Склад (она будет доступна во всех градах). Обозы можно отправить и попросить на карте земель.'),
+      act: () => {
+        g.flags.cfTalk = true; g.flags.warehouseTalk = true; unlockBuilding(g, 'warehouse');
+        g.notify(_t('Открыта постройка: Склад'), 'good'); g.notify(_t('Новая цель: постройте склады и запаситесь едой на зиму'), 'info', true); g.emit();
+      },
+    }],
+  };
+}
+function cliffsAutumnEvent(g: Game): GameEvent {
+  const low = g.res.food < CLIFFS_FOOD;
+  return {
+    id: 'cliffsAutumn', title: _t('Осень в скалах'), icon: '🍂', kind: low ? 'bad' : 'neutral', who: 'peasant',
+    text: low
+      ? _t('Осень на дворе, староста, а закрома пусты! В скалах зима лютая — одной охотой и рыбой не перебьёмся. Шлите весть соседним градам: пусть пришлют обоз с едой, и складывайте всё впрок. Без запаса мы зимой не выживем.')
+      : _t('Осень на дворе, староста. Запасы у нас пока есть, но зима в скалах долгая. Не жалейте еды в закрома — и просите у соседей подмоги, пока тропы не замело.'),
+    options: [{ label: _t('Запасёмся на зиму'), act: () => { g.notify(_t('Запасы еды — главное в этих землях: стройте склады и просите обозы у соседей'), 'info', true); g.emit(); } }],
+  };
+}
+function cliffsSurvivedEvent(g: Game): GameEvent {
+  return {
+    id: 'cliffsSurvived', title: _t('Зима позади'), icon: '🌱', kind: 'good', who: 'peasant',
+    text: _t('Пережили, староста! Метели стихли, а закрома не опустели — склады нас спасли. Видно, и в скалах жить можно, коли запас да взаимная выручка. Камень и железо у нас теперь свои — будет чем отплатить соседям добром.'),
+    options: [{ label: _t('Слава запасливости!'), sub: _t('+20 серебра.'), act: () => { g.addRes('silver', 20, undefined, undefined, 'event'); g.emit(); } }],
+  };
+}
+/** Каждые полсекунды: цели, разговор при входе, предупреждение осенью, итог зимы */
+function updateCliffs(g: Game, dt: number) {
+  const f = g.flags; f._cfT = (f._cfT ?? 0) - dt;
+  if (f._cfT > 0) return;
+  f._cfT = 0.5;
+  g0 = g;
+  if (g.sid && g.started && !g.over) { f._jt = (f._jt ?? 0) + 0.5; if (f._jt > 1.5) { f._jt = 0; syncJournalBuilds(g.sid, g.stats.built, g.year); syncGlobalUnlocks(g); } }
+  checkFamine(g, 0.5); checkDepletion(g, 0.5);
+  const talking = !!g.cut?.active || g.events.some(e => e.who);
+  const free = !talking && g.events.length === 0 && g.started && !g.over;
+  // 1. вход в скалы: крестьянин рассказывает про скудную землю
+  if (!f.cfTalkAsked && free) { f.cfTalkAsked = true; pushEvent(g, cliffsTalkEvent(g)); }
+  // еда собрана — запоминаем навсегда (зимой запас съедят, а цель уже выполнена)
+  if (f.cfTalk && !f.cfFood && g.res.food >= CLIFFS_FOOD) f.cfFood = true;
+  // 2. смена сезонов: осень — напоминание, весна после зимы — зима пережита
+  const s = (g as any).story as StoryState;
+  if (s.season !== g.season) {
+    const prev = s.season; s.season = g.season;
+    if (prev >= 0) {
+      if (g.season === 2 && f.cfTalk && !f.cfAutumn) { f.cfAutumn = true; f.cfAutumnPending = true; }
+      if (g.season === 3) f.cfWinter = true;
+      if (g.season === 0 && f.cfWinter && f.cfTalk && !f.cfSurvived && g.pop > 0) { f.cfSurvived = true; f.cfSurvivedPending = true; }
+    }
+  }
+  if (f.cfAutumnPending && free) { f.cfAutumnPending = false; pushEvent(g, cliffsAutumnEvent(g)); }
+  else if (f.cfSurvivedPending && free) { f.cfSurvivedPending = false; pushEvent(g, cliffsSurvivedEvent(g)); }
+  // 3. цели
+  let cur = -1;
+  g.objectives.forEach((st, i) => {
+    let fresh = 0;
+    st.items.forEach((it, k) => {
+      const def = CLIFFS_STAGES[i]?.items[k]; if (!def) return;
+      it.vis = !def.when || it.done || def.when(g);
+      if (def.dyn) it.text = def.dyn(g);
+      if (!it.done && it.vis && def.check(g)) { it.done = true; fresh++; }
+    });
+    if (fresh && g.started) { sfx.onQuest(); if (st.items.every(it => it.done)) sfx.onStage(); }
+    if (cur < 0 && st.items.some(it => !it.done)) cur = i;
+  });
+  g.stageIdx = cur < 0 ? g.objectives.length : cur;
 }

@@ -11,7 +11,7 @@
 import type { Res } from './defs';
 
 export type ResBag = Record<Res, number>;
-export type Sid = 's1' | 's2'; // МНОГО-ДЕРЕВЕНЬ: сейчас две деревни; для новых — расширить тип и SETTLEMENTS/LINKS в mapState.ts
+export type Sid = 's1' | 's2' | 's3'; // МНОГО-ДЕРЕВЕНЬ: сейчас две деревни; для новых — расширить тип и SETTLEMENTS/LINKS в mapState.ts
 
 /** вид добычи по сезонному множителю (defs.seasonMulOf); 'flat' — без сезона (камень, руда, рынок, духи, орудия…) */
 export type Kind = 'farm' | 'wood' | 'hunt' | 'fish' | 'flat';
