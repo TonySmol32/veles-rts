@@ -5,7 +5,7 @@ import type { Game } from '../game/game';
 import { WHO_TITLE, type Who } from '../game/tutorial';
 import { finishTutorial } from '../game/nav';
 import { SvgDefs } from './MainMenu';
-import { OrnBandDraw } from './ornaments';
+import { OrnBandDraw, TitleText } from './ornaments';
 import { ownFontReady } from '../fonts';
 import { confirmDialog } from './dialog';
 import { useObjOpen } from './common';
@@ -124,7 +124,7 @@ function Finale({ g }: { g: Game }) {
           <OrnBandDraw cls="top" delay={0.2} />
           <div className="vm-title-glow" />
           <div className="vm-fin-title">
-            <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .245)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }}>{_t('ВЕЛЕС')}</span></div>
+            <div className="vm-title-shadow"><span className="vm-title" style={{ fontSize: 'calc(var(--col) * .3)', textAlign: 'center', letterSpacing: '.05em', paddingLeft: '.05em', width: '100%' }} aria-label={_t('ЗЕМЛИ ВЕЛЕСА')}><TitleText /></span></div>
           </div>
           <OrnBandDraw cls="bot" mini delay={1.3} />
           <div className={`vf-cta ${live ? 'live' : ''}`} role={live ? 'button' : undefined} tabIndex={live ? 0 : -1} aria-label={text} style={{ minHeight: '1.3em' }}>

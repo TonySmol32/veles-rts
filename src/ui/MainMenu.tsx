@@ -35,12 +35,13 @@ function useParticles(stage: React.RefObject<HTMLCanvasElement | null>, fore: Re
     sctx.scale(K, K);
     const mobile = isTouchDevice();
     // дым
-    const emit: [number, number][] = [[418, 424], [874, 427], [392, 441], [610, 392]];
+    /* координаты — в системе сцены 1568×882 (картинка 3:2 вписана «cover», лишнее обрезается сверху и снизу): трубы изб и дымок над лесом */
+    const emit: [number, number][] = [[342, 452], [856, 437], [405, 352]];
     type P = { x: number; y: number; r: number; a: number; life: number; max: number; vx: number; vy: number };
     const smoke: P[] = [];
     const glints = Array.from({ length: mobile ? 26 : 50 }, () => {
       const lake = Math.random() < 0.75;
-      return { x: lake ? 30 + Math.random() * 760 : 940 + Math.random() * 230, y: lake ? 725 + Math.random() * 150 : 480 + Math.random() * 90, w: 8 + Math.random() * 26, ph: Math.random() * 6.28, sp: 0.6 + Math.random() * 1.4 };
+      return { x: lake ? 30 + Math.random() * 900 : 1040 + Math.random() * 200, y: lake ? 705 + Math.random() * 165 : 490 + Math.random() * 130, w: 8 + Math.random() * 26, ph: Math.random() * 6.28, sp: 0.6 + Math.random() * 1.4 };
     });
     // листья и пылинки
     const COLS = ['#c8402a', '#e07a2a', '#e8a838', '#a8321f', '#d9622b', '#f0c050'];
@@ -212,8 +213,9 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
             <div className="vm-rays" />
             <div className="vm-fog d" /><div className="vm-fog a" /><div className="vm-fog b" /><div className="vm-fog c" />
             <canvas ref={stageCv} className="vm-fx" width={980} height={551} />
-            <div className="vm-rune" style={{ left: '77.2%', top: '66%', width: '7%', aspectRatio: '1', animationDelay: '0s' }} />
-            <div className="vm-rune" style={{ left: '93.6%', top: '63.5%', width: '7%', aspectRatio: '1', animationDelay: '-2s' }} />
+            {/* светящиеся руны на двух камнях у идола */}
+            <div className="vm-rune" style={{ left: '78.2%', top: '75.5%', width: '8%', aspectRatio: '1', animationDelay: '0s' }} />
+            <div className="vm-rune" style={{ left: '96%', top: '75.5%', width: '8%', aspectRatio: '1', animationDelay: '-2s' }} />
             {BIRDS.map((b, i) => (
               <div key={i} className="vm-bird" style={{ top: b.top, animationDuration: `${b.dur}s`, animationDelay: `${b.delay}s`, width: `${1.5 * b.s}%` }}>
                 <svg viewBox="0 0 24 10"><path d="M0 6 Q6 -1 12 6 Q18 -1 24 6 Q18 2.5 12 8 Q6 2.5 0 6Z" fill="currentColor" /></svg>
@@ -240,7 +242,7 @@ export function MainMenu({ started, onContinue, onNew, onLoad, onSave, onMap, on
         </div>
         <footer className="mm-foot">
           <span className="l">{_t('↑↓ Выбор · Enter Открыть · Esc Назад')}</span>
-          <span className="r">{_t('Велес · предварительная версия')}</span>
+          <span className="r">{_t('Земли Велеса · предварительная версия')}</span>
         </footer>
       </main>
 

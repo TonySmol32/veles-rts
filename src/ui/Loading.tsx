@@ -16,7 +16,7 @@ export function Loading({ prog = 0, text = _t('Загрузка…') }: { prog?:
         <div className="ld-crest-row">
           <b /><Crest className="ld-crest" animated={false} /><b />
         </div>
-        <div className="ld-title">{_t('ВЕЛЕС')}</div>
+        <div className="ld-title">{_t('ЗЕМЛИ ВЕЛЕСА')}</div>
         <div className="ld-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)}>
           <i className="l" /><i className="r" />
           <div className="mm-bar" style={{ ['--p' as string]: `${p}%` }}><span /></div>

@@ -29,7 +29,7 @@ export const locale = lang === 'en' ? 'en-US' : 'ru-RU';
 export const isOld = lang === 'orv';
 if (typeof document !== 'undefined') {
   document.documentElement.lang = lang;
-  document.title = lang === 'en' ? 'Veles — Build a New World' : lang === 'orv' ? 'Велесъ — созиждемъ новый міръ' : 'Велес — построй новый мир';
+  document.title = lang === 'en' ? 'Lands of Veles — Build a New World' : lang === 'orv' ? 'Землѣ Велесовы — созиждемъ новый міръ' : 'Земли Велеса — построй новый мир';
 }
 
 const dict = EN as Record<string, string>;

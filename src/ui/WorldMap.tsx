@@ -17,6 +17,7 @@ import { DialogueBox } from './DialogueBox';
 import { Treasury } from './worldmap/Treasury';
 import { Journal } from './worldmap/Journal';
 import { JOURNAL_NOTES, addJournal, closeJournal } from '../game/journal';
+import { TITLE_MAIN, TITLE_PRE } from './ornaments';
 import { CLEAR_R, DUR, FALL, FOCUS, H, IMG_W, NAME_IDEAS, POINTS, POINT_LIST, POINT_VILLAGE, ROADS, TEXT, URLS, VILLAGE_POINT, W, cleanName, smooth, type Place, type PlaceId, type PointDef, type PtState, type RoadId } from './worldmap/data';
 import { loadImg, makeCloudTile, makeRippleTile, makeSprite, mod, rand, samplePoints } from './worldmap/textures';
 import { createWaterfall } from './worldmap/waterfall';
@@ -29,14 +30,41 @@ import { _t } from '../i18n';
 
 /* =====================================================================
    Карта земель Велеса — большая, живая, перетаскиваемая. Лёгкий экран (без three.js).
-   Мир живёт в системе координат 1400×781. Камера: translate + scale на одном элементе, управление — через rAF без перерисовок React.
-   Слои (снизу вверх): картинка 3358×1874 → рябь воды (по маске) → водопад → тени облаков → дымка над дымом и облаками (по маскам) →
+   Мир живёт в системе координат 1400×925. Камера: translate + scale на одном элементе, управление — через rAF без перерисовок React.
+   Слои (снизу вверх): картинка 7552×4992 (средняя копия + 4 HD-плитки) → рябь воды (по маске) → водопад → тени облаков → дымка над дымом и облаками (по маскам) →
    завеса тумана над неоткрытыми землями → тропы → световые пятна → точки; поверх — холст эффектов (клубы дыма, светляки, блики, искры, птицы),
    параллакс-облака, солнечный свет, виньетка. Места открываются по очереди (mapState.availableReveals), каждое со своей анимацией.
    ===================================================================== */
 
-/** Во сколько раз камера карты земель может приблизиться относительно вписанного в экран вида (раньше на больших экранах выходило ≈ ×1.9). */
-const MAX_ZOOM = 1.4;
+/** Во сколько раз камера карты земель может приблизиться относительно вписанного в экран вида.
+    Карта теперь в разрешении 7552×4992 (четыре HD-плитки), поэтому приближать её можно заметно ближе, чем прежние 3358 px (там было ×1.4). */
+const MAX_ZOOM = 2.6;
+/** HD-плитки (4 × 3776×2496 ≈ 150 МБ видеопамяти) грузим только там, где это безопасно: не на экономии трафика и не на слабых телефонах */
+const HI_RES = (() => {
+  const n = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  return !n.connection?.saveData && (n.deviceMemory ?? 8) >= 4;
+})();
+
+/** Название на карте (раньше было нарисовано на картинке): живой текст в углу океана, вместе с подписями моря и девизом */
+function WorldTitle() {
+  return (
+    <div className="wm-title" aria-hidden>
+      <div className="wm-t-pre">{TITLE_PRE}</div>
+      <div className="wm-t-main">{TITLE_MAIN}</div>
+      <div className="wm-t-rule"><i /><b /><i /></div>
+      <div className="wm-t-sub">{_t('Построй новый мир')}</div>
+      <div className="wm-sea">{_t('Северный океан')}</div>
+      <div className="wm-motto">{_t('Туда, где начинаются новые истории')}</div>
+    </div>
+  );
+}
+
+/** HD-плитка карты: проявляется поверх средней копии, когда скачалась и декодировалась */
+function MapTile({ src, cls }: { src: string; cls: string }) {
+  const [on, setOn] = useState(false);
+  return <img className={`wm-tile ${cls} ${on ? 'on' : ''}`} src={src} alt="" draggable={false} decoding="async"
+    onLoad={e => { const im = e.currentTarget, done = () => setOn(true); if (im.decode) im.decode().then(done).catch(done); else done(); }} />;
+}
 
 /* ---------- значки мест ----------
    Каждое место — это ДВЕ части (так карта выглядит объёмной, когда её наклоняют):
@@ -280,7 +308,7 @@ async function samplePlaces(): Promise<FxPts> {
   return { water: samplePoints(water, W, H, 175, 2, 320), forest: pick(forest, 150), smokeB: samplePoints(fb, W, H, 140, 2, 500), smokeT: samplePoints(ft, W, H, 140, 2, 300) };
 }
 
-const introFocus = (m: MapState) => m.shown.includes('p3') || m.shown.includes('wf') ? { x: 780, y: 450, k: 1.1 } : m.shown.includes('p2') ? { x: 600, y: 430, k: 1.2 } : { x: 520, y: 400, k: 1.25 };
+const introFocus = (m: MapState) => m.shown.includes('p3') || m.shown.includes('wf') ? { x: 790, y: 560, k: 1.1 } : m.shown.includes('p2') ? { x: 610, y: 500, k: 1.2 } : { x: 530, y: 440, k: 1.25 };
 
 /* ---------- сама карта ---------- */
 export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (sid: Sid) => void }) {
@@ -299,7 +327,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   const refreshWorld = () => { setMap(readMap()); setStatsKey(k => k + 1); };
   const [loaded, setLoaded] = useState(false);
   const [imgReady, setImgReady] = useState(false);
-  const [imgSrc, setImgSrc] = useState(URLS.hd);
+  const [imgSrc, setImgSrc] = useState(URLS.mid);
+  const [tilesOn, setTilesOn] = useState(false);
   const [playing, setPlaying] = useState<Reveal | null>(null);
   const [sel, setSel] = useState<PlaceId | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -480,7 +509,7 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
       /* Предел приближения по разрешению картинки: nativeK — масштаб, при котором один пиксель картинки (3358 px на 1400 единиц мира)
          равен одному физическому пикселю экрана. Дальше увеличивать нельзя — карта начнёт «мылиться». Небольшой запас (×1.1) незаметен глазу;
          на очень плотных экранах оставляем хотя бы ×1.25 от самого дальнего вида, чтобы карту всё же можно было рассмотреть. */
-      const nativeK = (IMG_W / W) / (window.devicePixelRatio || 1);
+      const nativeK = ((HI_RES ? IMG_W : IMG_W / 2) / W) / (window.devicePixelRatio || 1);
       /* Второй предел — «не слишком близко»: на больших экранах предел по резкости (nativeK) пускал камеру почти вдвое ближе вписанного вида, и карта
          превращалась в крупные куски без общей картины. Теперь ближе чем в MAX_ZOOM раза от самого дальнего вида камера не подъезжает. */
       c.kMax = Math.max(c.kMin * 1.25, Math.min(nativeK * 1.1, c.kMin * MAX_ZOOM));
@@ -870,6 +899,12 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
   /* Страховка: если картинка почему-то не пришла (медленная сеть, кэш, сбой декодирования) — интерфейс всё равно
      открываем, под ним уже лежит мини-копия карты. Раньше экран мог висеть на «Земли Велеса…» бесконечно. */
   useEffect(() => { const id = window.setTimeout(() => setLoaded(true), 1600); return () => window.clearTimeout(id); }, []);
+  /* HD-плитки — когда экран уже открыт и браузер свободен: основная картинка (средняя копия) не должна ждать десятка мегабайт */
+  useEffect(() => {
+    if (!loaded || !HI_RES) return;
+    const id = whenIdle(() => setTilesOn(true), 2500);
+    return () => cancelWhenIdle(id);
+  }, [loaded]);
   /* карта нарисована — убираем заставку загрузки из index.html (см. src/boot.ts):
      пока игрок ждал, он видел «ВЕЛЕС» и полосу, а не пустой экран с колесиком браузера */
   useEffect(() => {
@@ -1021,7 +1056,10 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
             const im = e.currentTarget, done = () => { setImgReady(true); setLoaded(true); };
             if (im.decode) im.decode().then(done).catch(done); else done();
           }}
-          onError={() => { setImgReady(false); setImgSrc(s => s === URLS.hd ? URLS.mid : s === URLS.mid ? URLS.mini : s); }} />
+          onError={() => { setImgReady(false); setImgSrc(s => s === URLS.mid ? URLS.mini : s); }} />
+
+        {/* HD: четыре плитки (запас 8 px на стыках, под ними — средняя копия, поэтому швов не видно) */}
+        {tilesOn && URLS.tiles.map((u, i) => <MapTile key={u} src={u} cls={['tl', 'tr', 'bl', 'br'][i]} />)}
 
         {/* вода: дыхание света + два слоя ряби, только по маске воды */}
         <div className="wm-water breath" style={maskStyle} />
@@ -1044,6 +1082,8 @@ export function WorldMap({ onBack, onEnter }: { onBack: () => void; onEnter: (si
 
         {/* завеса тумана над неоткрытыми землями: «просветы» растут вокруг открытых мест */}
         <Veil radii={veilR} tiles={tex?.veil ?? NO_TILES} paused={!!playing || !!dlg || !!report || naming} />
+
+        <WorldTitle />
 
         {/* тропы */}
         <svg className="wm-svg" viewBox={`0 0 ${W} ${H}`}>

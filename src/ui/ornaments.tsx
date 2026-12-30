@@ -1,5 +1,5 @@
 import './menu.css';
-import { _t } from '../i18n';
+import { _t, lang } from '../i18n';
 
 /* Общие украшения: SVG-определения (камень для заголовка, узоры, градиенты кнопок), орнаментальная полоса
    и логотип «Велес» — один и тот же в главном меню и на заставке. Логотип собран кодом (а не картинкой),
@@ -104,12 +104,19 @@ export function OrnBandDraw({ cls, mini, delay = 0 }: { cls: string; mini?: bool
 
 /** Логотип «Велес»: полосы-орнаменты, «каменное» название и девиз под ним.
     Размер задаёт переменная --col на родителе (название = 0.4 --col). still — без анимации появления (на заставке её ведёт сама заставка) */
+/** Название игры — «Земли Велеса» (Lands of Veles): две строки, малая «Земли» над крупным «Велеса». Один и тот же текст в меню, заставке и загрузке */
+export const TITLE_PRE = lang === 'en' ? 'Lands of' : 'Земли';
+export const TITLE_MAIN = lang === 'en' ? 'Veles' : 'Велеса';
+export function TitleText() {
+  return <><span className="vm-t-pre">{TITLE_PRE}</span><span className="vm-t-main">{TITLE_MAIN}</span></>;
+}
+
 export function VelesLogo({ still }: { still?: boolean }) {
   return (
     <div className={`vm-title-wrap ${still ? 'still' : ''}`}>
       <OrnBand cls="top" />
       <div className="vm-title-glow" />
-      <div className="vm-title-shadow"><span className="vm-title">{_t('Велес')}</span></div>
+      <div className="vm-title-shadow"><span className="vm-title"><TitleText /></span></div>
       <OrnBand cls="bot" mini />
       <div className="vm-sub">{_t('Построй новый мир')}</div>
       <div className="vm-sub-dot" />

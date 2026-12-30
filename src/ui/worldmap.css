@@ -8,12 +8,35 @@
 }
 .wm-root.drag { cursor: grabbing; }
 
-/* мир: система координат 1400×781 (как в POINTS/ROADS). Масштабируется камерой через transform.
+/* мир: система координат 1400×925 (как в POINTS/ROADS). Масштабируется камерой через transform.
    --v-* — радиусы «просветов» в завесе тумана: растут плавно, когда открывается очередное место */
-.wm-world { position: absolute; left: 0; top: 0; width: 1400px; height: 781px; transform-origin: 0 0; --ms: 1; background-size: 100% 100%;
+.wm-world { position: absolute; left: 0; top: 0; width: 1400px; height: 925px; transform-origin: 0 0; --ms: 1; background-size: 100% 100%;
   will-change: transform; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .wm-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; opacity: 0; transition: opacity 1.2s ease; image-rendering: auto; }
+/* Подпись с лёгким запасом: плитки перекрывают друг друга на 8 px карты (см. tools/worldmap/build-assets.py) — на стыках видна и средняя копия под ними */
 .wm-img.on { opacity: 1; }
+.wm-tile { position: absolute; display: block; pointer-events: none; -webkit-user-drag: none; opacity: 0; transition: opacity 1s ease; image-rendering: auto; }
+.wm-tile.on { opacity: 1; }
+.wm-tile.tl { left: 0; top: 0; width: 50.106%; height: 50.16%; }
+.wm-tile.tr { right: 0; top: 0; width: 50%; height: 50.16%; }
+.wm-tile.bl { left: 0; bottom: 0; width: 50.106%; height: 50%; }
+.wm-tile.br { right: 0; bottom: 0; width: 50%; height: 50%; }
+
+/* название и подписи на карте (раньше были нарисованы на картинке) — единицы мира, масштабируются вместе с картой.
+   Лежат в левом верхнем углу океана, под нарисованной красной полосой (x 42…368, y 28…50) */
+.wm-title { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; font-family: var(--ff-display); }
+.wm-t-pre, .wm-t-main, .wm-t-rule, .wm-t-sub { position: absolute; left: 42px; width: 326px; text-align: center; }
+.wm-t-pre { top: 60px; font-size: 17px; letter-spacing: .5em; padding-left: .5em; text-transform: uppercase; color: #e6d8b4; text-shadow: 0 1px 0 #2a1a10, 0 2px 8px rgba(0, 0, 0, .8); font-weight: 700; }
+.wm-t-main { top: 80px; font-size: 84px; line-height: 1.05; font-weight: 800; letter-spacing: .01em; padding-bottom: 6px;
+  background: linear-gradient(180deg, #f6f1e6 0%, #d9d1c1 42%, #aaa291 76%, #8d8574 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 0 #3b3228) drop-shadow(0 4px 7px rgba(0, 0, 0, .7)); }
+.wm-t-rule { top: 178px; display: flex; align-items: center; gap: 10px; }
+.wm-t-rule b { flex: 1; height: 2px; background: #a8261e; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.wm-t-rule i { width: 7px; height: 7px; transform: rotate(45deg); background: #c2352b; box-shadow: 0 0 0 1px #2e0806; }
+.wm-t-sub { top: 190px; font-size: 12px; letter-spacing: .38em; padding-left: .38em; text-transform: uppercase; color: #d8c79d; text-shadow: 0 1px 3px #000; }
+.wm-sea, .wm-motto { position: absolute; font-style: italic; text-transform: uppercase; color: rgba(214, 226, 244, .55); text-shadow: 0 1px 4px rgba(0, 12, 30, .7); text-align: center; }
+.wm-sea { left: 60px; top: 410px; width: 190px; font-size: 17px; letter-spacing: .3em; padding-left: .3em; }
+.wm-motto { left: 40px; top: 808px; width: 230px; font-size: 13px; letter-spacing: .22em; padding-left: .22em; line-height: 1.7; }
 .wm-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 
 /* --- вода: рябь и блики видны только там, где на картинке вода (маска построена по пикселям) --- */

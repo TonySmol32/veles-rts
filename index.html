@@ -6,13 +6,13 @@
     <meta name="theme-color" content="#05080c" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <title>Veles — Build a New World</title>
+    <title>Lands of Veles — Build a New World</title>
     <!-- Шрифты (Monomakh, Ponomar, Inter, Philosopher, Podkova) лежат в самой сборке — см. src/fonts.ts. Внешних запросов к Google Fonts нет,
          поэтому нет и «перескока» запасного шрифта на настоящий: заставка ниже ждёт их и показывает текст уже готовым.
          Надписи заставки — «древнерусские»: VHead / Podkova (в «Стандартном» и «Старинном» режимах это Ponomar / Monomakh, в «Классическом» — Philosopher / Podkova). -->
     <!-- Карта земель: мини-копия нужна сразу (это фон рабочего стола карты), HD — загружаем параллельно со скриптом,
-         чтобы к моменту входа на карту она уже была в кэше. У каждого языка своя картинка (на ней нарисованы надписи):
-         русская — veles-map-*.webp, английская — *-en.webp, древнерусская — *-orv.webp; ссылки создаёт скрипт ниже. -->
+         чтобы к моменту входа на карту она уже была в кэше. Карта одна на все языки (надписи на ней живые, а не нарисованные),
+         HD-плитки (veles-map-hd-*.webp) подгружает сам экран карты; ссылки создаёт скрипт ниже. -->
     <script>
       (function () {
         var L = 'ru';
@@ -21,8 +21,8 @@
           if (st && (st.lang === 'ru' || st.lang === 'en' || st.lang === 'orv')) L = st.lang;
           else L = /^(ru|uk|be|kk)/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'ru') ? 'ru' : 'en';
         } catch (e) {}
-        var sfx = L === 'ru' ? '' : '-' + L;
-        [['veles-map-mini', 'high'], ['veles-map-hd', 'low']].forEach(function (a) {
+        var sfx = '';
+        [['veles-map-mini', 'high'], ['veles-map', 'low']].forEach(function (a) {
           var l = document.createElement('link');
           l.rel = 'preload'; l.as = 'image'; l.href = './map/' + a[0] + sfx + '.webp'; l.setAttribute('fetchpriority', a[1]);
           document.head.appendChild(l);
@@ -36,7 +36,7 @@
       #veles-boot {
         position: fixed; inset: 0; z-index: 9999;
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-        background: radial-gradient(ellipse at 50% 40%, #1c1a1f, #05080c 75%);
+        background: radial-gradient(ellipse 80% 55% at 50% 64%, #2b2f58 0%, #141b3d 46%, #070b1d 82%);
         font-family: 'VHead', 'Philosopher', Georgia, serif;
         opacity: 1; transition: opacity .3s ease;
       }
@@ -46,8 +46,8 @@
       #veles-boot.vb-fonts .vb-title, #veles-boot.vb-fonts .vb-cap { opacity: 1; }
       #veles-boot .vb-title {
         font-family: 'Podkova', 'VHead', Georgia, serif;
-        font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: .2em;
-        color: #e9e0cb; text-shadow: 0 3px 0 #3b3228; padding-left: .2em;
+        font-size: clamp(22px, 6.4vw, 34px); font-weight: 800; line-height: 1; letter-spacing: .16em; white-space: nowrap;
+        color: #e9e0cb; text-shadow: 0 3px 0 #2a2230; padding-left: .16em;
       }
       #veles-boot .vb-bar {
         width: 224px; height: 8px; border-radius: 2px; overflow: hidden;
@@ -65,7 +65,7 @@
         padding-left: .3em; text-align: center;
       }
       /* «Стандартный» шрифт (html[data-font] ставит src/fonts.ts до того, как надписи проявятся): древнерусские надписи чуть крупнее */
-      html[data-font="standard"] #veles-boot .vb-title { font-size: 44px; }
+      html[data-font="standard"] #veles-boot .vb-title { font-size: clamp(24px, 7vw, 40px); }
       html[data-font="standard"] #veles-boot .vb-cap { font-size: 15px; }
       @keyframes vb-sweep { from { transform: translateX(-110%); } to { transform: translateX(370%); } }
       @media (prefers-reduced-motion: reduce) {
@@ -75,7 +75,7 @@
   </head>
   <body>
     <div id="veles-boot">
-      <div class="vb-title">VELES</div>
+      <div class="vb-title">LANDS OF VELES</div>
       <div class="vb-bar"><i></i></div>
       <div class="vb-cap">Loading…</div>
     </div>
@@ -95,8 +95,8 @@
         } catch (e) {}
         var EN = LANG === 'en', OLD = LANG === 'orv';
         document.documentElement.lang = LANG;
-        document.title = EN ? 'Veles — Build a New World' : OLD ? 'Велесъ — созиждемъ новый міръ' : 'Велес — построй новый мир';
-        var T_TITLE = EN ? 'VELES' : OLD ? 'ВЕЛЕСЪ' : 'ВЕЛЕС', T_LOAD = EN ? 'Loading…' : OLD ? 'Грядетъ…' : 'Загрузка…', T_SLOW = EN ? 'Taking long? Check your connection…' : OLD ? 'Долго ли? Проверьте соединеніе…' : 'Долго? Проверьте соединение…';
+        document.title = EN ? 'Lands of Veles — Build a New World' : OLD ? 'Землѣ Велесовы — созиждемъ новый міръ' : 'Земли Велеса — построй новый мир';
+        var T_TITLE = EN ? 'LANDS OF VELES' : OLD ? 'ЗЕМЛѢ ВЕЛЕСОВЫ' : 'ЗЕМЛИ ВЕЛЕСА', T_LOAD = EN ? 'Loading…' : OLD ? 'Грядетъ…' : 'Загрузка…', T_SLOW = EN ? 'Taking long? Check your connection…' : OLD ? 'Долго ли? Проверьте соединеніе…' : 'Долго? Проверьте соединение…';
         el.querySelector('.vb-title').textContent = T_TITLE;
         el.querySelector('.vb-cap').textContent = T_LOAD;
         var bar = el.querySelector('.vb-bar i'), cap = el.querySelector('.vb-cap');

@@ -1,5 +1,5 @@
 import { _t } from '../i18n';
-import { OrnBand } from './ornaments';
+import { OrnBand, TitleText } from './ornaments';
 import './mainmenu.css';
 
 /* Герб «Велеса»: рога и резной ромб с киноварным сердцем. Рисуется кодом (без картинок), поэтому чёткий на любом экране.
@@ -32,7 +32,7 @@ export function MenuLogo({ animated }: { animated: boolean }) {
       </div>
       <div className="mm-title-box">
         <div className="mm-title-glow" />
-        <div className="vm-title-shadow"><h1 className="vm-title mm-title" style={{ margin: 0 }}>{_t('Велес')}</h1></div>
+        <div className="vm-title-shadow"><h1 className="vm-title mm-title" style={{ margin: 0 }} aria-label={_t('Земли Велеса')}><TitleText /></h1></div>
         {animated && <div className="mm-sheen" aria-hidden />}
       </div>
       <div className="mm-orn"><OrnBand cls="mm" mini /></div>

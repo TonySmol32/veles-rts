@@ -11,12 +11,12 @@
 /* затемнение под рейкой: читаемость текста + кино-виньетка (картинка остаётся живой справа) */
 .mm-shade { position: absolute; inset: 0; pointer-events: none; z-index: 1;
   background:
-    linear-gradient(90deg, rgba(5, 8, 12, .92) 0%, rgba(5, 8, 12, .8) 24%, rgba(5, 8, 12, .5) 38%, rgba(5, 8, 12, .16) 52%, rgba(5, 8, 12, 0) 62%),
-    linear-gradient(180deg, rgba(5, 8, 12, .5) 0%, transparent 18%, transparent 76%, rgba(5, 8, 12, .62) 100%),
-    radial-gradient(ellipse at 62% 48%, transparent 54%, rgba(2, 4, 7, .55) 100%); }
+    linear-gradient(90deg, rgba(6, 10, 26, .92) 0%, rgba(6, 10, 26, .8) 24%, rgba(6, 10, 26, .5) 38%, rgba(6, 10, 26, .16) 52%, rgba(6, 10, 26, 0) 62%),
+    linear-gradient(180deg, rgba(6, 10, 26, .5) 0%, transparent 18%, transparent 76%, rgba(6, 10, 26, .62) 100%),
+    radial-gradient(ellipse at 62% 48%, transparent 54%, rgba(3, 5, 16, .55) 100%); }
 @media (max-aspect-ratio: 1/1) {
   .mm-shade { background:
-    linear-gradient(180deg, rgba(5, 8, 12, .62) 0%, rgba(5, 8, 12, .6) 30%, rgba(5, 8, 12, .8) 60%, rgba(5, 8, 12, .94) 100%),
+    linear-gradient(180deg, rgba(6, 10, 26, .62) 0%, rgba(6, 10, 26, .6) 30%, rgba(6, 10, 26, .8) 60%, rgba(6, 10, 26, .94) 100%),
     radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0, 0, 0, .5) 100%); }
 }
 

@@ -137,7 +137,7 @@ export function CreditsModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={_t('Авторы')} onClose={onClose} width={500} foot={<><span /><button type="button" className="mm-btn" onClick={onClose}>{_t('Назад')}</button></>}>
       <div className="mm-credits">
-        <div className="nm">{_t('Велес')}</div>
+        <div className="nm">{_t('Земли Велеса')}</div>
         <div className="tg">{_t('Построй новый мир')}</div>
         <div className="k">{_t('Автор игры')}</div>
         <div className="v big">TonySmol32</div>

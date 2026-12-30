@@ -1,21 +1,22 @@
 /* ===== Начальные заставки (Splash.tsx) ===== */
-.sp-root { position: absolute; inset: 0; z-index: 200; overflow: hidden; background: #05080c; user-select: none; -webkit-user-select: none;
+.sp-root { position: absolute; inset: 0; z-index: 200; overflow: hidden; background: #070b1e; user-select: none; -webkit-user-select: none;
   font-family: var(--ff-head); color: #efe6d2; } /* заставки — древнерусские надписи (в «Классическом» режиме — Philosopher, как раньше) */
 
-/* фон: приглушённая картина главного меню + затемнение, виньетка, туман и искры */
+/* фон: минималистичный, в красках новой картины главного меню — сумеречное индиговое небо, медный отсвет заката у горизонта,
+   тёмная синяя хвоя внизу (никаких деталей картины: только цветовые переходы, дымка и искры) */
 .sp-bg { position: absolute; inset: 0; overflow: hidden;
-  /* основа — холодная сине-серая гамма картины меню: от тёмного неба к дымке над рекой и почти чёрной хвое внизу */
   background:
-    radial-gradient(ellipse 90% 60% at 50% 100%, #0a1013 0%, transparent 70%),
-    linear-gradient(180deg, #0a1218 0%, #101d25 42%, #16262d 62%, #0d171c 100%); }
-/* тёплое свечение низкого солнца (охра и янтарь осенних листьев и соломенных крыш) — слабое, как отсвет за туманом */
+    radial-gradient(ellipse 100% 46% at 50% 108%, #070a18 0%, transparent 72%),
+    linear-gradient(180deg, #080f2c 0%, #101c4a 30%, #1d2c64 50%, #2c3a72 62%, #1a2147 78%, #0a0e22 100%); }
+/* тёплое свечение низкого солнца — медь и янтарь заката над горами; разгорается от заставки к заставке */
 .sp-glow { position: absolute; inset: 0; transition: opacity 1.6s ease-in-out;
   background:
-    radial-gradient(ellipse 55% 26% at 50% 60%, rgba(214, 160, 92, .20) 0%, rgba(168, 112, 64, .09) 45%, transparent 75%),
-    radial-gradient(ellipse 80% 40% at 50% 66%, rgba(110, 150, 170, .12) 0%, transparent 70%); }
+    radial-gradient(ellipse 62% 24% at 66% 62%, rgba(255, 148, 72, .34) 0%, rgba(214, 104, 52, .14) 46%, transparent 76%),
+    radial-gradient(ellipse 92% 36% at 56% 66%, rgba(236, 160, 96, .14) 0%, transparent 72%),
+    radial-gradient(ellipse 70% 40% at 16% 30%, rgba(76, 104, 190, .18) 0%, transparent 70%); }
 .sp-vig { position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .62) 100%); }
-.sp-fogbox { position: absolute; inset: 0; opacity: .4; pointer-events: none; }
+  background: radial-gradient(ellipse at 50% 50%, rgba(3, 5, 18, 0) 30%, rgba(3, 5, 18, .66) 100%); }
+.sp-fogbox { position: absolute; inset: 0; opacity: .3; pointer-events: none; }
 .sp-motes { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sp-motes i { position: absolute; bottom: -12px; border-radius: 50%; background: #ffd48c; box-shadow: 0 0 7px 2px rgba(255, 186, 96, .55); opacity: 0; animation: sp-rise linear infinite; }
 @keyframes sp-rise { 0% { transform: translate(0, 0); opacity: 0; } 12% { opacity: .85; } 80% { opacity: .5; } 100% { transform: translate(var(--dx, 0), -108vh); opacity: 0; } }
