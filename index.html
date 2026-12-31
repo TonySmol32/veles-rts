@@ -24,7 +24,7 @@
         var sfx = '';
         [['veles-map-mini', 'high'], ['veles-map', 'low']].forEach(function (a) {
           var l = document.createElement('link');
-          l.rel = 'preload'; l.as = 'image'; l.href = './map/' + a[0] + sfx + '.webp'; l.setAttribute('fetchpriority', a[1]);
+          l.rel = 'preload'; l.as = 'image'; l.href = './map/' + a[0] + sfx + '.webp?v=2'; l.setAttribute('fetchpriority', a[1]);
           document.head.appendChild(l);
         });
       })();

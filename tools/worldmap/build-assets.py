@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Сборка ассетов карты «Земли Велеса» из четырёх исходных картинок 3840×2560 (1 2 / 3 4).
 
-Использование:  python3 tools/worldmap/build-assets.py путь/к/папке/с/1.png,2.png,3.png,4.png [полная_склейка.png]
+Использование:  python3 tools/worldmap/build-assets.py путь/к/папке/с/1.png,2.png,3.png,4.png [полная_склейка.png] [--width N]
 Нужно: pip install pillow numpy opencv-python-headless
+
+Части могут быть любого размера (png / jpg / webp), с теми же пропорциями 3:2 (оригиналы — 3840×2560, 1 2 / 3 4: левый верх, правый верх, левый низ, правый низ):
+все размеры (перекрытие 128 px, ширина подгонки цвета и т. д.) пересчитываются автоматически.
+--width N — итоговая ширина карты (по умолчанию — как получилась склейка: из оригиналов 7552). Если N больше склейки, карта увеличивается
+(Lanczos + мягкая резкость) — так собрана временная версия из превью 900×600 (--width 3540). Когда появятся оригиналы 3840×2560, запустите без --width
+и поправьте IMG_W / IMG_H в src/ui/worldmap/data.ts на то, что напечатает скрипт в конце.
 
 Что делает
  1. Склеивает четыре куска в одну карту без видимых швов: края подгоняются по цвету (плавная поправка вдоль шва),
@@ -18,10 +24,17 @@ import cv2
 from PIL import Image
 
 cv2.setNumThreads(2)
-SRC = sys.argv[1]
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+TARGET_W = None
+if '--width' in sys.argv:
+    TARGET_W = int(sys.argv[sys.argv.index('--width') + 1])
+    ARGS = [a for a in ARGS if a != str(TARGET_W)]
+SRC = ARGS[0]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'map')
 os.makedirs(OUT, exist_ok=True)
-OV = 128  # перекрытие кусков
+OV = 128  # перекрытие кусков (px оригинала 3840×2560)
+SC = 1.0  # во сколько раз части меньше оригинала; считается при загрузке (stitch)
+DESIGN_W, DESIGN_H = 7552, 4992  # размер склейки из оригиналов: в этих пикселях заданы рамка водопада и т. п.
 
 
 def smoothstep(t):
@@ -30,6 +43,7 @@ def smoothstep(t):
 
 
 def noise1d(n, wl, seed):
+    wl = max(8, wl * SC)
     r = np.random.default_rng(seed)
     k = int(n / wl) + 4
     pts = r.normal(0, 1, k)
@@ -41,10 +55,12 @@ def noise1d(n, wl, seed):
 
 def merge_h(A, B, seed):
     H = A.shape[0]
-    fall = 900
-    ea = A[:, -24:].astype(np.float32).mean(1)
-    eb = B[:, :24].astype(np.float32).mean(1)
-    d = cv2.GaussianBlur((eb - ea).reshape(H, 1, 3), (0, 0), sigmaX=0.1, sigmaY=120).reshape(H, 3)
+    OV = OVP
+    fall = round(900 * SC)
+    ew = max(2, round(24 * SC))
+    ea = A[:, -ew:].astype(np.float32).mean(1)
+    eb = B[:, :ew].astype(np.float32).mean(1)
+    d = cv2.GaussianBlur((eb - ea).reshape(H, 1, 3), (0, 0), sigmaX=0.1, sigmaY=120 * SC).reshape(H, 3)
     w = A.shape[1] + B.shape[1] - OV
     out = np.empty((H, w, 3), np.uint8)
     out[:, :A.shape[1]] = A
@@ -68,8 +84,20 @@ def merge_v(A, B, seed):
     return f(merge_h(f(A), f(B), seed))
 
 
+def load_part(i):
+    for ext in ('png', 'jpg', 'jpeg', 'webp'):
+        f = os.path.join(SRC, f'{i}.{ext}')
+        if os.path.exists(f):
+            return cv2.imread(f)
+    raise SystemExit(f'нет файла {i}.png (или .jpg / .webp) в {SRC}')
+
+
 def stitch():
-    im = [cv2.imread(os.path.join(SRC, f'{i}.png')) for i in (1, 2, 3, 4)]
+    global SC, OVP
+    im = [load_part(i) for i in (1, 2, 3, 4)]
+    SC = im[0].shape[1] / 3840
+    OVP = max(4, round(OV * SC))
+    print(f'части {im[0].shape[1]}×{im[0].shape[0]}, масштаб к оригиналу ×{SC:.3f}, перекрытие {OVP} px')
     r1 = merge_h(im[0], im[1], 1)
     r2 = merge_h(im[2], im[3], 2)
     del im
@@ -79,6 +107,16 @@ def stitch():
 full = stitch()
 FH, FW = full.shape[:2]
 print('склейка:', FW, 'x', FH)
+if TARGET_W and TARGET_W != FW:
+    nh = round(FH * TARGET_W / FW)
+    up = TARGET_W > FW
+    full = cv2.resize(full, (TARGET_W, nh), interpolation=cv2.INTER_LANCZOS4 if up else cv2.INTER_AREA)
+    if up:  # после увеличения возвращаем резкость контуров (кисть, хвоя, камни), без ореолов
+        f32 = full.astype(np.float32)
+        full = np.clip(f32 + 0.55 * (f32 - cv2.GaussianBlur(f32, (0, 0), 1.6)), 0, 255).astype(np.uint8)
+        del f32
+    FH, FW = full.shape[:2]
+    print('масштаб до', FW, 'x', FH)
 if len(sys.argv) > 2:
     cv2.imwrite(sys.argv[2], full)
 
@@ -91,7 +129,7 @@ def save_webp(arr, name, q, method=4):
 
 
 # --- картинки ---
-hw, hh, pad = FW // 2, FH // 2, 8
+hw, hh, pad = FW // 2, FH // 2, max(2, round(8 * FW / DESIGN_W))  # запас на стыке плиток (в css: 50.106% / 50.16%)
 for name, (x, y) in {'tl': (0, 0), 'tr': (hw, 0), 'bl': (0, hh), 'br': (hw, hh)}.items():
     save_webp(rgb[y:y + hh + (pad if y == 0 else 0), x:x + hw + (pad if x == 0 else 0)], f'veles-map-hd-{name}.webp', 88)
 save_webp(cv2.resize(rgb, (FW // 2, FH // 2), interpolation=cv2.INTER_AREA), 'veles-map.webp', 82)
@@ -159,14 +197,16 @@ fog('fog-top.png', [[(1190, 210), (1250, 120), (1320, 40), (1400, 30), (1400, 27
 
 # водопад (рамка в пикселях картинки; FALL в data.ts считается из тех же чисел)
 WX, WY, WW, WH = 7350, 2290, 202, 250
-wf = rgb[WY:WY + WH, WX:WX + WW].astype(np.float32) / 255
+_k = FW / DESIGN_W
+wx, wy, ww, wh = round(WX * _k), round(WY * _k), round(WW * _k), round(WH * _k)
+wf = rgb[wy:wy + wh, wx:wx + ww].astype(np.float32) / 255
 r, g, b = wf[..., 0], wf[..., 1], wf[..., 2]
 inten = (r + g + b) / 3
 like = np.clip((b - r + 0.03) / 0.10, 0, 1) * np.clip((inten - 0.33) / 0.20, 0, 1)
-reg = np.zeros((WH, WW), np.uint8)
-cv2.fillPoly(reg, [np.array([[30, 15], [202, 5], [202, 225], [60, 225], [20, 150], [14, 80]], np.int32)], 255)
-reg = cv2.GaussianBlur(reg.astype(np.float32) / 255, (0, 0), 2)
-m = cv2.GaussianBlur(like * reg, (0, 0), 1)
+reg = np.zeros((wh, ww), np.uint8)
+cv2.fillPoly(reg, [np.array([[30 * _k, 15 * _k], [ww, 5 * _k], [ww, 225 * _k], [60 * _k, 225 * _k], [20 * _k, 150 * _k], [14 * _k, 80 * _k]], np.int32)], 255)
+reg = cv2.GaussianBlur(reg.astype(np.float32) / 255, (0, 0), 2 * _k)
+m = cv2.GaussianBlur(like * reg, (0, 0), max(0.5, _k))
 m = np.clip((m - 0.08) / 0.62, 0, 1)
 save_la(m * 255, 'waterfall-mask.png')
-print(f'IMG_W={FW} IMG_H={FH} WORLD_H={WORLD_H}  FALL box: x={WX} y={WY} w={WW} h={WH}')
+print(f'\nВ src/ui/worldmap/data.ts:  IMG_W = {FW}, IMG_H = {FH}   (WORLD_H = {WORLD_H}, рамка водопада в пикселях {DESIGN_W}×{DESIGN_H}: x={WX} y={WY} w={WW} h={WH})')
